@@ -7,6 +7,15 @@ on:
   workflow_dispatch:
 
 jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get mbedTLS 3.6 (the version ESP-IDF 5.4 uses)
+        run: git clone --depth 1 -b mbedtls-3.6.2 https://github.com/Mbed-TLS/mbedtls.git /tmp/mbedtls
+      - name: Run the host tests
+        run: tools/host_tests/run.sh /tmp/mbedtls
+
   build:
     runs-on: ubuntu-latest
     steps:

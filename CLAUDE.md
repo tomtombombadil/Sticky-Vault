@@ -57,6 +57,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.
 
+## Tests
+- Plain-C logic (TOTP now; vault parsing, keymaps later) has no ESP
+  hardware calls and is host-tested: `tools/host_tests/run.sh <mbedtls dir>`
+  (CI uses mbedTLS 3.6.2, the version in ESP-IDF 5.4). TOTP is checked
+  against the RFC 4226 / RFC 6238 test values.
+
 ## Toolchain
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
