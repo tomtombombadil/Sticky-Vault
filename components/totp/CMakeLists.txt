@@ -1,2 +1,2 @@
-# TOTP (RFC 6238) codes with mbedTLS HMAC. Interface only so far.
-idf_component_register(INCLUDE_DIRS "include" REQUIRES mbedtls)
+# TOTP (RFC 6238) codes with mbedTLS HMAC.
+idf_component_register(SRCS "totp.c" INCLUDE_DIRS "include" REQUIRES mbedtls)
