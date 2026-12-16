@@ -1,9 +1,12 @@
 // Sticky Vault - firmware entry point.
 //
-// For now this is a board bring-up program: it latches power, starts the
-// board, reports what it finds on the serial log (115200 baud over USB-C),
-// clears the screen to white, and goes to sleep safely when the AI button is
-// held for 2 seconds. A short AI press wakes it again.
+// Current stage: board bring-up + the first screen. It latches power, starts
+// the board, logs what it finds on the serial port (115200 baud over USB-C),
+// and shows the PIN keypad. There is no vault yet, so any PIN of 4-8 digits
+// opens a placeholder page with a Lock button.
+//
+// Hold the AI button 2 seconds: wipe the screen and sleep; press it to wake.
+// It also sleeps after 5 minutes without a touch or button (on battery).
 #include <inttypes.h>
 #include <time.h>
 
@@ -13,6 +16,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "ui_display.h"
+#include "ui_screens.h"
 
 static const char *TAG = "main";
 
@@ -49,6 +54,23 @@ static void report_board(void)
     ESP_LOGI(TAG, "SD card: %s", bsp_sd_present() ? "inserted" : "none");
 }
 
+static void show_lock_screen(void);
+
+static void on_pin(const char *pin, size_t length)
+{
+    (void)pin;  // Never logged. No vault yet, so nothing to check it against.
+    ESP_LOGI(TAG, "PIN entered (%u digits)", (unsigned)length);
+    ui_message_screen_show("Unlocked",
+                           "This is a test build: any PIN of 4 to 8 digits opens this page.\n\n"
+                           "The vault, 2FA codes and the Bluetooth keyboard come next.",
+                           "Lock", show_lock_screen);
+}
+
+static void show_lock_screen(void)
+{
+    ui_pin_screen_show("Enter your PIN", on_pin);
+}
+
 void app_main(void)
 {
     // Must come first: without it the board turns off when the button is let go.
@@ -56,17 +78,22 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_init());
     report_board();
 
-    if (bsp_display_init() == ESP_OK) {
-        bsp_display_wipe();
+    ui_screens_init();
+    if (bsp_display_init() == ESP_OK && ui_display_start(UI_PORTRAIT) == ESP_OK) {
+        ui_lock();
+        show_lock_screen();
+        ui_unlock();
+    } else {
+        ESP_LOGE(TAG, "screen did not start");
     }
     bsp_buzzer_tone(2000, 40);
 
     int64_t held_since = -1;
-    int64_t last_activity = esp_timer_get_time();
+    int64_t last_button = esp_timer_get_time();
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (bsp_button_pressed(BSP_BUTTON_AI)) {
-            last_activity = now;
+            last_button = now;
             if (held_since < 0) {
                 held_since = now;
             } else if (now - held_since >= HOLD_TO_SLEEP_MS * 1000LL) {
@@ -80,12 +107,16 @@ void app_main(void)
             held_since = -1;
         }
         if (bsp_button_pressed(BSP_BUTTON_UP) || bsp_button_pressed(BSP_BUTTON_DOWN)) {
-            last_activity = now;
+            last_button = now;
+        }
+        int64_t last_activity = ui_display_last_touch_us();
+        if (last_button > last_activity) {
+            last_activity = last_button;
         }
         if (now - last_activity >= IDLE_SLEEP_MS * 1000LL && !bsp_external_power()) {
             ESP_LOGI(TAG, "Idle: wiping and going to sleep");
             bsp_secure_sleep();
-            last_activity = now;
+            last_button = now;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }

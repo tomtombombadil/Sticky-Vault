@@ -1,0 +1,110 @@
+// Sticky Vault - PC preview of the screens.
+// Renders each screen with LVGL at the Sticky's size, applies the same
+// black / white / dot-pattern rules as ui_display.cpp, and writes PGM files.
+// Build: tools/preview/build.sh <lvgl dir> <out dir>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+#include "ui_display.h"
+#include "ui_screens.h"
+#include "ui_theme.h"
+
+#define W 480
+#define H 800
+
+static uint8_t s_buf[W * H];
+static uint32_t s_tick;
+
+void ui_display_request_full_refresh(void) {}
+void ui_display_suspend_touch(void) {}
+void ui_lock(void) {}
+void ui_unlock(void) {}
+
+static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *p)
+{
+    (void)a;
+    (void)p;
+    lv_display_flush_ready(d);
+}
+
+static uint32_t tick(void) { return s_tick; }
+
+static const uint8_t k_bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+
+static uint8_t px(int x, int y)
+{
+    x = x < 0 ? 0 : (x >= W ? W - 1 : x);
+    y = y < 0 ? 0 : (y >= H ? H - 1 : y);
+    return s_buf[y * W + x];
+}
+
+// Same rule as ui_display.cpp white_at().
+static int white_at(int x, int y)
+{
+    uint8_t v = px(x, y);
+    if ((v == UI_DARK_GREY || v == UI_LIGHT_GREY) && px(x - 1, y) == v && px(x + 1, y) == v &&
+        px(x, y - 1) == v && px(x, y + 1) == v) {
+        return k_bayer[y & 3][x & 3] < (v == UI_LIGHT_GREY ? 11 : 5);
+    }
+    return v >= 0x80;
+}
+
+static void shot(const char *dir, const char *name)
+{
+    for (int i = 0; i < 5; i++) {
+        s_tick += 100;
+        lv_timer_handler();
+    }
+    lv_refr_now(NULL);
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s.pgm", dir, name);
+    FILE *f = fopen(path, "wb");
+    fprintf(f, "P5\n%d %d\n255\n", W, H);
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            fputc(white_at(x, y) ? 255 : 0, f);
+        }
+    }
+    fclose(f);
+    printf("wrote %s\n", path);
+}
+
+static void on_pin(const char *pin, size_t len) { (void)pin; (void)len; }
+static void on_button(void) {}
+
+int main(int argc, char **argv)
+{
+    const char *dir = argc > 1 ? argv[1] : ".";
+    lv_init();
+    lv_tick_set_cb(tick);
+    lv_display_t *d = lv_display_create(W, H);
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_L8);
+    lv_display_set_buffers(d, s_buf, NULL, sizeof(s_buf), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(d, flush_cb);
+    lv_display_set_theme(d, lv_theme_mono_init(d, false, &lv_font_montserrat_20));
+
+    ui_screens_init();
+    ui_pin_screen_show("Enter your PIN", on_pin);
+    shot(dir, "pin_empty");
+
+    // Type 3 digits by "pressing" keys through the button matrix.
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_t *pad = lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 1);
+    for (uint32_t id = 0; id < 3; id++) {
+        lv_buttonmatrix_set_selected_button(pad, id);
+        lv_obj_send_event(pad, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+    shot(dir, "pin_three");
+    lv_buttonmatrix_set_selected_button(pad, 11);  // OK with too few digits
+    lv_obj_send_event(pad, LV_EVENT_VALUE_CHANGED, NULL);
+    shot(dir, "pin_too_short");
+
+    ui_message_screen_show("Unlocked",
+                           "This is a test build: any PIN of 4 to 8 digits opens this page.\n\n"
+                           "The vault, 2FA codes and the Bluetooth keyboard come next.",
+                           "Lock", on_button);
+    shot(dir, "message");
+    return 0;
+}
