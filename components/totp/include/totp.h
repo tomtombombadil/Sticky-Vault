@@ -40,6 +40,16 @@ void totp_format(uint32_t code, uint8_t digits, char *out, size_t out_size);
 // '=' ignored). On error the output is zeroed.
 esp_err_t totp_base32_decode(const char *text, uint8_t *out, size_t out_size, size_t *out_len);
 
+// Reads a KeePassXC "otp" field: an otpauth://totp/ URI, or the older
+// "key=...&step=30&size=6" form. The secret is decoded into `secret`, which
+// `out` then points at. Steam codes and HOTP are ESP_ERR_NOT_SUPPORTED.
+esp_err_t totp_from_otp_field(const char *field, uint8_t *secret, size_t secret_size, totp_params_t *out);
+
+// Older KeePass plugins: "TOTP Seed" (base32) + "TOTP Settings"
+// ("30;6"; may be NULL for the defaults).
+esp_err_t totp_from_seed(const char *seed, const char *settings, uint8_t *secret, size_t secret_size,
+                         totp_params_t *out);
+
 #ifdef __cplusplus
 }
 #endif

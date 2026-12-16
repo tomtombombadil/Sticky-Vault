@@ -57,10 +57,22 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   typed over BLE and saved as a pending entry on the SD card.
 - Battery percentage from the BQ27220; quiet buzzer clicks to confirm typing.
 
+## Planned (Tom, 2026-12-16)
+
+- **Owner details on the sleep screen**: an optional setting for the
+  owner's name and a phone number or email. When filled in, the lock screen
+  adds "Property of <name>. Please contact if found: <phone or email>".
+  When empty, nothing is shown. (Not secret, so it may sit in plain NVS.)
+- **Bluetooth presence as a second unlock factor**: an option to unlock
+  only while one of the owner's paired, trusted devices (PC, laptop,
+  tablet, watch, phone) can be detected nearby, on top of the PIN.
+
 ## Design rules (Tom)
 
 - Screens are mostly **black and white**. Light and dark grey are only
   accents, highlights and visual separation - never text or lines.
+- The lock (sleep) screen is plain white with the black padlock: no grey
+  bands (Tom, 2026-12-16).
 - Lessons from the Classic Games Sticky port: read touch on its own task so
   taps are never lost; one screen refresh per tap; a full refresh now and
   then to clear ghosting; the screen is capacitive (finger).

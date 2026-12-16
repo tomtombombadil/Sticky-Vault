@@ -1,8 +1,8 @@
 // Sticky Vault - firmware entry point.
 //
-// Current stage: PIN keypad -> home page -> 2FA codes. There is no vault
-// yet, so any PIN of 4-8 digits unlocks, and the 2FA page shows one demo
-// account. The clock can be set over USB (console.c, from the web page).
+// Boot, then the pages in app.c: the KeePass vault on the SD card (master
+// password once, then a PIN), the home page, 2FA codes and passwords. The
+// clock can be set over USB (console.c, from the web page).
 //
 // Hold the AI button 2 seconds: wipe the screen and sleep; press it to wake.
 // It also sleeps after 5 minutes without a touch or button (on battery).
@@ -13,12 +13,13 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "app.h"
 #include "console.h"
-#include "totp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ui_display.h"
 #include "ui_screens.h"
+#include "vault.h"
 
 static const char *TAG = "main";
 
@@ -55,82 +56,6 @@ static void report_board(void)
     ESP_LOGI(TAG, "SD card: %s", bsp_sd_present() ? "inserted" : "none");
 }
 
-static void show_pin_screen(void);
-static void show_home(void);
-
-// Demo 2FA account until the vault exists: the well-known example key
-// "JBSWY3DPEHPK3PXP" (the text "Hello!" + 0xDEADBEEF) used in many guides,
-// so its codes can be checked against any authenticator app.
-static uint8_t s_demo_key[10];
-static ui_totp_entry_t s_demo_entries[1];
-
-static void init_demo_entry(void)
-{
-    size_t len = 0;
-    totp_base32_decode("JBSWY3DPEHPK3PXP", s_demo_key, sizeof(s_demo_key), &len);
-    s_demo_entries[0] = (ui_totp_entry_t){
-        .name = "Demo (JBSWY3DPEHPK3PXP)",
-        .params = {s_demo_key, len, TOTP_SHA1, 6, 30},
-    };
-}
-
-static bool clock_now(int64_t *now)
-{
-    bool valid = false;
-    if (bsp_rtc_get_utc(now, &valid) != ESP_OK) {
-        return false;
-    }
-    return valid;
-}
-
-static void show_codes(void)
-{
-    ui_totp_screen_show(s_demo_entries, 1, clock_now, show_home);
-}
-
-static void show_coming_soon(void)
-{
-    ui_message_screen_show("Coming Soon",
-                           "This part of Sticky Vault isn't built yet.\n\n"
-                           "Next up: the encrypted vault on the SD card, then the "
-                           "Bluetooth keyboard that types for you.",
-                           "Home", show_home);
-}
-
-static void show_home(void)
-{
-    static const ui_home_actions_t actions = {
-        .codes = show_codes,
-        .passwords = show_coming_soon,
-        .macros = show_coming_soon,
-        .bluetooth = show_coming_soon,
-        .lock = show_pin_screen,
-    };
-    char status[64];
-    bsp_battery_t battery;
-    int64_t now;
-    const bool clock_ok = clock_now(&now);
-    if (bsp_battery_read(&battery) == ESP_OK) {
-        snprintf(status, sizeof(status), "Battery %u%%%s", battery.percent,
-                 clock_ok ? "" : "  -  Clock not set");
-    } else {
-        snprintf(status, sizeof(status), "%s", clock_ok ? "" : "Clock not set");
-    }
-    ui_home_screen_show(status, &actions);
-}
-
-static void on_pin(const char *pin, size_t length)
-{
-    (void)pin;  // Never logged. No vault yet, so nothing to check it against.
-    ESP_LOGI(TAG, "PIN entered (%u digits)", (unsigned)length);
-    show_home();
-}
-
-static void show_pin_screen(void)
-{
-    ui_pin_screen_show("Enter your PIN", on_pin);
-}
-
 void app_main(void)
 {
     // Must come first: without it the board turns off when the button is let go.
@@ -138,12 +63,15 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_init());
     report_board();
     console_start();
-    init_demo_entry();
+    if (vault_init() != ESP_OK) {
+        ESP_LOGE(TAG, "vault storage (NVS) did not start");
+    }
+    bsp_register_wipe_hook(app_wipe);
 
     ui_screens_init();
     if (bsp_display_init() == ESP_OK && ui_display_start(UI_PORTRAIT) == ESP_OK) {
         ui_lock();
-        show_pin_screen();
+        app_start();
         ui_unlock();
     } else {
         ESP_LOGE(TAG, "screen did not start");

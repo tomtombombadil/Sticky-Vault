@@ -1,7 +1,11 @@
 // Sticky Vault - TOTP authenticator codes (RFC 6238 on top of RFC 4226 HOTP).
 #include "totp.h"
 
+#include <ctype.h>
+#include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "mbedtls/md.h"
 #include "mbedtls/platform_util.h"
@@ -119,4 +123,134 @@ esp_err_t totp_base32_decode(const char *text, uint8_t *out, size_t out_size, si
     buffer = 0;
     *out_len = n;
     return n > 0 ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+// ---- KeePass otp fields --------------------------------------------------
+
+// Value of query parameter `name` in `query` (a=b&c=d), percent-decoded into
+// out. Returns false if absent or too long.
+static bool query_value(const char *query, const char *name, char *out, size_t out_size)
+{
+    const size_t name_len = strlen(name);
+    const char *p = query;
+    while (p != NULL && *p != 0) {
+        const char *amp = strchr(p, '&');
+        const size_t len = amp != NULL ? (size_t)(amp - p) : strlen(p);
+        if (len > name_len && p[name_len] == '=' && strncasecmp(p, name, name_len) == 0) {
+            size_t n = 0;
+            for (size_t i = name_len + 1; i < len; i++) {
+                char c = p[i];
+                if (c == '%' && i + 2 < len && isxdigit((unsigned char)p[i + 1]) &&
+                    isxdigit((unsigned char)p[i + 2])) {
+                    const char hex[3] = {p[i + 1], p[i + 2], 0};
+                    c = (char)strtol(hex, NULL, 16);
+                    i += 2;
+                } else if (c == '+') {
+                    c = ' ';
+                }
+                if (n + 1 >= out_size) {
+                    mbedtls_platform_zeroize(out, out_size);
+                    return false;
+                }
+                out[n++] = c;
+            }
+            out[n] = 0;
+            return true;
+        }
+        p = amp != NULL ? amp + 1 : NULL;
+    }
+    return false;
+}
+
+static bool parse_number(const char *s, long lo, long hi, long *out)
+{
+    char *end = NULL;
+    const long v = strtol(s, &end, 10);
+    if (end == s || *end != 0 || v < lo || v > hi) {
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+static esp_err_t finish(const char *secret_text, uint8_t *secret, size_t secret_size, totp_params_t *out)
+{
+    size_t len = 0;
+    const esp_err_t err = totp_base32_decode(secret_text, secret, secret_size, &len);
+    if (err != ESP_OK) {
+        return err;
+    }
+    out->secret = secret;
+    out->secret_len = len;
+    return ESP_OK;
+}
+
+esp_err_t totp_from_otp_field(const char *field, uint8_t *secret, size_t secret_size, totp_params_t *out)
+{
+    if (field == NULL || secret == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = (totp_params_t){.algorithm = TOTP_SHA1, .digits = 6, .period_s = 30};
+    const char *query = field;
+    if (strncasecmp(field, "otpauth://", 10) == 0) {
+        if (strncasecmp(field + 10, "totp/", 5) != 0) {
+            return ESP_ERR_NOT_SUPPORTED;  // hotp: counters can't be kept in a read-only file
+        }
+        query = strchr(field, '?');
+        if (query == NULL) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        query++;
+    }
+    char value[160];
+    long n = 0;
+    if (query_value(query, "encoder", value, sizeof value) && strcasecmp(value, "steam") == 0) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (query_value(query, "digits", value, sizeof value) || query_value(query, "size", value, sizeof value)) {
+        if (!parse_number(value, 6, 8, &n)) return ESP_ERR_NOT_SUPPORTED;
+        out->digits = (uint8_t)n;
+    }
+    if (query_value(query, "period", value, sizeof value) || query_value(query, "step", value, sizeof value)) {
+        if (!parse_number(value, 1, 3600, &n)) return ESP_ERR_NOT_SUPPORTED;
+        out->period_s = (uint16_t)n;
+    }
+    if (query_value(query, "algorithm", value, sizeof value) ||
+        query_value(query, "otpHashMode", value, sizeof value)) {
+        if (strcasecmp(value, "SHA1") == 0) out->algorithm = TOTP_SHA1;
+        else if (strcasecmp(value, "SHA256") == 0) out->algorithm = TOTP_SHA256;
+        else if (strcasecmp(value, "SHA512") == 0) out->algorithm = TOTP_SHA512;
+        else return ESP_ERR_NOT_SUPPORTED;
+    }
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (query_value(query, "secret", value, sizeof value) || query_value(query, "key", value, sizeof value)) {
+        err = finish(value, secret, secret_size, out);
+    }
+    mbedtls_platform_zeroize(value, sizeof value);
+    return err;
+}
+
+esp_err_t totp_from_seed(const char *seed, const char *settings, uint8_t *secret, size_t secret_size,
+                         totp_params_t *out)
+{
+    if (seed == NULL || secret == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = (totp_params_t){.algorithm = TOTP_SHA1, .digits = 6, .period_s = 30};
+    if (settings != NULL && *settings != 0) {
+        // "period;digits", digits may be "S" (Steam: not supported).
+        char buf[16];
+        if (strlen(settings) >= sizeof buf) return ESP_ERR_NOT_SUPPORTED;
+        strcpy(buf, settings);
+        char *semi = strchr(buf, ';');
+        if (semi == NULL) return ESP_ERR_NOT_SUPPORTED;
+        *semi = 0;
+        long period = 0, digits = 0;
+        if (!parse_number(buf, 1, 3600, &period) || !parse_number(semi + 1, 6, 8, &digits)) {
+            return ESP_ERR_NOT_SUPPORTED;
+        }
+        out->period_s = (uint16_t)period;
+        out->digits = (uint8_t)digits;
+    }
+    return finish(seed, secret, secret_size, out);
 }

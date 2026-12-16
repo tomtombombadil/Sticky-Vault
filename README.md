@@ -4,16 +4,23 @@ Firmware for the **Seeed Studio reTerminal Sticky** that turns it into a
 Bluetooth password vault, a 2FA code generator and a macro pad.
 See [docs/SPEC.md](docs/SPEC.md) for the full plan.
 
-**Status:** early. The board support code (power latch, buses, clock,
-battery, buttons, buzzer, SD card, e-paper, safe sleep) and the screen + touch
-driver are in place, with a first PIN keypad. The vault, 2FA codes and the
-Bluetooth keyboard come next.
+**Status:** test builds. Board support, the e-paper + touch driver, the
+KeePass vault (read from the SD card, PIN quick unlock), passwords and 2FA
+codes work. The Bluetooth keyboard comes next.
 
-What the current build does on the Sticky: PIN keypad, then a home page
-with 2FA Codes (a demo account for now), Passwords, Macro Pad and Bluetooth
-(coming). There is no vault yet, so any PIN of 4 to 8 digits unlocks. Hold
-the **AI button for 2 seconds** to lock and sleep (a padlock screen); press
-it again to wake. Set the clock from the web flasher page.
+What the current build does on the Sticky: it opens a KeePass **KDBX 4** file
+from the microSD card (`vault.kdbx`). The first time you type the master
+password on the on-screen keyboard and choose a PIN; after that the PIN opens
+it (5 wrong PINs and the master password is needed again). The home page has
+2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
+Password), Macro Pad and Bluetooth (coming) and Lock. Hold the **AI button for
+2 seconds** to lock and sleep (a padlock screen); press it again to wake. Set
+the clock from the web flasher page.
+
+KeePassXC settings the Sticky needs (Database Settings -> Security ->
+Encryption Settings): KDBX 4, AES-256 or ChaCha20, Argon2d / Argon2id with
+**4 MB memory or less** (the default 64 MB doesn't fit in the Sticky's 8 MB),
+parallelism 1, about 10 transform rounds; master password only (no key file).
 
 ## Install (easiest)
 
@@ -27,10 +34,10 @@ updates that page with the newest build.
 main/                    app_main(): start-up and the main loop
 components/
   board/                 bsp_sticky.c/.h + bsp_pins.h: everything about the board
-  vault/                 encrypted vault on the SD card (planned)
-  totp/                  2FA codes, RFC 6238 (planned)
+  vault/                 KeePass KDBX 4 vault on the SD card, PIN quick unlock
+  totp/                  2FA codes, RFC 6238, KeePassXC otp fields
   ble/                   Bluetooth keyboard, bonding, time sync (planned)
-  ui/                    e-paper + touch driver for LVGL, PIN keypad
+  ui/                    e-paper + touch driver for LVGL, all screens
 tools/preview/           PC render of the screens (for checking layouts)
   drivers/               chip drivers copied from Seeed's official repo
 docs/SPEC.md             what Sticky Vault should do, and hardware corrections

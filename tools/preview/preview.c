@@ -75,6 +75,20 @@ static void shot(const char *dir, const char *name)
 
 static void on_pin(const char *pin, size_t len) { (void)pin; (void)len; }
 static void on_button(void) {}
+static void on_text(const char *t) { (void)t; }
+static void on_select(size_t i) { (void)i; }
+
+static void list_item(size_t index, const char **title, const char **detail)
+{
+    static const char *const names[] = {"Amazon", "Bank & <Co>", "Discord", "GitHub", "Gmail",
+                                        "Library card", "Netflix", "School portal", "Steam", "Wi-Fi at home",
+                                        "Work VPN", "Zoom", "A very long entry title that will not fit", "Router"};
+    static const char *const users[] = {"tom@example.com", "tom", "tomt#1234", "tomt", "tom.example", "",
+                                        "tom@example.com", "tbombadil", "tomt", "", "tbombadil", "tom@example.com",
+                                        "someone", "admin"};
+    *title = names[index % 14];
+    *detail = users[index % 14];
+}
 
 static bool fake_clock(int64_t *now)
 {
@@ -115,14 +129,35 @@ int main(int argc, char **argv)
     lv_obj_send_event(pad, LV_EVENT_VALUE_CHANGED, NULL);
     shot(dir, "pin_too_short");
 
-    ui_message_screen_show("Unlocked",
-                           "This is a test build: any PIN of 4 to 8 digits opens this page.\n\n"
-                           "The vault, 2FA codes and the Bluetooth keyboard come next.",
-                           "Lock", on_button);
+    ui_message_screen_show("Sticky Vault",
+                           "No KeePass file on the card.\n\n"
+                           "Copy your KeePassXC database to the card's top folder as vault.kdbx.",
+                           "Try Again", on_button);
     shot(dir, "message");
 
+    ui_text_entry_show("Unlock Vault",
+                       "Type your KeePass master password. You only need it once: then a PIN opens the vault.",
+                       true, on_text, NULL);
+    scr = lv_screen_active();
+    lv_obj_t *kb = lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 1);
+    for (uint32_t id = 0; id < 5; id++) {
+        lv_buttonmatrix_set_selected_button(kb, id);
+        lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    }
+    shot(dir, "password");
+    lv_buttonmatrix_set_selected_button(kb, 19);  // Shift: upper case
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    shot(dir, "password_upper");
+    lv_buttonmatrix_set_selected_button(kb, 28);  // 123: symbols page
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    ui_text_entry_set_note("Wrong master password. Try again.");
+    shot(dir, "password_symbols");
+
+    ui_busy_screen_show("Sticky Vault", "Opening the vault...");
+    shot(dir, "busy");
+
     const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button};
-    ui_home_screen_show("Battery 82%", &actions);
+    ui_home_screen_show("42 passwords  -  Battery 82%", &actions);
     shot(dir, "home");
 
     static const uint8_t key[] = "12345678901234567890";
@@ -134,6 +169,33 @@ int main(int argc, char **argv)
     shot(dir, "codes");
     ui_totp_screen_show(entries, 1, no_clock, on_button);
     shot(dir, "codes_no_clock");
+
+    const ui_totp_entry_t many[5] = {
+        {"GitHub", {key, 20, TOTP_SHA1, 6, 30}},
+        {"Google (tom.example@gmail.com) with a long name", {key, 20, TOTP_SHA1, 6, 30}},
+        {"Microsoft", {key, 20, TOTP_SHA1, 6, 30}},
+        {"Bank", {key, 20, TOTP_SHA1, 8, 60}},
+        {"Discord", {key, 20, TOTP_SHA1, 6, 30}},
+    };
+    ui_totp_screen_show(many, 5, fake_clock, on_button);
+    shot(dir, "codes_paged");
+    ui_totp_screen_show(many, 0, fake_clock, on_button);
+    shot(dir, "codes_none");
+
+    ui_list_screen_show("Passwords", 14, 0, list_item, on_select, on_button, "");
+    shot(dir, "passwords");
+    ui_list_screen_show("Passwords", 14, 12, list_item, on_select, on_button, "");
+    shot(dir, "passwords_last");
+    ui_list_screen_show("Passwords", 0, 0, list_item, on_select, on_button,
+                        "The vault has no entries yet. Add some in KeePassXC and copy the file to the card again.");
+    shot(dir, "passwords_empty");
+
+    const ui_entry_view_t view = {"Bank & <Co>", "tom", "p@ss word!", "https://bank.example/login", "Finance"};
+    ui_entry_screen_show(&view, on_button);
+    shot(dir, "entry");
+    scr = lv_screen_active();
+    lv_obj_send_event(lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 2), LV_EVENT_CLICKED, NULL);
+    shot(dir, "entry_shown");
 
     ui_lock_screen_preview();
     shot(dir, "lock");

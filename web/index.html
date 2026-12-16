@@ -55,8 +55,9 @@
 </header>
 <div class="band" aria-hidden="true"></div>
 <main class="wrap">
-  <p class="notice"><strong>Work in progress.</strong> There is no vault yet, so any PIN of 4 to 8 digits
-     unlocks it, and the 2FA page shows one demo account. Don't put real passwords on it yet.</p>
+  <p class="notice"><strong>Test build.</strong> It opens a KeePass file from the microSD card. Try it with a
+     test database first: the Sticky's own storage isn't encrypted yet (that comes with the production setup),
+     so don't trust it with your real passwords yet.</p>
 
   <section class="card" aria-labelledby="install-h">
     <h2 id="install-h">Install</h2>
@@ -84,19 +85,29 @@
     <p id="clock-status" aria-live="polite"></p>
   </section>
 
+  <h2>Before you flash: get your KeePass file ready</h2>
+  <ol class="list">
+    <li>In <strong>KeePassXC</strong> on your computer, open your database (or make a new one).</li>
+    <li>Database &rarr; Database Settings &rarr; Security &rarr; Encryption Settings: Format <strong>KDBX 4</strong>, Encryption <strong>AES 256</strong> or <strong>ChaCha20</strong>, Key derivation <strong>Argon2d</strong> or <strong>Argon2id</strong>, <strong>Memory usage 4 MB</strong> (the Sticky has 8 MB in all; KeePassXC's default 64 MB won't fit), <strong>Parallelism 1</strong>, <strong>Transform rounds 10</strong>. Save.</li>
+    <li>Use a master password only (no key file).</li>
+    <li>Copy the <code>.kdbx</code> file to the top folder of the microSD card as <code>vault.kdbx</code> and put the card in the Sticky.</li>
+  </ol>
+
   <h2>What this build does</h2>
   <ul class="list">
-    <li>Starts on a <strong>PIN keypad</strong> (4 to 8 digits). Every tap counts the moment your finger lands, with a soft click, even while the screen is still changing. The typed digits are wiped from memory after each entry and before sleep.</li>
-    <li>After the PIN: a <strong>home page</strong> with 2FA Codes, Passwords, Macro Pad and Bluetooth (only 2FA Codes works so far).</li>
-    <li><strong>2FA Codes</strong> shows a demo account (key JBSWY3DPEHPK3PXP - add it to any authenticator app to compare codes) with a bar for the time left.</li>
-    <li><strong>Hold the AI button 2 seconds</strong> to lock and sleep: the screen shows a padlock and "Locked". Press AI to wake.</li>
+    <li>Opens your <strong>KeePass vault</strong> from the microSD card. The first time, type the master password on the on-screen keyboard, then choose a PIN (4 to 8 digits). After that the <strong>PIN</strong> opens it. 5 wrong PINs in a row and the master password is needed again.</li>
+    <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
+    <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
+    <li>Every tap counts the moment your finger lands, with a soft click.</li>
+    <li><strong>Lock</strong> on the home page, or <strong>hold the AI button 2 seconds</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Press AI to wake.</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
+    <li>The vault is read only: edit it in KeePassXC and copy it to the card again. After an edit the first PIN unlock takes a few seconds longer.</li>
   </ul>
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>The encrypted vault on the microSD card, opened with your PIN, with your own 2FA accounts.</li>
     <li>Bluetooth keyboard: type logins, 2FA codes and macros into a computer.</li>
+    <li>Owner name and contact on the lock screen; unlocking only near your own Bluetooth devices.</li>
   </ul>
 </main>
 <footer class="wrap">

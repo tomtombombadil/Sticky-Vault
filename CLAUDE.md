@@ -40,6 +40,26 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   in `sdkconfig.defaults`; only in a separate production config, and only
   when Tom says so.
 
+## Vault (Tom chose 2026-12-16: KeePass file + PIN quick unlock)
+- The vault is a KeePass **KDBX 4** file Tom keeps in KeePassXC, copied to
+  the SD card as `vault.kdbx` (else the first `*.kdbx` in the top folder).
+  Read only on the Sticky. `components/vault`: `kdbx.c` (header, KDF,
+  HMACs, decrypt), `kp_db.c` (in-place XML reader: entries, recycle bin
+  and history left out, protected values via the inner ChaCha20 stream),
+  `inflate.c` (gzip), `vault.c` (device: SD, NVS, PIN). Supported: AES-256
+  / ChaCha20, Argon2d / Argon2id (memory <= 4 MB: PSRAM is 8 MB) / AES-KDF,
+  password only. TOTP from KeePassXC's `otp` field or `TOTP Seed` /
+  `TOTP Settings`.
+- Master password typed once; then NVS keeps the composite + transformed
+  key, AES-GCM wrapped with HMAC(random device key, PBKDF2(PIN)).
+  `VAULT_PIN_TRIES` (5) wrong PINs erase it; the try is counted before
+  checking. The transformed key is reused while the file's KDF parameters
+  (fingerprint) are the same, so the slow KDF runs only after the file
+  changed. Until flash encryption is on, someone with the device and
+  tools can read NVS - tell Tom before calling it production-ready.
+- Owner details on the lock screen and Bluetooth presence as a second
+  factor are planned (docs/SPEC.md "Planned").
+
 ## Screen design (Tom, 2026-12-16)
 - Mostly **black and white**. Light / dark grey only as accents, highlights
   and visual separation - never for text or lines.
@@ -51,7 +71,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   refreshes coalesce. Keys give a short buzzer click.
 - Sleep shows a non-secret lock screen (padlock, "Locked", "Press the AI
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
-  put something on the screen, not blank white).
+  put something on the screen, not blank white). Plain white, no grey
+  bands (Tom, 2026-12-16).
+- No scrolling: long lists page with < > keys (6 rows / 3 codes a page).
+  Text entry is our own key grid (`ui_vault_screens.c`), not lv_keyboard;
+  no blinking cursor (each blink would be a refresh).
 - The touch is capacitive.
 
 - The screen driver (`components/ui/ui_display.cpp`) turns LVGL's 8-bit
@@ -70,15 +94,19 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   Wi-Fi SNTP from the spec come later.
 
 ## Tests
-- Plain-C logic (TOTP now; vault parsing, keymaps later) has no ESP
+- Plain-C logic (TOTP, KeePass parsing; keymaps later) has no ESP
   hardware calls and is host-tested: `tools/host_tests/run.sh <mbedtls dir>`
   (CI uses mbedTLS 3.6.2, the version in ESP-IDF 5.4). TOTP is checked
-  against the RFC 4226 / RFC 6238 test values.
+  against the RFC 4226 / RFC 6238 test values; the vault against KeePass
+  files made by pykeepass (`tools/host_tests/kdbx/make_fixtures.py`,
+  password "correct horse 9!"), plus damaged / cut files and XML fuzzing.
 
 ## Toolchain
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
-- CI (`.github/workflows/build.yml`) builds every push and keeps the
+- CI (`.github/workflows/build.yml`) installs ESP-IDF from GitHub (cached;
+  not the Docker image - Docker Hub rate limits failed builds) and builds
+  every push, and keeps the
   firmware (incl. a merged `sticky-vault-factory.bin` to flash at 0x0).
 - Web flasher (Tom, 2026-12-16: "like the other CYD projects"):
   https://tomtombombadil.github.io/Sticky-Vault/ - `web/index.html` +

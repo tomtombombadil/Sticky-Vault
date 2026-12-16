@@ -1,0 +1,367 @@
+// Sticky Vault - the app's pages and how they connect:
+//
+//   no card / no file  -> a message with Try Again
+//   first time         -> master password -> choose a PIN -> enter it again -> home
+//   PIN set up         -> PIN -> home   (too many wrong PINs -> master password)
+//   home               -> 2FA Codes, Passwords, (Macro Pad, Bluetooth: coming), Lock
+//
+// Opening the vault is slow (the file's key derivation), so it runs on its
+// own task while a busy page shows. Nothing secret is ever logged.
+#include "app.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "bsp_sticky.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "totp.h"
+#include "ui_display.h"
+#include "ui_screens.h"
+#include "vault.h"
+
+static const char *TAG = "app";
+
+static void show_home(void);
+static void show_pin_entry(const char *note);
+static void show_password_entry(const char *note);
+
+static void wipe(void *p, size_t n)
+{
+    kdbx_wipe(p, n);
+}
+
+// ------------------------------------------------------------ the clock ---
+
+bool app_clock_now(int64_t *now)
+{
+    bool valid = false;
+    if (bsp_rtc_get_utc(now, &valid) != ESP_OK) {
+        return false;
+    }
+    return valid;
+}
+
+// --------------------------------------------------------- start / probe ---
+
+void app_start(void)
+{
+    switch (vault_probe()) {
+    case VAULT_NO_CARD:
+        ui_message_screen_show("Sticky Vault",
+                               "Put in the microSD card that holds your KeePass file.", "Try Again", app_start);
+        break;
+    case VAULT_NO_FILE:
+        ui_message_screen_show("Sticky Vault",
+                               "No KeePass file on the card.\n\n"
+                               "Copy your KeePassXC database to the card's top folder as " VAULT_FILE ".",
+                               "Try Again", app_start);
+        break;
+    case VAULT_NEEDS_PASSWORD:
+        show_password_entry(NULL);
+        break;
+    case VAULT_HAS_PIN:
+        show_pin_entry(NULL);
+        break;
+    }
+}
+
+// ------------------------------------------------------- unlocking task ---
+
+typedef enum { JOB_PASSWORD, JOB_PIN } job_kind_t;
+
+static struct {
+    job_kind_t kind;
+    char secret[132];
+    kdbx_status_t status;
+    vault_pin_result_t pin_result;
+    int tries_left;
+} s_job;
+
+static void job_done(void);
+
+static void unlock_task(void *arg)
+{
+    (void)arg;
+    if (s_job.kind == JOB_PASSWORD) {
+        s_job.status = vault_unlock_password(s_job.secret);
+    } else {
+        s_job.pin_result = vault_unlock_pin(s_job.secret, &s_job.tries_left, &s_job.status);
+    }
+    if (s_job.kind == JOB_PASSWORD) {
+        wipe(s_job.secret, sizeof(s_job.secret));
+    }
+    ui_lock();
+    job_done();
+    ui_unlock();
+    vTaskDelete(NULL);
+}
+
+static void run_job(job_kind_t kind, const char *secret)
+{
+    s_job.kind = kind;
+    snprintf(s_job.secret, sizeof(s_job.secret), "%s", secret);
+    ui_busy_screen_show("Sticky Vault", "Opening the vault...");
+    if (xTaskCreate(unlock_task, "unlock", 16384, NULL, 2, NULL) != pdPASS) {
+        wipe(s_job.secret, sizeof(s_job.secret));
+        ui_message_screen_show("Sticky Vault", "Not enough memory to open the vault.", "Try Again", app_start);
+    }
+}
+
+// ------------------------------------------------------ master password ---
+
+static void on_password(const char *text)
+{
+    run_job(JOB_PASSWORD, text);
+}
+
+static void show_password_entry(const char *note)
+{
+    ui_text_entry_show("Unlock Vault",
+                       "Type your KeePass master password. You only need it once: then a PIN opens the vault.",
+                       true, on_password, NULL);
+    if (note != NULL) {
+        ui_text_entry_set_note(note);
+    }
+}
+
+// --------------------------------------------------------- choose a PIN ---
+
+static char s_new_pin[12];
+
+static void on_new_pin(const char *pin, size_t length);
+
+static void on_confirm_pin(const char *pin, size_t length)
+{
+    (void)length;
+    const bool same = strcmp(pin, s_new_pin) == 0;
+    wipe(s_new_pin, sizeof(s_new_pin));
+    if (!same) {
+        ui_pin_screen_show("Choose a PIN", on_new_pin);
+        ui_pin_screen_set_note("The PINs didn't match. Try again.");
+        return;
+    }
+    if (vault_set_pin(pin) != ESP_OK) {
+        ESP_LOGE(TAG, "PIN not stored");
+        ui_message_screen_show("Sticky Vault", "The PIN could not be saved. The vault is open for now.", "Home",
+                               show_home);
+        return;
+    }
+    show_home();
+}
+
+static void on_new_pin(const char *pin, size_t length)
+{
+    (void)length;
+    snprintf(s_new_pin, sizeof(s_new_pin), "%s", pin);
+    ui_pin_screen_show("Enter the PIN again", on_confirm_pin);
+}
+
+static void show_choose_pin(void)
+{
+    ui_pin_screen_show("Choose a PIN", on_new_pin);
+}
+
+// ------------------------------------------------------------ PIN entry ---
+
+static void on_pin(const char *pin, size_t length)
+{
+    (void)length;
+    run_job(JOB_PIN, pin);
+}
+
+static void show_pin_entry(const char *note)
+{
+    ui_pin_screen_show("Enter your PIN", on_pin);
+    if (note != NULL) {
+        ui_pin_screen_set_note(note);
+    }
+}
+
+// ----------------------------------------------------- unlocking result ---
+
+static void job_done(void)
+{
+    if (s_job.kind == JOB_PASSWORD) {
+        if (s_job.status == KDBX_OK) {
+            show_choose_pin();
+        } else if (s_job.status == KDBX_ERR_KEY) {
+            show_password_entry("Wrong master password. Try again.");
+        } else {
+            ui_message_screen_show("Sticky Vault", kdbx_status_text(s_job.status), "Try Again", app_start);
+        }
+        return;
+    }
+    wipe(s_job.secret, sizeof(s_job.secret));
+    char note[48];
+    switch (s_job.pin_result) {
+    case VAULT_PIN_OK:
+        show_home();
+        break;
+    case VAULT_PIN_WRONG:
+        snprintf(note, sizeof(note), "Wrong PIN. %d %s left.", s_job.tries_left,
+                 s_job.tries_left == 1 ? "try" : "tries");
+        show_pin_entry(note);
+        break;
+    case VAULT_PIN_ERASED:
+        show_password_entry("Too many wrong PINs: the master password is needed.");
+        break;
+    case VAULT_PIN_FILE_ERROR:
+        if (s_job.status == KDBX_ERR_KEY) {
+            show_password_entry("The master password has changed. Type the new one.");
+        } else {
+            ui_message_screen_show("Sticky Vault", kdbx_status_text(s_job.status), "Try Again", app_start);
+        }
+        break;
+    }
+}
+
+// ------------------------------------------------------------ 2FA codes ---
+
+#define SECRET_MAX 64
+
+static ui_totp_entry_t *s_codes;
+static uint8_t *s_code_secrets;
+static size_t s_code_count;
+
+static void free_codes(void)
+{
+    if (s_code_secrets != NULL) {
+        wipe(s_code_secrets, s_code_count * SECRET_MAX);
+        free(s_code_secrets);
+    }
+    if (s_codes != NULL) {
+        wipe(s_codes, s_code_count * sizeof(*s_codes));
+        free(s_codes);
+    }
+    s_codes = NULL;
+    s_code_secrets = NULL;
+    s_code_count = 0;
+}
+
+static void codes_back(void)
+{
+    show_home();  // Builds a new screen first; the codes page's timer is gone with it.
+    free_codes();
+}
+
+static void show_codes(void)
+{
+    free_codes();
+    const size_t n = vault_entry_count();
+    s_codes = calloc(n ? n : 1, sizeof(*s_codes));
+    s_code_secrets = calloc(n ? n : 1, SECRET_MAX);
+    if (s_codes == NULL || s_code_secrets == NULL) {
+        free_codes();
+        ui_message_screen_show("2FA Codes", "Not enough memory.", "Home", show_home);
+        return;
+    }
+    size_t count = 0, skipped = 0;
+    for (size_t i = 0; i < n; i++) {
+        const kp_entry_t *e = vault_entry(i);
+        if (e == NULL || (e->otp == NULL && e->totp_seed == NULL)) {
+            continue;
+        }
+        uint8_t *secret = s_code_secrets + count * SECRET_MAX;
+        esp_err_t err = e->otp != NULL ? totp_from_otp_field(e->otp, secret, SECRET_MAX, &s_codes[count].params)
+                                       : totp_from_seed(e->totp_seed, e->totp_settings, secret, SECRET_MAX,
+                                                        &s_codes[count].params);
+        if (err != ESP_OK) {
+            skipped++;
+            continue;
+        }
+        s_codes[count].name = e->title[0] ? e->title : "(no title)";
+        count++;
+    }
+    s_code_count = count;
+    if (skipped) {
+        ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
+    }
+    ui_totp_screen_show(s_codes, count, app_clock_now, codes_back);
+}
+
+// ------------------------------------------------------------ passwords ---
+
+static size_t s_list_index;
+
+static void list_item(size_t index, const char **title, const char **detail)
+{
+    const kp_entry_t *e = vault_entry(index);
+    *title = e != NULL ? e->title : "";
+    *detail = e != NULL ? e->username : "";
+}
+
+static void show_passwords(void);
+
+static void show_entry(size_t index)
+{
+    const kp_entry_t *e = vault_entry(index);
+    if (e == NULL) {
+        return;
+    }
+    s_list_index = index;
+    const ui_entry_view_t view = {e->title, e->username, e->password, e->url, e->group};
+    ui_entry_screen_show(&view, show_passwords);
+}
+
+static void show_passwords(void)
+{
+    ui_list_screen_show("Passwords", vault_entry_count(), s_list_index, list_item, show_entry, show_home,
+                        "The vault has no entries yet. Add some in KeePassXC and copy the file to the card again.");
+}
+
+static void show_passwords_first(void)
+{
+    s_list_index = 0;
+    show_passwords();
+}
+
+// ----------------------------------------------------------------- home ---
+
+static void show_coming_soon(void)
+{
+    ui_message_screen_show("Coming Soon",
+                           "This part of Sticky Vault isn't built yet.\n\n"
+                           "Next up: the Bluetooth keyboard that types your passwords and codes for you.",
+                           "Home", show_home);
+}
+
+static void lock_now(void)
+{
+    free_codes();
+    vault_lock();
+    app_start();
+}
+
+static void show_home(void)
+{
+    static const ui_home_actions_t actions = {
+        .codes = show_codes,
+        .passwords = show_passwords_first,
+        .macros = show_coming_soon,
+        .bluetooth = show_coming_soon,
+        .lock = lock_now,
+    };
+    char status[80];
+    int len = snprintf(status, sizeof(status), "%u passwords", (unsigned)vault_entry_count());
+    bsp_battery_t battery;
+    if (bsp_battery_read(&battery) == ESP_OK) {
+        len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  Battery %u%%", battery.percent);
+    }
+    int64_t now;
+    if (!app_clock_now(&now)) {
+        snprintf(status + len, sizeof(status) - (size_t)len, "  -  Clock not set");
+    }
+    ui_home_screen_show(status, &actions);
+}
+
+void app_wipe(void)
+{
+    ui_lock();  // The 2FA page's timer reads the codes.
+    free_codes();
+    ui_unlock();
+    wipe(s_new_pin, sizeof(s_new_pin));
+    wipe(s_job.secret, sizeof(s_job.secret));
+}
