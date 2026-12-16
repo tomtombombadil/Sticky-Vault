@@ -277,6 +277,13 @@ int main(int argc, char **argv)
 
     ui_lock_screen_preview();
     shot(dir, "lock");
+    ui_set_owner("Tom Bombadil", "555-0100 or tom.bombadil@example.com");
+    ui_lock_screen_preview();
+    shot(dir, "lock_owner");
+    ui_set_owner("", "555-0100");
+    ui_lock_screen_preview();
+    shot(dir, "lock_contact_only");
+    ui_set_owner("", "");
     ui_restart_screen_preview();
     shot(dir, "restart");
     return 0;

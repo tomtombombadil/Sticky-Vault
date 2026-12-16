@@ -132,6 +132,11 @@ typedef struct {
 
 void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
 
+// The owner's name and contact for the lock screen ("Property of <name>.
+// Please contact if found: <contact>"); an empty one leaves its line out.
+// Copied (up to 63 characters each).
+void ui_set_owner(const char *name, const char *contact);
+
 // Register the wipe hook and the lock screen with the board. Call once.
 void ui_screens_init(void);
 

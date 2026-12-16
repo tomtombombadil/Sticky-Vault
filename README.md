@@ -21,7 +21,8 @@ that computer like a keyboard (US, UK, German or French layout). Tap the **AI bu
 lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
 to restart. The screen is
 landscape, USB port on the right. Set
-the clock from the web flasher page. Its **Files on the Sticky** section
+the clock, and your name and contact for the lock screen ("Property of ...
+Please contact if found: ..."), from the web flasher page. Its **Files on the Sticky** section
 sends, downloads and deletes files in the card's `vault` folder over the USB
 cable (a `.kdbx` is sent as `vault.kdbx` and swapped in only once it arrived
 whole and checked; the Sticky then locks), so the card can stay in.

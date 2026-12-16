@@ -16,6 +16,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "app.h"
+#include "owner.h"
 #include "console.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -74,6 +75,7 @@ void app_main(void)
 
     ui_screens_init();
     if (bsp_display_init() == ESP_OK && ui_display_start(UI_LANDSCAPE) == ESP_OK) {
+        owner_init();
         ui_lock();
         app_start();
         ui_unlock();

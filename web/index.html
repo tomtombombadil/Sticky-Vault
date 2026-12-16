@@ -100,6 +100,17 @@
     <p id="clock-status" aria-live="polite"></p>
   </section>
 
+  <section class="card" aria-labelledby="owner-h" style="margin-top:28px">
+    <h2 id="owner-h">Owner on the lock screen</h2>
+    <p>If someone finds your Sticky, the lock screen can say whose it is: "Property of <em>name</em>.
+       Please contact if found: <em>phone or email</em>". Leave a box empty to leave that line out.
+       Plain letters, digits and punctuation, up to 48 characters each.</p>
+    <p><label>Name<br><input id="owner-name" maxlength="48" size="40" autocomplete="name"></label></p>
+    <p><label>Phone or email<br><input id="owner-contact" maxlength="48" size="40"></label></p>
+    <button class="install" type="button" id="owner-save">Save to the Sticky</button>
+    <p id="owner-status" aria-live="polite"></p>
+  </section>
+
   <section class="card" aria-labelledby="files-h" style="margin-top:28px">
     <h2 id="files-h">Files on the Sticky</h2>
     <p>Send your KeePass file to the Sticky over the USB cable, so the microSD card can stay in it. Plug the
@@ -145,6 +156,7 @@
     <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings and type the 6-digit code the Sticky shows. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
+    <li><strong>Owner on the lock screen</strong>: set your name and a phone number or email above, and the lock screen says whose Sticky it is.</li>
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
     <li><strong>Lock</strong> on the home page, or <strong>tap the AI button</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Tap AI again to wake. <strong>Hold AI 3 seconds</strong> to restart the Sticky (it wipes everything first, like a phone).</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
@@ -155,7 +167,7 @@
   <h2>Coming next</h2>
   <ul class="list">
     <li>Macro pad: keys that type your shortcuts on the computer.</li>
-    <li>Owner name and contact on the lock screen; unlocking only near your own Bluetooth devices.</li>
+    <li>Unlocking only near your own Bluetooth devices.</li>
   </ul>
 </main>
 <footer class="wrap">
@@ -267,6 +279,33 @@
       await request("time " + Math.floor(Date.now() / 1000), l => l.startsWith("time ok"),
                     {timeout: 15000, resend: 2000});  // again, if it was still starting
       status.textContent = "Done: the Sticky's clock is set." + (opened ? " You can unplug it." : "");
+    } catch (e) {
+      status.textContent = e.message;
+    }
+    if (opened) await disconnect();
+  });
+
+  // ------------------------------------------------------------ owner ---
+  const ownerText = s => s.replace(/[^\x20-\x7E]/g, "").trim().slice(0, 48);
+  $("owner-save").addEventListener("click", async () => {
+    const status = $("owner-status");
+    let opened;
+    try {
+      opened = await connect();
+    } catch (e) {
+      status.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    const name = ownerText($("owner-name").value), contact = ownerText($("owner-contact").value);
+    status.textContent = "Saving...";
+    try {
+      await request("owner " + name + "\t" + contact, l => l.startsWith("owner "),
+                    {timeout: 15000, resend: 2000}).then(l => {
+        if (!l.startsWith("owner ok")) throw new Error("The Sticky couldn't save it.");
+      });
+      status.textContent = (name || contact ? "Saved: the lock screen shows it from the next lock."
+                                            : "Cleared: the lock screen shows no owner.") +
+                           (opened ? " You can unplug it." : "");
     } catch (e) {
       status.textContent = e.message;
     }
