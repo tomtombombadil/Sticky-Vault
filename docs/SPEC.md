@@ -61,6 +61,7 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   Media keys (consumer control) not yet.
 - Side buttons: e.g. "type last 2FA code", "lock PC", "next macro page".
 - Face-down panic lock and auto-rotation (0/90/180/270) from the IMU.
+  Face-down lock built in v0.12.0 (1.5 s screen-down while unlocked).
 - Emergency QR code (Wi-Fi password, SSH key, one password) that wipes itself
   after 15 seconds.
 - Password / diceware generator using the hardware random number generator,
@@ -83,7 +84,8 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   Built in v0.10.0 as "PIN Unlock Near Device" on the Bluetooth page: a
   device paired with the Sticky (computer, tablet or phone; watches can't
   pair with a keyboard) must be connected over a secure link for the PIN to
-  work. The master password still unlocks without it.
+  work. The master password still unlocks without it. v0.12.0: a third mode
+  also locks (sleeps) 30 s after no saved device is connected.
 
 ## Design rules (Tom)
 

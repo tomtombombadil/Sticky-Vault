@@ -76,7 +76,15 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   link - checked before the PIN, so no try is counted. The master password
   always works (the way back in if the device is lost) and is offered on the
   "Device Needed" page. Needs a saved device to turn on; forgetting the last
-  one turns it off. Checked at unlock only (no lock when the device leaves).
+  one turns it off. v0.12.0 adds a third mode on the same key, "Near Device
+  + Auto Lock": unlocked and no saved device connected for 30 s ->
+  `bsp_secure_sleep()` (`app_presence_tick()` from the main loop).
+- Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
+  the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
+  IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
+  before sleep.
+- Up / Down buttons (v0.12.0): the page keys (< >) of the screen shown
+  (`ui_page_step`), on the press. Up = previous page.
 
 ## Screen design (Tom, 2026-12-16)
 - Mostly **black and white**. Light / dark grey only as accents, highlights
@@ -140,6 +148,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `Label = "text"{Ctrl+C}{Wait 500}`; host-tested in `test_macro.c`.
   Shortcut letters press the key that types that letter on the chosen layout
   (Ctrl+Z on German = the Y key position).
+- Media keys (v0.12.0): a consumer-control report (ID 2) after the keyboard
+  report in the HID map; `{Mute}` etc. compile to `KEY_MEDIA_MOD` steps.
+  Changing the report map later means computers must pair again.
 - `macro_compile` -> keystrokes -> `ble_keyboard_send` (text typing goes the
   same way). 4 x 3 keys a page (landscape), < > for more, up to 48. Errors
   ("Line 7: Unknown key") go in the title bar.

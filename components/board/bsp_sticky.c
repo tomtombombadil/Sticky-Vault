@@ -63,6 +63,7 @@ static i2c_master_bus_handle_t s_sensor_bus;
 static i2c_master_dev_handle_t s_rtc;
 static i2c_master_dev_handle_t s_gauge;
 static i2c_master_dev_handle_t s_sht40;
+static i2c_master_dev_handle_t s_imu;
 static spi_device_handle_t s_epd_spi;
 static seeed_epaper_panel_handle_t s_panel;
 static bool s_panel_ssd2677;
@@ -319,9 +320,12 @@ static void wait_for_button_release(void)
 }
 
 // Steps 1-4 of the safe sleep sequence; shared with power off.
+static void imu_power_down(void);
+
 static void wipe_and_power_down_peripherals(void)
 {
     bsp_run_wipe_hooks();
+    imu_power_down();
     if (s_panel != NULL) {
         esp_err_t err = s_sleep_screen != NULL ? s_sleep_screen() : ESP_ERR_NOT_FOUND;
         if (err != ESP_OK) {
@@ -658,6 +662,7 @@ static esp_err_t sensors_init(void)
         {BSP_I2C_ADDR_RTC, &s_rtc, "PCF8563"},
         {BSP_I2C_ADDR_FUEL_GAUGE, &s_gauge, "BQ27220"},
         {BSP_I2C_ADDR_SHT40, &s_sht40, "SHT40"},
+        {BSP_I2C_ADDR_IMU, &s_imu, "LSM6DS3TR-C"},
     };
     for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); i++) {
         esp_err_t err = i2c_master_probe(s_sensor_bus, devices[i].addr, I2C_TIMEOUT_MS);
@@ -679,7 +684,38 @@ static esp_err_t sensors_init(void)
         i2c_master_transmit(s_rtc, ctrl, sizeof(ctrl), I2C_TIMEOUT_MS);
         i2c_master_transmit(s_rtc, clkout, sizeof(clkout), I2C_TIMEOUT_MS);
     }
+    if (s_imu != NULL) {
+        // As Seeed's dashboard: accelerometer 104 Hz, +-2 g; BDU + address
+        // auto-increment. Polled (its interrupt pin is shared with the gauge).
+        uint8_t who = 0;
+        if (read_regs(s_imu, 0x0F, &who, 1) != ESP_OK || who != 0x6A) {
+            ESP_LOGW(TAG, "IMU WHO_AM_I 0x%02x", who);
+            s_imu = NULL;
+        } else {
+            const uint8_t ctrl1[2] = {0x10, 0x40}, ctrl3[2] = {0x12, 0x44};
+            i2c_master_transmit(s_imu, ctrl3, sizeof ctrl3, I2C_TIMEOUT_MS);
+            i2c_master_transmit(s_imu, ctrl1, sizeof ctrl1, I2C_TIMEOUT_MS);
+        }
+    }
     return first_err;
+}
+
+esp_err_t bsp_imu_read(float *x_g, float *y_g, float *z_g)
+{
+    uint8_t d[6];
+    ESP_RETURN_ON_ERROR(read_regs(s_imu, 0x28, d, sizeof d), TAG, "IMU read");
+    *x_g = (int16_t)(d[0] | (d[1] << 8)) * 0.000061f;
+    *y_g = (int16_t)(d[2] | (d[3] << 8)) * 0.000061f;
+    *z_g = (int16_t)(d[4] | (d[5] << 8)) * 0.000061f;
+    return ESP_OK;
+}
+
+static void imu_power_down(void)
+{
+    if (s_imu != NULL) {
+        const uint8_t off[2] = {0x10, 0x00};
+        i2c_master_transmit(s_imu, off, sizeof off, I2C_TIMEOUT_MS);
+    }
 }
 
 static esp_err_t gauge_read16(uint8_t cmd, uint16_t *out)

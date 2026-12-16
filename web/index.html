@@ -150,6 +150,9 @@
           (Ctrl, Shift, Alt, AltGr, Win); keys are letters, digits, F1&ndash;F24, Enter, Esc, Tab, Space,
           Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, PrintScreen, or any
           single character.</li>
+      <li>Media keys: <code>{Mute}</code>, <code>{VolumeUp}</code>, <code>{VolumeDown}</code>,
+          <code>{PlayPause}</code>, <code>{NextTrack}</code>, <code>{PrevTrack}</code>, <code>{Stop}</code>,
+          <code>{BrightnessUp}</code>, <code>{BrightnessDown}</code>.</li>
       <li><code>{Wait 500}</code> waits half a second. Parts follow each other:
           <code>Run = {Win+R}{Wait 500}"notepad"{Enter}</code></li>
       <li>Lines starting with <code>#</code> are notes. Up to 48 keys, 12 a page.</li>
@@ -175,7 +178,9 @@
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings and type the 6-digit code the Sticky shows. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
     <li><strong>Macro Pad</strong>: a grid of keys that type shortcuts and snippets on the paired computer (Copy, Paste, Lock PC, Task Manager...). Make your own with <code>macros.txt</code> (see Macro Pad keys above).</li>
-    <li><strong>PIN Unlock Near Device</strong> (Bluetooth page): the PIN only works while one of your paired computers or phones is connected. Your master password always works, in case that device is lost.</li>
+    <li><strong>PIN Unlock Near Device</strong> (Bluetooth page): the PIN only works while one of your paired computers or phones is connected. Tap it again for <strong>Near Device + Auto Lock</strong>: the Sticky also locks itself 30 seconds after your devices are all gone. Your master password always works, in case that device is lost.</li>
+    <li><strong>Face-down lock</strong>: turn the Sticky screen-down while it's unlocked and it locks itself after a second and a half.</li>
+    <li>The <strong>Up / Down buttons</strong> turn pages (2FA codes, passwords, macros), like the &lt; &gt; keys.</li>
     <li><strong>Owner on the lock screen</strong>: set your name and a phone number or email above, and the lock screen says whose Sticky it is.</li>
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
     <li><strong>Lock</strong> on the home page, or <strong>tap the AI button</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Tap AI again to wake. <strong>Hold AI 3 seconds</strong> to restart the Sticky (it wipes everything first, like a phone).</li>
@@ -186,7 +191,7 @@
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>Bluetooth time sync for the 2FA clock; lock again when your device goes out of range (optional).</li>
+    <li>Bluetooth time sync for the 2FA clock.</li>
   </ul>
 </main>
 <footer class="wrap">
@@ -320,6 +325,10 @@ Lock PC = {Win+L}
 Desktop = {Win+D}
 Task Manager = {Ctrl+Shift+Esc}
 Screenshot = {Win+Shift+S}
+Mute = {Mute}
+Volume Down = {VolumeDown}
+Volume Up = {VolumeUp}
+Play / Pause = {PlayPause}
 # More examples:
 # Sign = "Best regards,"{Enter}"Your Name"
 # Run Notepad = {Win+R}{Wait 500}"notepad"{Enter}

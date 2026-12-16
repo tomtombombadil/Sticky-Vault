@@ -21,7 +21,11 @@ const char macro_defaults[] =
     "Lock PC = {Win+L}\n"
     "Desktop = {Win+D}\n"
     "Task Manager = {Ctrl+Shift+Esc}\n"
-    "Screenshot = {Win+Shift+S}\n";
+    "Screenshot = {Win+Shift+S}\n"
+    "Mute = {Mute}\n"
+    "Volume Down = {VolumeDown}\n"
+    "Volume Up = {VolumeUp}\n"
+    "Play / Pause = {PlayPause}\n";
 
 static char *trim(char *s)
 {
@@ -91,6 +95,13 @@ static const struct {
     {"Cmd", KEY_MOD_GUI},   {"Command", KEY_MOD_GUI}, {"Super", KEY_MOD_GUI},   {"Meta", KEY_MOD_GUI},
 };
 
+static const named_key_t k_media[] = {
+    {"Mute", 0xE2},      {"VolumeUp", 0xE9},  {"VolUp", 0xE9},       {"VolumeDown", 0xEA},
+    {"VolDown", 0xEA},   {"PlayPause", 0xCD}, {"Play", 0xCD},        {"NextTrack", 0xB5},
+    {"Next", 0xB5},      {"PrevTrack", 0xB6}, {"Previous", 0xB6},    {"Stop", 0xB7},
+    {"BrightnessUp", 0x6F}, {"BrightnessDown", 0x70},
+};
+
 // One {...} group. Returns the steps added or -1.
 static int compile_group(const char *body, size_t len, keymap_t map, keystroke_t *out, size_t room,
                          const char **error)
@@ -114,6 +125,14 @@ static int compile_group(const char *body, size_t len, keymap_t map, keystroke_t
         if (room < 1) goto full;
         out[0] = (keystroke_t){KEY_WAIT_MOD, (uint8_t)((ms + 9) / 10)};
         return 1;
+    }
+
+    for (size_t i = 0; i < sizeof k_media / sizeof k_media[0]; i++) {
+        if (strcasecmp(s, k_media[i].name) == 0) {
+            if (room < 1) goto full;
+            out[0] = (keystroke_t){KEY_MEDIA_MOD, k_media[i].usage};
+            return 1;
+        }
     }
 
     // Modifier+Modifier+Key; a lone "+" is the plus key ({Ctrl++}).

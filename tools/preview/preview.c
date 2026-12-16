@@ -132,7 +132,7 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->host_connected[1] = true;
         v->layout = "German";
         v->slow = true;
-        v->presence = true;
+        v->presence = 2;
         break;
     }
 }

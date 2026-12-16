@@ -6,6 +6,9 @@
 #include <string.h>
 
 #include "app.h"
+#include "bsp_sticky.h"
+#include "esp_log.h"
+#include "vault.h"
 #include "app_bluetooth.h"
 #include "ble_keyboard.h"
 #include "esp_timer.h"
@@ -19,17 +22,24 @@ static char s_passkey[16];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][48];
 
 // ------------------------------------------------ presence (2nd factor) ---
-// "PIN Unlock Near Device": the PIN opens the vault only while a saved
-// device (computer, tablet or phone paired on this page) is connected over a
-// secure link. The master password always works (the way back in when the
-// device is lost). Not secret; kept in NVS.
+// The Bluetooth page's "PIN Unlock" key cycles three modes:
+//   0 Anywhere
+//   1 Near Device: the PIN opens the vault only while a saved device
+//     (computer, tablet or phone paired on this page) is connected over a
+//     secure link
+//   2 Near Device + Auto Lock: also locks (sleeps) once no saved device has
+//     been connected for PRESENCE_GONE_S while unlocked
+// The master password always works (the way back in when the device is
+// lost). Not secret; kept in NVS.
 
 #define PRESENCE_NS "unlock"
+#define PRESENCE_GONE_S 30  // grace for a computer that drops and reconnects
 static int8_t s_presence = -1;  // -1 = not read yet
 static int64_t s_notice_until;  // a short notice replaces the status until then
 static const char *s_notice;
+static int64_t s_last_seen;     // last time a saved device was connected
 
-bool app_presence_required(void)
+static int presence_mode(void)
 {
     if (s_presence < 0) {
         uint8_t v = 0;
@@ -38,9 +48,14 @@ bool app_presence_required(void)
             nvs_get_u8(nvs, "presence", &v);
             nvs_close(nvs);
         }
-        s_presence = v != 0;
+        s_presence = v <= 2 ? (int8_t)v : 0;
     }
-    return s_presence == 1;
+    return s_presence;
+}
+
+bool app_presence_required(void)
+{
+    return presence_mode() >= 1;
 }
 
 bool app_presence_ok(void)
@@ -50,12 +65,27 @@ bool app_presence_ok(void)
     return st.secure;
 }
 
-static void set_presence(bool on)
+static void set_presence(int mode)
 {
     nvs_handle_t nvs;
     if (nvs_open(PRESENCE_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
-    if (nvs_set_u8(nvs, "presence", on) == ESP_OK && nvs_commit(nvs) == ESP_OK) s_presence = on;
+    if (nvs_set_u8(nvs, "presence", (uint8_t)mode) == ESP_OK && nvs_commit(nvs) == ESP_OK) s_presence = (int8_t)mode;
     nvs_close(nvs);
+    s_last_seen = esp_timer_get_time();
+}
+
+void app_presence_tick(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (presence_mode() != 2 || !vault_is_unlocked() || app_presence_ok()) {
+        s_last_seen = now;
+        return;
+    }
+    if (now - s_last_seen >= PRESENCE_GONE_S * 1000000LL) {
+        ESP_LOGI("presence", "no saved device for %d s: locking", PRESENCE_GONE_S);
+        s_last_seen = now;
+        bsp_secure_sleep();
+    }
 }
 
 static void notice(const char *text)
@@ -66,8 +96,9 @@ static void notice(const char *text)
 
 static void toggle_presence(void)
 {
-    if (app_presence_required()) {
-        set_presence(false);
+    const int next = (presence_mode() + 1) % 3;
+    if (next == 0) {
+        set_presence(0);
         notice("The PIN now unlocks the Sticky anywhere.");
         return;
     }
@@ -77,8 +108,9 @@ static void toggle_presence(void)
         notice("Pair a computer or phone first: the PIN unlock will need it nearby.");
         return;
     }
-    set_presence(true);
-    notice("The PIN now unlocks only while a saved device is connected. The master password always works.");
+    set_presence(next);
+    notice(next == 1 ? "The PIN now unlocks only while a saved device is connected. The master password always works."
+                     : "Also locks itself 30 s after your saved devices are all gone.");
 }
 
 static void fill_view(ui_bluetooth_view_t *v)
@@ -130,7 +162,7 @@ static void fill_view(ui_bluetooth_view_t *v)
         snprintf(s_status, sizeof s_status, "%s", s_notice);
     }
     v->status = s_status;
-    v->presence = app_presence_required();
+    v->presence = (uint8_t)presence_mode();
     v->pairing = st.pairing;
     v->layout = keymap_name(ble_keyboard_layout());
     v->slow = ble_keyboard_slow();
@@ -149,7 +181,7 @@ static void forget(size_t index)
     uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
     bool connected[BLE_KEYBOARD_MAX_HOSTS];
     if (app_presence_required() && ble_keyboard_hosts(addr, connected) == 0) {
-        set_presence(false);  // no saved device left to be near
+        set_presence(0);  // no saved device left to be near
         notice("No saved devices left, so the PIN now unlocks the Sticky anywhere.");
     }
 }

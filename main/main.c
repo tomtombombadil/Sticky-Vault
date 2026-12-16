@@ -8,6 +8,7 @@
 // 3 seconds: wipe and restart, like a phone (Tom, 2026-12-16).
 // It also sleeps after 5 minutes without a touch or button (on battery).
 #include <inttypes.h>
+#include <math.h>
 #include <time.h>
 
 #include "ble_keyboard.h"
@@ -16,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "app.h"
+#include "app_bluetooth.h"
 #include "owner.h"
 #include "console.h"
 #include "freertos/FreeRTOS.h"
@@ -29,6 +31,7 @@ static const char *TAG = "main";
 #define TAP_MIN_MS        30    // shorter = contact bounce, not a tap
 #define TAP_MAX_MS        1000  // let go between this and the restart hold: nothing
 #define HOLD_RESTART_MS   3000
+#define FACE_DOWN_MS      1500  // screen down this long while unlocked -> lock
 #define IDLE_SLEEP_MS     (5 * 60 * 1000)
 
 static void report_board(void)
@@ -93,6 +96,8 @@ void app_main(void)
     int64_t pressed_since = -1;
     bool armed = !bsp_button_pressed(BSP_BUTTON_AI);
     int64_t last_button = esp_timer_get_time();
+    bool up_was = true, down_was = true;
+    int64_t last_imu = 0, down_since = -1;  // a button held at start doesn't count
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (bsp_button_pressed(BSP_BUTTON_AI)) {
@@ -118,8 +123,37 @@ void app_main(void)
             pressed_since = -1;
             armed = true;
         }
-        if (bsp_button_pressed(BSP_BUTTON_UP) || bsp_button_pressed(BSP_BUTTON_DOWN)) {
+        // Up / Down: the page keys of a paged screen (Tom: the Sticky's own
+        // buttons; acts on the press, once).
+        const bool up = bsp_button_pressed(BSP_BUTTON_UP), down = bsp_button_pressed(BSP_BUTTON_DOWN);
+        if ((up && !up_was) || (down && !down_was)) {
+            ui_lock();
+            ui_page_step(up && !up_was ? -1 : 1);
+            ui_unlock();
+        }
+        if (up || down) {
             last_button = now;
+        }
+        up_was = up;
+        down_was = down;
+        app_presence_tick();
+
+        // Face-down panic lock (spec): turned screen-down while unlocked for
+        // FACE_DOWN_MS -> wipe and sleep. The IMU is read every 100 ms.
+        if (now - last_imu >= 100 * 1000LL) {
+            last_imu = now;
+            float x, y, z;
+            const bool face_down = vault_is_unlocked() && bsp_imu_read(&x, &y, &z) == ESP_OK && z < -0.7f &&
+                                   z < -fabsf(x) && z < -fabsf(y);
+            if (!face_down) {
+                down_since = -1;
+            } else if (down_since < 0) {
+                down_since = now;
+            } else if (now - down_since >= FACE_DOWN_MS * 1000LL) {
+                ESP_LOGI(TAG, "face down: wiping and going to sleep");
+                down_since = -1;
+                bsp_secure_sleep();
+            }
         }
         int64_t last_activity = ui_display_last_touch_us();
         if (last_button > last_activity) {
