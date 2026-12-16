@@ -331,6 +331,24 @@ void ui_message_screen_show2(const char *title, const char *body, const char *bu
 
 // ------------------------------------------------------------ helpers -----
 
+bool ui_page_step(int step)
+{
+    const char *want = step < 0 ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT;
+    lv_obj_t *scr = lv_screen_active();
+    if (scr == NULL) return false;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+        lv_obj_t *c = lv_obj_get_child(scr, (int32_t)i);
+        if (!lv_obj_check_type(c, &lv_button_class) || lv_obj_get_child_count(c) == 0) continue;
+        lv_obj_t *label = lv_obj_get_child(c, 0);
+        if (lv_obj_check_type(label, &lv_label_class) && strcmp(lv_label_get_text(label), want) == 0) {
+            ui_key_click();
+            lv_obj_send_event(c, LV_EVENT_CLICKED, NULL);
+            return true;
+        }
+    }
+    return false;
+}
+
 // A big outlined tile button with a label; `filled` = black with white text.
 lv_obj_t *ui_tile(lv_obj_t *parent, const char *label, const lv_font_t *font, bool filled,
                       lv_event_cb_t cb, void *user)

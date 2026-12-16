@@ -61,7 +61,9 @@ static void bt_update(lv_timer_t *timer)
     snprintf(line, sizeof line, "Keyboard\n%s", v.layout != NULL ? v.layout : "");
     set_text(s_bt.layout_label, line);
     set_text(s_bt.speed_label, v.slow ? "Typing\nSlow" : "Typing\nNormal");
-    set_text(s_bt.presence_label, v.presence ? "PIN Unlock\nNear Device" : "PIN Unlock\nAnywhere");
+    static const char *const presence[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device",
+                                           "Near Device\n+ Auto Lock"};
+    set_text(s_bt.presence_label, presence[v.presence <= 2 ? v.presence : 0]);
 }
 
 static void bt_deleted(lv_event_t *e)

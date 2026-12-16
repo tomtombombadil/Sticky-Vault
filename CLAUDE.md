@@ -76,7 +76,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   link - checked before the PIN, so no try is counted. The master password
   always works (the way back in if the device is lost) and is offered on the
   "Device Needed" page. Needs a saved device to turn on; forgetting the last
-  one turns it off. Checked at unlock only (no lock when the device leaves).
+  one turns it off. v0.12.0 adds a third mode on the same key, "Near Device
+  + Auto Lock": unlocked and no saved device connected for 30 s ->
+  `bsp_secure_sleep()` (`app_presence_tick()` from the main loop).
+- Up / Down buttons (v0.12.0): the page keys (< >) of the screen shown
+  (`ui_page_step`), on the press. Up = previous page.
 
 ## Screen design (Tom, 2026-12-16)
 - Mostly **black and white**. Light / dark grey only as accents, highlights

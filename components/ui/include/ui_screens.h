@@ -132,7 +132,7 @@ typedef struct {
     bool pairing;         // the pair key reads "Stop Pairing"
     const char *layout;   // keyboard layout name, e.g. "US English"
     bool slow;            // slower typing
-    bool presence;        // PIN unlock needs a saved device connected
+    uint8_t presence;     // PIN unlock: 0 anywhere, 1 near a saved device, 2 + auto lock
 } ui_bluetooth_view_t;
 
 typedef struct {
@@ -151,6 +151,10 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
 // Please contact if found: <contact>"); an empty one leaves its line out.
 // Copied (up to 63 characters each).
 void ui_set_owner(const char *name, const char *contact);
+
+// The side buttons: step < (-1) or > (+1) on a paged screen, as if that key
+// was tapped. Returns false if the screen has no page keys.
+bool ui_page_step(int step);
 
 // Register the wipe hook and the lock screen with the board. Call once.
 void ui_screens_init(void);

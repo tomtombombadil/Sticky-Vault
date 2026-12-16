@@ -83,7 +83,8 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   Built in v0.10.0 as "PIN Unlock Near Device" on the Bluetooth page: a
   device paired with the Sticky (computer, tablet or phone; watches can't
   pair with a keyboard) must be connected over a secure link for the PIN to
-  work. The master password still unlocks without it.
+  work. The master password still unlocks without it. v0.12.0: a third mode
+  also locks (sleeps) 30 s after no saved device is connected.
 
 ## Design rules (Tom)
 

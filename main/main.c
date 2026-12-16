@@ -16,6 +16,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "app.h"
+#include "app_bluetooth.h"
 #include "owner.h"
 #include "console.h"
 #include "freertos/FreeRTOS.h"
@@ -93,6 +94,7 @@ void app_main(void)
     int64_t pressed_since = -1;
     bool armed = !bsp_button_pressed(BSP_BUTTON_AI);
     int64_t last_button = esp_timer_get_time();
+    bool up_was = true, down_was = true;  // a button held at start doesn't count
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (bsp_button_pressed(BSP_BUTTON_AI)) {
@@ -118,9 +120,20 @@ void app_main(void)
             pressed_since = -1;
             armed = true;
         }
-        if (bsp_button_pressed(BSP_BUTTON_UP) || bsp_button_pressed(BSP_BUTTON_DOWN)) {
+        // Up / Down: the page keys of a paged screen (Tom: the Sticky's own
+        // buttons; acts on the press, once).
+        const bool up = bsp_button_pressed(BSP_BUTTON_UP), down = bsp_button_pressed(BSP_BUTTON_DOWN);
+        if ((up && !up_was) || (down && !down_was)) {
+            ui_lock();
+            ui_page_step(up && !up_was ? -1 : 1);
+            ui_unlock();
+        }
+        if (up || down) {
             last_button = now;
         }
+        up_was = up;
+        down_was = down;
+        app_presence_tick();
         int64_t last_activity = ui_display_last_touch_us();
         if (last_button > last_activity) {
             last_activity = last_button;
