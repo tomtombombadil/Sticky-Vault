@@ -133,6 +133,17 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
   types the digits only (no Enter).
 
+## Macro Pad (v0.11.0)
+- Keys from `vault/macros.txt` (read each time the page opens,
+  `vault_read_text`), else `macro_defaults` in `components/ble/macro.c`
+  (the flasher page's sample download must match it). Format in `macro.h`:
+  `Label = "text"{Ctrl+C}{Wait 500}`; host-tested in `test_macro.c`.
+  Shortcut letters press the key that types that letter on the chosen layout
+  (Ctrl+Z on German = the Y key position).
+- `macro_compile` -> keystrokes -> `ble_keyboard_send` (text typing goes the
+  same way). 4 x 3 keys a page (landscape), < > for more, up to 48. Errors
+  ("Line 7: Unknown key") go in the title bar.
+
 ## Clock
 - 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`
   over USB serial (`main/console.c`, answer `time ok`). BLE time sync and

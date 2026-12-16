@@ -6,6 +6,9 @@
 // The Bluetooth page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
 
+// The Macro Pad page (app_macros.c).
+void app_macros_show(ui_button_cb_t on_back);
+
 // PIN unlock needs a saved device connected (the Bluetooth page's setting).
 bool app_presence_required(void);
 // A saved device is connected over a secure link now.

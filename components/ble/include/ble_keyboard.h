@@ -52,6 +52,9 @@ esp_err_t ble_keyboard_forget(int index);
 // the layout can't type some character (nothing is typed then);
 // ESP_ERR_INVALID_SIZE: still typing the last one.
 esp_err_t ble_keyboard_type(const char *text);
+// Sends key presses as they are (from macro_compile(); a KEY_WAIT_MOD step
+// pauses). Same errors as ble_keyboard_type(). The copy is wiped after.
+esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count);
 void ble_keyboard_cancel(void);  // stops typing and wipes the copy (a wipe hook)
 
 keymap_t ble_keyboard_layout(void);

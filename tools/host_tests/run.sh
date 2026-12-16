@@ -50,3 +50,8 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/ble/include" \
    "$HERE/test_keymap.c" "$ROOT/components/ble/keymap.c" -o "$OUT/test_keymap"
 "$OUT/test_keymap"
+
+# Macros (components/ble/macro.c).
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/ble/include" \
+   "$HERE/test_macro.c" "$ROOT/components/ble/macro.c" "$ROOT/components/ble/keymap.c" -o "$OUT/test_macro"
+"$OUT/test_macro"

@@ -3,7 +3,7 @@
 //   no card / no file  -> a message with Try Again
 //   first time         -> master password -> choose a PIN -> enter it again -> home
 //   PIN set up         -> PIN -> home   (too many wrong PINs -> master password)
-//   home               -> 2FA Codes, Passwords, Bluetooth, (Macro Pad: coming), Lock
+//   home               -> 2FA Codes, Passwords, Macro Pad, Bluetooth, Lock
 //
 // Opening the vault is slow (the file's key derivation), so it runs on its
 // own task while a busy page shows. Nothing secret is ever logged.
@@ -416,12 +416,9 @@ static void show_passwords_first(void)
 
 // ----------------------------------------------------------------- home ---
 
-static void show_coming_soon(void)
+static void show_macros(void)
 {
-    ui_message_screen_show("Coming Soon",
-                           "This part of Sticky Vault isn't built yet.\n\n"
-                           "Next up: the macro pad - keys that type your shortcuts on the computer.",
-                           "Home", show_home);
+    app_macros_show(show_home);
 }
 
 static void show_bluetooth(void)
@@ -460,7 +457,7 @@ static void show_home(void)
     static const ui_home_actions_t actions = {
         .codes = show_codes,
         .passwords = show_passwords_first,
-        .macros = show_coming_soon,
+        .macros = show_macros,
         .bluetooth = show_bluetooth,
         .lock = lock_now,
     };

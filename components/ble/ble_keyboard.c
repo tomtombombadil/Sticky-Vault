@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "bsp_sticky.h"
+#include "macro.h"
 #include "esp_bt.h"
 #include "esp_hidd.h"
 #include "esp_log.h"
@@ -28,7 +29,8 @@ static const char *TAG = "ble_kbd";
 #define DEVICE_NAME "Sticky Vault"
 #define REPORT_ID_KEYBOARD 1
 #define SECURE_WITHIN_US (20LL * 1000 * 1000)  // unpaired links are dropped after this
-#define TYPE_MAX   1024
+#define TYPE_MAX   1024  // characters of text
+#define KEYS_MAX   (2 * TYPE_MAX)
 
 void ble_store_config_init(void);
 
@@ -70,20 +72,27 @@ static bool s_just_paired;
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
-static char *s_text;  // text being typed (wiped after)
+static keystroke_t *s_keys;  // key presses being sent (wiped after)
+static size_t s_nkeys;
 static volatile bool s_cancel;
 static TaskHandle_t s_type_task;
 
 static void lock(void) { xSemaphoreTake(s_mux, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mux); }
 
-static void wipe_text(void)
+static void clear_keys(void)
 {
-    if (s_text) {
-        volatile char *p = s_text;
-        while (*p) *p++ = 0;
-        free(s_text);
-        s_text = NULL;
+    volatile uint8_t *p = (volatile uint8_t *)s_keys;
+    for (size_t i = 0; s_keys != NULL && i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;
+}
+
+static void wipe_keys(void)
+{
+    if (s_keys) {
+        clear_keys();
+        free(s_keys);
+        s_keys = NULL;
+        s_nkeys = 0;
     }
 }
 
@@ -346,7 +355,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
-    out->typing = s_text != NULL;
+    out->typing = s_keys != NULL;
     unlock();
     out->secure = link_secure(conn);
 }
@@ -408,36 +417,33 @@ static void type_task(void *arg)
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const TickType_t pause = pdMS_TO_TICKS(s_slow ? 60 : 15);
-        const char *p = s_text;
-        uint32_t ch;
         bool ok = true;
-        while (ok && !s_cancel && p != NULL && (ch = keymap_next_utf8(&p)) != 0) {
-            keystroke_t ks[2];
-            const int n = keymap_char(s_layout, ch, ks);
-            for (int i = 0; ok && i < n; i++) {
-                ok = link_secure(s_conn) && send_keys(ks[i].mod, ks[i].usage);
-                vTaskDelay(pause);
-                ok = send_keys(0, 0) && ok;  // always let go
-                vTaskDelay(pause);
+        for (size_t i = 0; ok && !s_cancel && s_keys != NULL && i < s_nkeys; i++) {
+            const keystroke_t ks = s_keys[i];
+            if (ks.mod == KEY_WAIT_MOD) {
+                vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
+                continue;
             }
+            ok = link_secure(s_conn) && send_keys(ks.mod, ks.usage);
+            vTaskDelay(pause);
+            ok = send_keys(0, 0) && ok;  // always let go
+            vTaskDelay(pause);
         }
         if (!ok) ESP_LOGW(TAG, "typing stopped: the link went away");
         lock();
-        wipe_text();
+        wipe_keys();
         s_cancel = false;
         unlock();
     }
 }
 
-esp_err_t ble_keyboard_type(const char *text)
+esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     if (!link_secure(s_conn)) return ESP_ERR_INVALID_STATE;
-    if (keymap_untypable(s_layout, text) > 0) return ESP_ERR_NOT_SUPPORTED;
-    const size_t len = strlen(text);
-    if (len == 0 || len > TYPE_MAX) return ESP_ERR_INVALID_ARG;
+    if (count == 0 || count > KEYS_MAX) return ESP_ERR_INVALID_ARG;
     lock();
-    if (s_text != NULL) {
+    if (s_keys != NULL) {
         unlock();
         return ESP_ERR_INVALID_SIZE;
     }
@@ -446,16 +452,36 @@ esp_err_t ble_keyboard_type(const char *text)
         unlock();
         return ESP_ERR_NO_MEM;
     }
-    s_text = malloc(len + 1);
-    if (s_text == NULL) {
+    s_keys = malloc(count * sizeof *s_keys);
+    if (s_keys == NULL) {
         unlock();
         return ESP_ERR_NO_MEM;
     }
-    memcpy(s_text, text, len + 1);
+    memcpy(s_keys, keys, count * sizeof *s_keys);
+    s_nkeys = count;
     s_cancel = false;
     unlock();
     xTaskNotifyGive(s_type_task);
     return ESP_OK;
+}
+
+esp_err_t ble_keyboard_type(const char *text)
+{
+    if (!s_started || !link_secure(s_conn)) return ESP_ERR_INVALID_STATE;
+    const size_t len = strlen(text);
+    if (len == 0 || len > TYPE_MAX) return ESP_ERR_INVALID_ARG;
+    if (keymap_untypable(s_layout, text) > 0) return ESP_ERR_NOT_SUPPORTED;
+    keystroke_t *keys = malloc(2 * len * sizeof *keys);
+    if (keys == NULL) return ESP_ERR_NO_MEM;
+    size_t n = 0;
+    const char *p = text;
+    uint32_t ch;
+    while ((ch = keymap_next_utf8(&p)) != 0) n += (size_t)keymap_char(s_layout, ch, keys + n);
+    const esp_err_t err = ble_keyboard_send(keys, n);
+    volatile uint8_t *w = (volatile uint8_t *)keys;
+    for (size_t i = 0; i < 2 * len * sizeof *keys; i++) w[i] = 0;
+    free(keys);
+    return err;
 }
 
 void ble_keyboard_cancel(void)
@@ -463,12 +489,9 @@ void ble_keyboard_cancel(void)
     if (s_mux == NULL) return;
     s_cancel = true;  // the typing task stops at the next key and wipes its copy
     // Wipe hooks run right before sleep: give the task a moment to let go of
-    // the keys and wipe; if it doesn't, wipe here anyway.
-    for (int i = 0; i < 20 && s_text != NULL; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    // the keys and wipe; if it doesn't, clear the copy here anyway.
+    for (int i = 0; i < 20 && s_keys != NULL; i++) vTaskDelay(pdMS_TO_TICKS(10));
     lock();
-    if (s_text != NULL) {
-        volatile char *p = s_text;
-        while (*p) *p++ = 0;  // the task may still hold the pointer: clear, don't free
-    }
+    clear_keys();  // the task may still hold the pointer: clear, don't free
     unlock();
 }

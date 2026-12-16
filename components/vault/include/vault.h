@@ -53,6 +53,10 @@ vault_state_t vault_probe(void);
 // Card in and mounted (mounts it if needed). For the USB file manager.
 bool vault_card_ready(void);
 
+// A small plain file from the vault folder (e.g. "macros.txt"), whole, with
+// a 0 at the end; NULL if missing or over `max` bytes. free() it.
+char *vault_read_text(const char *name, size_t max);
+
 // Opens the file with the master password (slow: the file's key derivation
 // runs). On success the vault is unlocked and vault_set_pin() may follow.
 kdbx_status_t vault_unlock_password(const char *password);
