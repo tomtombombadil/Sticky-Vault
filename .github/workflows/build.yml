@@ -1,0 +1,30 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with ESP-IDF v5.4.2
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.2
+          target: esp32s3
+          command: idf.py build && cd build && esptool.py --chip esp32s3 merge_bin -o sticky-vault-factory.bin @flash_args
+      - name: Keep the firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: sticky-vault-firmware
+          path: |
+            build/sticky-vault-factory.bin
+            build/sticky_vault.bin
+            build/sticky_vault.elf
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/flash_args

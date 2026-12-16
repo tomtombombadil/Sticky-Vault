@@ -1,0 +1,39 @@
+dependencies:
+  idf:
+    source:
+      type: idf
+    version: 5.4.2
+  lvgl:
+    component_hash: a964360c1ebdad561abf46f211832d4562a4a1dfafb30e85bee3e1103ddf195e
+    dependencies:
+    - name: espressif/freetype
+      require: private
+      rules:
+      - if: idf_version >=5.5 && $CONFIG{LV_USE_FREETYPE} == True
+      version: ^2.14.3
+    - name: espressif/libjpeg-turbo
+      require: private
+      rules:
+      - if: idf_version >=5.5 && $CONFIG{LV_USE_LIBJPEG_TURBO} == True
+      version: ^3.1.1
+    - name: espressif/libpng
+      require: private
+      rules:
+      - if: idf_version >=5.5 && $CONFIG{LV_USE_LIBPNG} == True
+      version: ^1.6.58
+    - name: espressif/lz4
+      require: private
+      rules:
+      - if: idf_version >=5.5 && $CONFIG{LV_USE_LZ4} == True && $CONFIG{LV_USE_LZ4_INTERNAL} == False
+      version: ^1.10.0
+    source:
+      git: https://github.com/lvgl/lvgl.git
+      path: .
+      type: git
+    version: a57f5f6880774798fed780267f0c7f7ed28e4973
+direct_dependencies:
+- idf
+- lvgl
+manifest_hash: f699a54bb0a5552774876a18519daad9f2dd7623573249d0709a283a34e92089
+target: esp32s3
+version: 2.0.0

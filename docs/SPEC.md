@@ -1,0 +1,77 @@
+# Sticky Vault - specification
+
+Tom's starting spec (drafted with Gemini, 2026-12-16), kept here so it never
+has to be repeated. Where it disagreed with Seeed's official code for the
+board, the official code wins; each correction is listed under
+"Hardware corrections" and in `components/board/include/bsp_pins.h`.
+
+## What it is
+
+ESP-IDF (v5.4+) firmware in C/C++ for the **Seeed Studio reTerminal Sticky**
+(ESP32-S3, 8 MB octal PSRAM, 32 MB flash, 3.97" 800x480 4-grey e-paper with
+GT911 capacitive touch, microSD, PCF8563 RTC, LSM6DS3TR-C IMU, SHT40, BQ27220
+fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
+
+- **BLE password vault** - auto-types logins into a computer.
+- **TOTP 2FA authenticator** - 6/8-digit codes, typed or shown.
+- **Programmable macro deck** - touch grids and side buttons send shortcuts.
+
+## Security and sleep
+
+- Boots to a **PIN unlock** screen (or a macro-only locked mode).
+- The vault (KeePass `.kdbx` or AES-256-GCM encrypted JSON) is on the microSD
+  card, decrypted into PSRAM only after the PIN.
+- **E-paper wipe:** before deep sleep, auto-lock, or when the IMU sees the
+  Sticky turned face down: zero every decrypted secret in RAM, do a full
+  white screen refresh, then cut the panel and touch power.
+- Production builds: flash encryption + Secure Boot v2 (eFuses - permanent,
+  only with Tom's go-ahead per device).
+
+## Bluetooth keyboard
+
+- NimBLE as a BLE HID keyboard + consumer control, LE Secure Connections with
+  passkey (MITM) bonding, up to 3 saved computers, switched from the status bar.
+- Keyboard layouts US-ANSI, UK-ISO, DE-QWERTZ (FR-AZERTY suggested too), and
+  a settable delay between keys for slow remote sessions.
+- One-tap auto-type (`Username` Tab `Password` Enter), live TOTP typing,
+  custom macro buttons.
+- USB-C is a USB-UART bridge (CH343), not native USB: typing is BLE only.
+
+## Time for TOTP
+
+- Read UTC from the PCF8563 on wake; codes via mbedTLS (SHA1 / SHA256 / SHA512).
+- Sync over BLE: Current Time Service (0x1805) as a GATT client, plus a
+  writable Epoch Time characteristic for Windows / Linux helper scripts.
+- Fallback: a 3-second, non-blocking Wi-Fi SNTP sync (time.nist.gov) only when
+  BLE time isn't available and the RTC hasn't synced in 24 hours; reject a
+  jump of more than +-120 seconds.
+
+## More features (from the same discussion)
+
+- 3x4 or 3x5 macro grids, multi-step macros, media keys.
+- Side buttons: e.g. "type last 2FA code", "lock PC", "next macro page".
+- Face-down panic lock and auto-rotation (0/90/180/270) from the IMU.
+- Emergency QR code (Wi-Fi password, SSH key, one password) that wipes itself
+  after 15 seconds.
+- Password / diceware generator using the hardware random number generator,
+  typed over BLE and saved as a pending entry on the SD card.
+- Battery percentage from the BQ27220; quiet buzzer clicks to confirm typing.
+
+## Design rules (Tom)
+
+- Screens are mostly **black and white**. Light and dark grey are only
+  accents, highlights and visual separation - never text or lines.
+- Lessons from the Classic Games Sticky port: read touch on its own task so
+  taps are never lost; one screen refresh per tap; a full refresh now and
+  then to clear ghosting; the screen is capacitive (finger).
+
+## Hardware corrections (official Seeed code vs. the first draft)
+
+| Draft said | Official code / schematic | What Sticky Vault does |
+|---|---|---|
+| GPIO45 high to latch power, GPIO46 is a "lock pulse" | Both 45 and 46 are driven **high** at start and kept high (held through deep sleep). A low-high-low pulse on 46 with 45 low is the **power-off** sequence. | Same as official: `bsp_power_latch()` and `bsp_power_off()`. |
+| IMU interrupt on GPIO7 | GPIO7 is **shared** by the IMU and the fuel gauge interrupt. Seeed polls the IMU. | Face-down detection will poll the IMU (or set up both chips carefully). |
+| SD card: CS 8 on SPI2 | Also **SD_EN GPIO10** (card power, high = on) and **card detect GPIO11** (low = inserted). | BSP powers, detects and mounts the card. |
+| Wake on GPIO4 and GT911 INT (GPIO21) | Touch is powered off in sleep, so it can't wake the board. Seeed wakes on the buttons. | Wake on the AI button (GPIO4) only. |
+| Screen 800x480 | Native layout is landscape 800x480; the earlier Classic Games port ran it portrait (480x800). | Orientation will be chosen in the UI step; auto-rotation is a planned feature. |
+| (not mentioned) | USB power detect GPIO9, charger enable GPIO39 (low = on), charge state GPIO40, microphone 19/20/38. | In `bsp_pins.h`; microphone kept off. |
