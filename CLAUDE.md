@@ -9,7 +9,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `python -m pip install`.
 - He does not want to repeat instructions. Anything decided goes in this
   file or `docs/SPEC.md`.
-- He is new to git words (PR, merge): explain plainly, ask before merging.
+- He is new to git words (PR, merge): explain plainly. He granted full
+  access to this repo (2026-12-16: push, releases, whatever the work
+  needs); a merge still gets his one-tap yes on a decision card.
 - The license is MIT. Copy only MIT/BSD/Apache/zlib/public-domain code and
   list it in `THIRD_PARTY_NOTICES.md`.
 
@@ -43,6 +45,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Design natively for e-paper: bold shapes, no text on dithered grey.
 - One refresh per tap; read touch on its own task so taps are never lost;
   a full refresh now and then to clear ghosting. The touch is capacitive.
+
+- The screen driver (`components/ui/ui_display.cpp`) turns LVGL's 8-bit
+  grey into black / white: an even patch of exactly `UI_DARK_GREY` or
+  `UI_LIGHT_GREY` becomes a dot pattern, every other grey snaps to black or
+  white. So use `ui_grey(UI_...)` for fills and never put text on grey.
+- Default orientation portrait 480x800 (Seeed's own portrait mapping);
+  layouts derive from `lv_display_get_*_resolution()`.
+- PC preview (Claude's side, Linux): `tools/preview/build.sh
+  managed_components/lvgl <out>` renders the screens with the same rules.
+  Re-render and look after any screen change.
 
 ## Toolchain
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
