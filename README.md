@@ -15,7 +15,10 @@ it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
 Password), Macro Pad and Bluetooth (coming) and Lock. Hold the **AI button for
 2 seconds** to lock and sleep (a padlock screen); press it again to wake. Set
-the clock from the web flasher page.
+the clock from the web flasher page. Its **Files on the Sticky** section
+sends, downloads and deletes files in the card's `vault` folder over the USB
+cable (a `.kdbx` is sent as `vault.kdbx` and swapped in only once it arrived
+whole and checked; the Sticky then locks), so the card can stay in.
 
 KeePassXC settings the Sticky needs (Database Settings -> Security ->
 Encryption Settings): KDBX 4, AES-256 or ChaCha20, Argon2id with **6 MB

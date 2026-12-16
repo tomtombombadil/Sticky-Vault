@@ -114,6 +114,12 @@ static vault_state_t card_state(char *path, size_t size)
     return found ? VAULT_NEEDS_PASSWORD : VAULT_NO_FILE;
 }
 
+bool vault_card_ready(void)
+{
+    if (!bsp_sd_present()) return false;
+    return bsp_sd_mounted() || bsp_sd_mount() == ESP_OK;
+}
+
 // The whole file into PSRAM (it is still encrypted).
 static kdbx_status_t read_file(uint8_t **buf, size_t *len)
 {

@@ -534,6 +534,10 @@ esp_err_t bsp_sd_mount(void)
         .allocation_unit_size = 16 * 1024,
     };
     ESP_RETURN_ON_ERROR(bsp_spi_lock(SPI_LOCK_FOREVER), TAG, "SPI lock");
+    if (s_card != NULL) {  // Another task mounted it while we waited.
+        bsp_spi_unlock();
+        return ESP_OK;
+    }
     esp_err_t err = esp_vfs_fat_sdspi_mount(BSP_SD_MOUNT_POINT, &host, &slot, &mount, &s_card);
     bsp_spi_unlock();
     if (err != ESP_OK) {

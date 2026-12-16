@@ -35,13 +35,28 @@
   .install { appearance: none; border: 3px solid var(--ink); border-radius: 12px;
     background: var(--ink); color: var(--paper); font: 800 1.2rem system-ui, sans-serif;
     padding: 14px 40px; min-height: 56px; cursor: pointer; }
-  .install:hover { background: var(--paper); color: var(--ink); }
+  .install:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
+  .install:disabled { opacity: 0.4; cursor: default; }
   .unsupported { color: var(--muted); }
   esp-web-install-button:not(:defined) [slot=unsupported],
   esp-web-install-button:not(:defined) [slot=not-allowed] { display: none; }
   .test { display: inline-block; border: 2px solid currentColor; border-radius: 6px;
           padding: 0 8px; font-weight: 700; font-size: 0.9rem; margin-left: 6px; }
   ul.list li { margin-bottom: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 14px; }
+  .btn { appearance: none; border: 3px solid var(--ink); border-radius: 10px; background: var(--paper);
+    color: var(--ink); font: 700 1rem system-ui, sans-serif; padding: 8px 16px; min-height: 44px; cursor: pointer; }
+  .btn:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  table.files { width: 100%; border-collapse: collapse; margin: 0 0 16px; }
+  table.files td { border-top: 2px solid var(--ink); padding: 8px 6px; vertical-align: middle; }
+  table.files td.size { text-align: right; white-space: nowrap; }
+  table.files td.act { text-align: right; white-space: nowrap; }
+  table.files .btn { min-height: 36px; padding: 4px 12px; margin-left: 6px; }
+  input[type=text] { font: 400 1rem system-ui, sans-serif; border: 3px solid var(--ink); border-radius: 10px;
+    padding: 8px 10px; min-height: 44px; }
+  progress { width: 100%; height: 14px; accent-color: #000; }
+  .status { min-height: 1.5em; font-weight: 600; }
   footer { color: var(--muted); font-size: 0.92rem; padding: 0 0 40px; }
 </style>
 </head>
@@ -85,13 +100,43 @@
     <p id="clock-status" aria-live="polite"></p>
   </section>
 
+  <section class="card" aria-labelledby="files-h" style="margin-top:28px">
+    <h2 id="files-h">Files on the Sticky</h2>
+    <p>Send your KeePass file to the Sticky over the USB cable, so the microSD card can stay in it. Plug the
+       Sticky in with Sticky Vault running, then click Connect and pick its serial port. This shows what is in
+       the card's <code>vault</code> folder.</p>
+    <div class="row">
+      <button class="install" type="button" id="files-connect">Connect</button>
+      <button class="btn" type="button" id="files-refresh" disabled>Refresh</button>
+      <button class="btn" type="button" id="files-disconnect" disabled>Disconnect</button>
+    </div>
+    <table class="files" id="files-table" hidden><tbody id="files-body"></tbody></table>
+    <div id="files-send" hidden>
+      <h3>Send a file</h3>
+      <p>A <code>.kdbx</code> file is sent as <code>vault.kdbx</code>, the Sticky's vault, and replaces the one
+         there. The old file stays until the new one has arrived whole and been checked, so a failed send changes
+         nothing. Then the Sticky locks: enter your PIN once (it takes the full-unlock time, as after any edit),
+         or the new master password if you changed it.</p>
+      <div class="row">
+        <input type="file" id="files-pick">
+      </div>
+      <div class="row">
+        <label for="files-name">Name on the Sticky</label>
+        <input type="text" id="files-name" value="vault.kdbx" maxlength="64" spellcheck="false">
+        <button class="install" type="button" id="files-upload" disabled>Send</button>
+      </div>
+    </div>
+    <progress id="files-progress" max="1" value="0" hidden></progress>
+    <p class="status" id="files-status" aria-live="polite"></p>
+  </section>
+
   <h2>Before you flash: get your KeePass file ready</h2>
   <ol class="list">
     <li>In <strong>KeePassXC</strong> on your computer, open your database (or make a new one).</li>
     <li>Database &rarr; Database Settings &rarr; Security &rarr; Encryption Settings (Advanced Settings): Format <strong>KDBX 4</strong>, Encryption <strong>AES 256</strong> or <strong>ChaCha20</strong>, Key derivation <strong>Argon2id</strong>, <strong>Memory usage 6 MB</strong> (the most the Sticky can spare: it has 8 MB in all, and KeePassXC's default 64 MB won't fit), <strong>Parallelism 1</strong>, <strong>Transform rounds 20</strong> to start. Save.</li>
     <li>The smaller memory is made up for with <strong>more rounds</strong>. The Sticky only does this slow step once after you change the file (after that the PIN is instant), so a long wait then is fine. The home page shows how long that slow step took last time ("Full unlock (after a file change): N s"): raise the rounds until that is as long as you're happy to wait after each edit (for example, if 20 rounds took 10 s, 100 rounds takes about 50 s).</li>
     <li>Use a <strong>long master password</strong>, such as 5 or 6 random words. That matters more than any setting: it makes guessing a stolen copy of the file hopeless. Master password only (no key file).</li>
-    <li>Copy the <code>.kdbx</code> file into a folder named <code>vault</code> on the microSD card (all Sticky Vault files go in that folder, never the card's top level). Name it <code>vault.kdbx</code>, or any name ending in <code>.kdbx</code> if it is the only one there. Put the card in the Sticky.</li>
+    <li>Send it with <strong>Files on the Sticky</strong> above (it lands in the card's <code>vault</code> folder as <code>vault.kdbx</code>). Or copy it there yourself: a folder named <code>vault</code> on the microSD card (all Sticky Vault files go in that folder, never the card's top level), named <code>vault.kdbx</code>, or any name ending in <code>.kdbx</code> if it is the only one there.</li>
   </ol>
 
   <h2>What this build does</h2>
@@ -102,7 +147,8 @@
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
     <li><strong>Lock</strong> on the home page, or <strong>hold the AI button 2 seconds</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Press AI to wake.</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
-    <li>The vault is read only: edit it in KeePassXC and copy it to the card again. After an edit the first PIN unlock takes a few seconds longer.</li>
+    <li>The vault is read only on the Sticky: edit it in KeePassXC, then send it again with <strong>Files on the Sticky</strong> (no need to take the card out). The Sticky locks, and the next PIN unlock takes the full-unlock time.</li>
+    <li><strong>Files on the Sticky</strong>: list, send, download (for a backup) and delete the files in the card's <code>vault</code> folder over USB. A replaced file is only swapped in once it has arrived whole and was checked.</li>
   </ul>
 
   <h2>Coming next</h2>
@@ -116,54 +162,330 @@
      Not made by or affiliated with Seeed Studio.</p>
 </footer>
 <script>
+  // One USB serial connection to the Sticky, shared by "Set the clock" and
+  // "Files on the Sticky". The Sticky answers each command with lines that
+  // start with the command's name; its log lines are ignored.
+  const $ = id => document.getElementById(id);
+  const conn = {port: null, writer: null, reader: null, piped: null, onLine: null, queue: Promise.resolve()};
+
   if (!("serial" in navigator)) {
-    document.getElementById("no-serial").hidden = false;
-    document.getElementById("set-clock").disabled = true;
+    $("no-serial").hidden = false;
+    $("set-clock").disabled = true;
+    $("files-connect").disabled = true;
   }
 
-  // Sends "time <unix seconds>" over USB serial until the Sticky answers "time ok".
-  document.getElementById("set-clock").addEventListener("click", async () => {
-    const status = document.getElementById("clock-status");
-    let port;
-    try {
-      port = await navigator.serial.requestPort();
-      await port.open({baudRate: 115200});
-      // Both lines released = the Sticky runs normally (they drive reset / boot mode)
-      await port.setSignals({dataTerminalReady: false, requestToSend: false});
-    } catch (e) {
-      status.textContent = "Couldn't open the port: " + e.message;
-      return;
-    }
-    status.textContent = "Setting the clock...";
-    const writer = port.writable.getWriter();
+  async function connect() {
+    if (conn.port) return false;
+    const port = await navigator.serial.requestPort();
+    await port.open({baudRate: 115200, bufferSize: 65536});
+    // Both lines released = the Sticky runs normally (they drive reset / boot mode)
+    await port.setSignals({dataTerminalReady: false, requestToSend: false});
+    conn.port = port;
+    conn.writer = port.writable.getWriter();
     const decoder = new TextDecoderStream();
-    const piped = port.readable.pipeTo(decoder.writable).catch(() => {});
-    const reader = decoder.readable.getReader();
-    const send = () => writer.write(new TextEncoder().encode(
-        "\ntime " + Math.floor(Date.now() / 1000) + "\n"));
-    let buf = "", done = false, ok = false;
-    const timer = setInterval(() => { if (!done) send(); }, 2000);  // again, if it was still starting
-    const giveUp = setTimeout(() => { if (!done) { done = true; reader.cancel().catch(() => {}); } }, 15000);
-    await send();
+    conn.piped = port.readable.pipeTo(decoder.writable).catch(() => {});
+    conn.reader = decoder.readable.getReader();
+    readLoop(conn.reader);
+    return true;
+  }
+
+  async function readLoop(reader) {
+    let buf = "";
     try {
-      while (!done) {
-        const {value, done: end} = await reader.read();
-        if (end) break;
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
         buf += value;
-        if (buf.includes("time ok")) { ok = true; done = true; }
-        if (buf.length > 20000) buf = buf.slice(-2000);
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).replace(/\r$/, "");
+          buf = buf.slice(nl + 1);
+          if (conn.onLine) conn.onLine(line);
+        }
+        if (buf.length > 100000) buf = "";
       }
-    } catch (e) { /* cancelled */ }
-    clearInterval(timer);
-    clearTimeout(giveUp);
-    status.textContent = ok ? "Done: the Sticky's clock is set. You can unplug it."
-                            : "No answer from the Sticky. Is Sticky Vault installed and running on it?";
+    } catch (e) { /* closed or unplugged */ }
+    if (conn.reader === reader) await disconnect();
+  }
+
+  async function disconnect() {
+    const {port, writer, reader, piped} = conn;
+    if (!port) return;
+    conn.port = conn.writer = conn.reader = null;
     try { await reader.cancel(); } catch (e) { /* ignore */ }
     await piped;
     try { reader.releaseLock(); } catch (e) { /* ignore */ }
     try { writer.releaseLock(); } catch (e) { /* ignore */ }
     try { await port.close(); } catch (e) { /* ignore */ }
+    filesConnected(false);
+  }
+
+  function write(text) {
+    return conn.writer.write(new TextEncoder().encode(text));
+  }
+
+  // Sends one command and collects its answer lines until `final(line)`.
+  // Commands run one at a time.
+  function request(command, final, {timeout = 10000, onLine = null, resend = 0} = {}) {
+    const run = () => new Promise((resolve, reject) => {
+      if (!conn.port) { reject(new Error("Not connected.")); return; }
+      let timer, again;
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => finish(null), timeout); };
+      const finish = line => {
+        clearTimeout(timer);
+        clearInterval(again);
+        conn.onLine = null;
+        if (line === null) reject(new Error("No answer from the Sticky. Is Sticky Vault running on it? Press the AI button to wake it."));
+        else resolve(line);
+      };
+      conn.onLine = line => {
+        if (onLine && onLine(line)) arm();
+        if (final(line)) finish(line);
+      };
+      arm();
+      if (resend) again = setInterval(() => write("\n" + command + "\n").catch(() => {}), resend);
+      write("\n" + command + "\n").catch(e => { clearTimeout(timer); clearInterval(again); conn.onLine = null; reject(e); });
+    });
+    const p = conn.queue.then(run, run);
+    conn.queue = p.catch(() => {});
+    return p;
+  }
+
+  // ------------------------------------------------------------ clock ---
+  $("set-clock").addEventListener("click", async () => {
+    const status = $("clock-status");
+    let opened;
+    try {
+      opened = await connect();
+    } catch (e) {
+      status.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    status.textContent = "Setting the clock...";
+    try {
+      await request("time " + Math.floor(Date.now() / 1000), l => l.startsWith("time ok"),
+                    {timeout: 15000, resend: 2000});  // again, if it was still starting
+      status.textContent = "Done: the Sticky's clock is set." + (opened ? " You can unplug it." : "");
+    } catch (e) {
+      status.textContent = e.message;
+    }
+    if (opened) await disconnect();
   });
+
+  // ------------------------------------------------------------ files ---
+  const fstatus = $("files-status");
+  const progress = $("files-progress");
+  let files = [];
+
+  function filesConnected(on) {
+    $("files-connect").disabled = on || !("serial" in navigator);
+    $("files-refresh").disabled = !on;
+    $("files-disconnect").disabled = !on;
+    $("files-send").hidden = !on;
+    $("files-table").hidden = !on;
+    updateSendButton();
+    if (!on) { fstatus.textContent = "Disconnected."; progress.hidden = true; }
+  }
+
+  function busy(on) {
+    for (const id of ["files-refresh", "files-disconnect", "files-upload"]) $(id).disabled = on;
+    document.querySelectorAll("#files-body button").forEach(b => b.disabled = on);
+    if (!on) updateSendButton();
+  }
+
+  function sizeText(n) {
+    if (n < 1024) return n + " bytes";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+    return (n / 1048576).toFixed(1) + " MB";
+  }
+
+  function why(line) {  // "put fail <reason>" -> "<reason>."
+    const m = line.split(" ").slice(2).join(" ") || "It didn't work";
+    return /[.!?]$/.test(m) ? m : m + ".";
+  }
+
+  async function refresh() {
+    const found = [];
+    let end;
+    try {
+      end = await request("ls", l => l.startsWith("ls end") || l.startsWith("ls fail"), {
+        timeout: 15000, resend: 3000,
+        onLine: l => {
+          const m = /^ls (\d+) (.+)$/.exec(l);
+          if (m && !found.some(f => f.name === m[2])) found.push({size: +m[1], name: m[2]});
+          return !!m;
+        }});
+    } catch (e) {
+      fstatus.textContent = e.message;
+      return false;
+    }
+    if (end.startsWith("ls fail")) { fstatus.textContent = why(end); files = []; renderFiles(); return true; }
+    files = found.sort((a, b) => a.name.localeCompare(b.name));
+    renderFiles();
+    const free = +end.split(" ")[2];
+    fstatus.textContent = (files.length ? "" : "The vault folder is empty. ") +
+        (free ? sizeText(free) + " free on the card." : "");
+    return true;
+  }
+
+  function renderFiles() {
+    const body = $("files-body");
+    body.textContent = "";
+    for (const f of files) {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = f.name + (f.name === "vault.kdbx" ? "  (the vault)" : "");
+      const size = tr.insertCell();
+      size.className = "size";
+      size.textContent = sizeText(f.size);
+      const act = tr.insertCell();
+      act.className = "act";
+      const dl = document.createElement("button");
+      dl.className = "btn"; dl.type = "button"; dl.textContent = "Download";
+      dl.addEventListener("click", () => download(f));
+      const rm = document.createElement("button");
+      rm.className = "btn"; rm.type = "button"; rm.textContent = "Delete";
+      rm.addEventListener("click", () => remove(f));
+      act.append(dl, rm);
+    }
+  }
+
+  $("files-connect").addEventListener("click", async () => {
+    try {
+      await connect();
+    } catch (e) {
+      fstatus.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    filesConnected(true);
+    fstatus.textContent = "Looking at the Sticky's files...";
+    if (!await refresh()) await disconnect().then(() => { fstatus.textContent = "No answer from the Sticky. Is Sticky Vault running on it? Press the AI button to wake it."; });
+  });
+  $("files-refresh").addEventListener("click", async () => { busy(true); await refresh(); busy(false); });
+  $("files-disconnect").addEventListener("click", disconnect);
+
+  const NAME_OK = /^[A-Za-z0-9_()\-][A-Za-z0-9 ._()\-]{0,63}$/;
+  function cleanName(n) {
+    return n.replace(/[^A-Za-z0-9 ._()\-]/g, "_").replace(/^[ .]+/, "").slice(0, 64).trim();
+  }
+
+  function updateSendButton() {
+    const name = $("files-name").value;
+    const file = $("files-pick").files[0];
+    $("files-upload").disabled = !conn.port || !file || !NAME_OK.test(name) || /\.(part|bak)$/i.test(name) ||
+                                 name.endsWith(" ");
+  }
+  $("files-pick").addEventListener("change", () => {
+    const file = $("files-pick").files[0];
+    if (file) $("files-name").value = /\.kdbx$/i.test(file.name) ? "vault.kdbx" : cleanName(file.name);
+    updateSendButton();
+  });
+  $("files-name").addEventListener("input", updateSendButton);
+
+  function hex(buf) {
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  function toBase64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+
+  $("files-upload").addEventListener("click", async () => {
+    const file = $("files-pick").files[0];
+    const name = $("files-name").value;
+    if (!file || !conn.port) return;
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (data.length === 0 || data.length > 8 * 1048576) { fstatus.textContent = "The file must be between 1 byte and 8 MB."; return; }
+    const sha = hex(await crypto.subtle.digest("SHA-256", data));
+    busy(true);
+    progress.hidden = false;
+    progress.value = 0;
+    fstatus.textContent = "Sending " + name + "...";
+    let ok = false;
+    try {
+      let line = await request(`put ${data.length} ${sha} ${name}`, l => l.startsWith("put "));
+      if (!line.startsWith("put ready")) throw new Error(why(line));
+      const CHUNK = 3072;
+      for (let off = 0; off < data.length; off += CHUNK) {
+        line = await request("data " + toBase64(data.subarray(off, off + CHUNK)), l => l.startsWith("data "));
+        if (!line.startsWith("data ok")) throw new Error(why(line));
+        progress.value = Math.min(1, (off + CHUNK) / data.length);
+        fstatus.textContent = `Sending ${name}: ${sizeText(Math.min(off + CHUNK, data.length))} of ${sizeText(data.length)}...`;
+      }
+      fstatus.textContent = "Checking and saving it on the Sticky...";
+      line = await request("end", l => l.startsWith("put "), {timeout: 180000});
+      if (!line.startsWith("put ok")) throw new Error(why(line));
+      ok = true;
+      fstatus.textContent = name === "vault.kdbx" || /\.kdbx$/i.test(name)
+          ? "Done: " + name + " is on the Sticky. It has locked: enter your PIN (this unlock takes the full-unlock time)."
+          : "Done: " + name + " is on the Sticky.";
+    } catch (e) {
+      if (conn.port) request("cancel", l => l.startsWith("cancel"), {timeout: 3000}).catch(() => {});
+      fstatus.textContent = "Not sent: " + e.message + " Nothing on the Sticky was changed.";
+    }
+    progress.hidden = true;
+    const msg = fstatus.textContent;
+    if (conn.port) await refresh();
+    fstatus.textContent = msg;
+    if (ok) { $("files-pick").value = ""; }
+    busy(false);
+  });
+
+  async function download(f) {
+    busy(true);
+    progress.hidden = false;
+    progress.value = 0;
+    fstatus.textContent = "Downloading " + f.name + "...";
+    const parts = [];
+    let got = 0;
+    try {
+      const end = await request("get " + f.name, l => l.startsWith("get end") || l.startsWith("get fail"), {
+        timeout: 15000,
+        onLine: l => {
+          if (!l.startsWith("got ")) return false;
+          const bin = atob(l.slice(4));
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          parts.push(bytes);
+          got += bytes.length;
+          progress.value = f.size ? got / f.size : 1;
+          return true;
+        }});
+      if (end.startsWith("get fail")) throw new Error(why(end));
+      const blob = new Blob(parts);
+      const sha = hex(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+      if (sha !== end.split(" ")[2]) throw new Error("It arrived damaged. Try again.");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = f.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      fstatus.textContent = "Downloaded " + f.name + " (" + sizeText(got) + ").";
+    } catch (e) {
+      fstatus.textContent = "Download failed: " + e.message;
+    }
+    progress.hidden = true;
+    busy(false);
+  }
+
+  async function remove(f) {
+    const vault = /\.kdbx$/i.test(f.name);
+    if (!confirm("Delete " + f.name + " from the Sticky?" +
+                 (vault ? " The Sticky locks. Keep a copy on your computer first (Download)." : ""))) return;
+    busy(true);
+    let msg;
+    try {
+      const line = await request("rm " + f.name, l => l.startsWith("rm "));
+      msg = line.startsWith("rm ok") ? "Deleted " + f.name + "." : "Not deleted: " + why(line);
+    } catch (e) {
+      msg = "Not deleted: " + e.message;
+    }
+    if (conn.port) await refresh();
+    fstatus.textContent = msg;
+    busy(false);
+  }
 </script>
 </body>
 </html>

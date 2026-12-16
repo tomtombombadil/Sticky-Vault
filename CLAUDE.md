@@ -100,8 +100,26 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   over USB serial (`main/console.c`, answer `time ok`). BLE time sync and
   Wi-Fi SNTP from the spec come later.
 
+## USB file manager
+Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
+- `main/files.c` (commands in `files.h`), driven by the flasher page's
+  "Files on the Sticky" (Web Serial, 115200, a line per command, base64
+  chunks of 3 KB each acked). Only plain names in `vault/` (no folders).
+- A send is held in PSRAM, checked (size + SHA-256; a `.kdbx` must pass
+  `kdbx_parse_header`, so a KDBX 3 file or Argon2 > 6 MB is refused), written
+  as `<name>.part`, read back and checked, then swapped in (`.bak` of the
+  old one, rename, delete `.bak`); `recover()` undoes a swap cut off by a
+  power loss. Never write the vault in place.
+- Replacing or deleting a `.kdbx` locks the vault under `ui_lock()`
+  (`app_vault_file_changed()`), refused while an unlock runs (`app_busy()`).
+  The page sends a `.kdbx` as `vault.kdbx`.
+- USB is a cable, not a radio: no Wi-Fi / BLE file transfer for the vault.
+  No unlock is needed for file commands (the card itself can be pulled out
+  and read anyway; the file is encrypted).
+- Host-tested: `tools/host_tests/test_files.c` (stubs in `files_stubs/`).
+
 ## Tests
-- Plain-C logic (TOTP, KeePass parsing; keymaps later) has no ESP
+- Plain-C logic (TOTP, KeePass parsing, the USB file manager; keymaps later) has no ESP
   hardware calls and is host-tested: `tools/host_tests/run.sh <mbedtls dir>`
   (CI uses mbedTLS 3.6.2, the version in ESP-IDF 5.4). TOTP is checked
   against the RFC 4226 / RFC 6238 test values; the vault against KeePass
