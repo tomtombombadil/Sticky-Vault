@@ -18,9 +18,11 @@ Password), Macro Pad and Bluetooth (coming) and Lock. Hold the **AI button for
 the clock from the web flasher page.
 
 KeePassXC settings the Sticky needs (Database Settings -> Security ->
-Encryption Settings): KDBX 4, AES-256 or ChaCha20, Argon2d / Argon2id with
-**4 MB memory or less** (the default 64 MB doesn't fit in the Sticky's 8 MB),
-parallelism 1, about 10 transform rounds; master password only (no key file).
+Encryption Settings): KDBX 4, AES-256 or ChaCha20, Argon2id with **6 MB
+memory or less** (the default 64 MB doesn't fit in the Sticky's 8 MB),
+parallelism 1, and as many transform rounds as you are happy to wait for once
+after each edit (start at 20; the Sticky shows "Opened in N s"). Use a long
+master password (5-6 random words); no key file.
 
 ## Install (easiest)
 

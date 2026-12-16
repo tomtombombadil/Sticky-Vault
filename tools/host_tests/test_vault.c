@@ -222,6 +222,7 @@ int main(int argc, char **argv)
     check_file(dir, "argon2d_aes.kdbx", KDBX_KDF_ARGON2D, 0);
     check_file(dir, "argon2id_chacha.kdbx", KDBX_KDF_ARGON2ID, 1);
     check_file(dir, "aeskdf_aes.kdbx", KDBX_KDF_AES, 0);
+    check_file(dir, "argon2id_6mb.kdbx", KDBX_KDF_ARGON2ID, 0);  // The most the Sticky takes.
     fuzz_xml(dir);
 
     size_t len = 0;
