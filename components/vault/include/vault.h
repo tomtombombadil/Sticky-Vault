@@ -50,6 +50,9 @@ esp_err_t vault_init(void);
 
 vault_state_t vault_probe(void);
 
+// Card in and mounted (mounts it if needed). For the USB file manager.
+bool vault_card_ready(void);
+
 // Opens the file with the master password (slow: the file's key derivation
 // runs). On success the vault is unlocked and vault_set_pin() may follow.
 kdbx_status_t vault_unlock_password(const char *password);

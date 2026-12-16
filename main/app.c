@@ -56,7 +56,8 @@ void app_start(void)
     case VAULT_NO_FILE:
         ui_message_screen_show("Sticky Vault",
                                "No KeePass file in the vault folder.\n\n"
-                               "Copy your KeePassXC database into the card's \"" VAULT_DIR "\" folder.",
+                               "Send your KeePassXC database from the web page (Files on the Sticky), "
+                               "or copy it into the card's \"" VAULT_DIR "\" folder.",
                                "Try Again", app_start);
         break;
     case VAULT_NEEDS_PASSWORD:
@@ -80,6 +81,8 @@ static struct {
     int tries_left;
 } s_job;
 
+static bool s_job_running;
+
 static void job_done(void);
 static void kdf_time_text(char *out, size_t size);
 
@@ -95,6 +98,7 @@ static void unlock_task(void *arg)
         wipe(s_job.secret, sizeof(s_job.secret));
     }
     ui_lock();
+    s_job_running = false;
     job_done();
     ui_unlock();
     vTaskDelete(NULL);
@@ -105,7 +109,9 @@ static void run_job(job_kind_t kind, const char *secret)
     s_job.kind = kind;
     snprintf(s_job.secret, sizeof(s_job.secret), "%s", secret);
     ui_busy_screen_show("Sticky Vault", "Opening the vault...");
+    s_job_running = true;
     if (xTaskCreate(unlock_task, "unlock", 16384, NULL, 2, NULL) != pdPASS) {
+        s_job_running = false;
         wipe(s_job.secret, sizeof(s_job.secret));
         ui_message_screen_show("Sticky Vault", "Not enough memory to open the vault.", "Try Again", app_start);
     }
@@ -351,6 +357,25 @@ static void lock_now(void)
     free_codes();
     vault_lock();
     app_start();
+}
+
+bool app_busy(void)
+{
+    return s_job_running;
+}
+
+void app_vault_file_changed(void)
+{
+    ESP_LOGI(TAG, "vault file changed over USB: locking");
+    free_codes();
+    vault_lock();
+    if (vault_probe() == VAULT_HAS_PIN) {
+        // The new file has a new key derivation salt, so this unlock runs
+        // the slow step once; a changed master password is asked for then.
+        show_pin_entry("New vault file: this unlock takes longer.");
+    } else {
+        app_start();
+    }
 }
 
 static void show_home(void)

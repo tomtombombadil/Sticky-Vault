@@ -1,10 +1,13 @@
 // Sticky Vault - USB serial commands (115200 baud over the USB-C port).
 //
 //   time <unix seconds>   set the clock (UTC); answers "time ok <seconds>"
+//   ls, put, data, end, cancel, rm, get   the vault folder's file manager
+//                                         (files.h)
 //
-// The web flasher page's "Set the clock" button sends this. Only fixed
-// commands are understood, and nothing secret is ever printed.
+// The web flasher page sends these. Only fixed commands are understood,
+// and nothing secret is ever printed.
 #include "console.h"
+#include "files.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,7 +23,7 @@
 
 static const char *TAG = "console";
 
-#define CMD_MAX 64
+#define CMD_MAX 4200  // A file chunk: "data " + 4096 base64 characters.
 #define EARLIEST 1735689600LL  /* 2025-01-01 */
 #define LATEST   4102444799LL  /* 2099-12-31 */
 
@@ -37,40 +40,50 @@ static void handle_line(char *line)
         settimeofday(&tv, NULL);
         const esp_err_t err = bsp_rtc_set_utc(t);
         printf(err == ESP_OK ? "time ok %lld\n" : "time failed %lld\n", t);
+        fflush(stdout);
         ESP_LOGI(TAG, "clock set over USB");
+        return;
     }
+    files_handle(line);
 }
 
 static void console_task(void *arg)
 {
     (void)arg;
-    char line[CMD_MAX];
+    static char line[CMD_MAX];
     size_t len = 0;
+    bool overflow = false;
+    uint8_t in[256];
     while (true) {
-        uint8_t c;
-        if (uart_read_bytes(UART_NUM_0, &c, 1, portMAX_DELAY) != 1) {
+        const int got = uart_read_bytes(UART_NUM_0, in, sizeof in, pdMS_TO_TICKS(1000));
+        if (got <= 0) {
+            files_tick();
             continue;
         }
-        if (c == '\n' || c == '\r') {
-            line[len] = 0;
-            if (len > 0) {
-                handle_line(line);
+        for (int i = 0; i < got; i++) {
+            const char c = (char)in[i];
+            if (c == '\n' || c == '\r') {
+                line[len] = 0;
+                if (len > 0 && !overflow) {
+                    handle_line(line);
+                }
+                len = 0;
+                overflow = false;
+            } else if (len < CMD_MAX - 1) {
+                line[len++] = c;
+            } else {
+                overflow = true;  // too long: not a command we know
             }
-            len = 0;
-        } else if (len < CMD_MAX - 1) {
-            line[len++] = (char)c;
-        } else {
-            len = 0;  // too long: not a command we know
         }
     }
 }
 
 void console_start(void)
 {
-    if (uart_driver_install(UART_NUM_0, 512, 0, 0, NULL, 0) != ESP_OK) {
+    if (uart_driver_install(UART_NUM_0, 8192, 0, 0, NULL, 0) != ESP_OK) {
         ESP_LOGW(TAG, "no serial commands");
         return;
     }
     uart_vfs_dev_use_driver(UART_NUM_0);
-    xTaskCreate(console_task, "console", 3072, NULL, 2, NULL);
+    xTaskCreate(console_task, "console", 8192, NULL, 2, NULL);
 }
