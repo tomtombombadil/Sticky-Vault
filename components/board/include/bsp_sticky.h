@@ -81,6 +81,12 @@ esp_err_t bsp_secure_sleep(void);
 // Only returns on failure.
 esp_err_t bsp_power_off(void);
 
+// Restart the board (Tom, 2026-12-16: hold the AI button, like a phone).
+// Runs every wipe hook, keeps the power latch held through the reset so
+// the board stays on, and restarts. Draw a "Restarting" screen first: the
+// panel keeps it until the new boot draws over it. Does not return.
+void bsp_restart(void) __attribute__((noreturn));
+
 bool bsp_external_power(void);  // USB power present.
 bool bsp_charging(void);
 

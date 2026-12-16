@@ -14,7 +14,8 @@ password on the on-screen keyboard and choose a PIN; after that the PIN opens
 it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
 Password), Macro Pad and Bluetooth (coming) and Lock. Tap the **AI button** to
-lock and sleep (a padlock screen); tap it again to wake. The screen is
+lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
+to restart. The screen is
 landscape, USB port on the right. Set
 the clock from the web flasher page. Its **Files on the Sticky** section
 sends, downloads and deletes files in the card's `vault` folder over the USB

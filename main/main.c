@@ -4,8 +4,8 @@
 // password once, then a PIN), the home page, 2FA codes and passwords. The
 // clock can be set over USB (console.c, from the web page).
 //
-// Tap the AI button: wipe, lock and sleep; tap it again to wake (Tom,
-// 2026-12-16; was a 2-second hold).
+// Tap the AI button: wipe, lock and sleep; tap it again to wake. Hold it
+// 3 seconds: wipe and restart, like a phone (Tom, 2026-12-16).
 // It also sleeps after 5 minutes without a touch or button (on battery).
 #include <inttypes.h>
 #include <time.h>
@@ -25,6 +25,8 @@
 static const char *TAG = "main";
 
 #define TAP_MIN_MS        30    // shorter = contact bounce, not a tap
+#define TAP_MAX_MS        1000  // let go between this and the restart hold: nothing
+#define HOLD_RESTART_MS   3000
 #define IDLE_SLEEP_MS     (5 * 60 * 1000)
 
 static void report_board(void)
@@ -91,9 +93,16 @@ void app_main(void)
             last_button = now;
             if (pressed_since < 0) {
                 pressed_since = now;
+            } else if (armed && now - pressed_since >= HOLD_RESTART_MS * 1000LL) {
+                // Still held: the button keeps the board powered through the reset.
+                ESP_LOGI(TAG, "AI button held: wiping and restarting");
+                bsp_buzzer_tone(1500, 120);
+                ui_restart_screen_show();
+                bsp_restart();
             }
         } else {
-            if (armed && pressed_since >= 0 && now - pressed_since >= TAP_MIN_MS * 1000LL) {
+            const int64_t held = pressed_since >= 0 ? now - pressed_since : 0;
+            if (armed && held >= TAP_MIN_MS * 1000LL && held < TAP_MAX_MS * 1000LL) {
                 ESP_LOGI(TAG, "AI button tapped: wiping and going to sleep");
                 bsp_buzzer_tone(1000, 60);
                 vTaskDelay(pdMS_TO_TICKS(80));

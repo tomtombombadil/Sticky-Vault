@@ -648,6 +648,34 @@ static esp_err_t show_lock_screen(void)
     return ui_display_show_final(build_lock_screen);
 }
 
+static void build_restart_screen(void)
+{
+    lv_obj_t *scr = lv_obj_create(NULL);
+    lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_style_bg_color(scr, ui_grey(UI_WHITE), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_t *title = ui_text(scr, "Restarting...", &lv_font_montserrat_48);
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, -20);
+    lv_obj_t *name = ui_text(scr, "Sticky Vault", &lv_font_montserrat_28);
+    lv_obj_align_to(name, title, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
+    lv_obj_t *old = lv_screen_active();
+    lv_screen_load(scr);
+    if (old != NULL && old != scr) {
+        lv_obj_delete(old);
+    }
+}
+
+esp_err_t ui_restart_screen_show(void)
+{
+    return ui_display_show_final(build_restart_screen);
+}
+
+// Preview hook: build the restart screen without the panel.
+void ui_restart_screen_preview(void)
+{
+    build_restart_screen();
+}
+
 // Preview hook: build the lock screen without the panel.
 void ui_lock_screen_preview(void)
 {

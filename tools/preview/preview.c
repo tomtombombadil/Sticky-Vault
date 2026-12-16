@@ -23,6 +23,7 @@ void ui_display_suspend_touch(void) {}
 void ui_lock(void) {}
 esp_err_t ui_display_show_final(void (*build)(void)) { build(); return ESP_OK; }
 void ui_lock_screen_preview(void);
+void ui_restart_screen_preview(void);
 void ui_unlock(void) {}
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *p)
@@ -223,5 +224,7 @@ int main(int argc, char **argv)
 
     ui_lock_screen_preview();
     shot(dir, "lock");
+    ui_restart_screen_preview();
+    shot(dir, "restart");
     return 0;
 }

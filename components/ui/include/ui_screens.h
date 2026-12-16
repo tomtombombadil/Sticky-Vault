@@ -94,6 +94,10 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back);
 // Register the wipe hook and the lock screen with the board. Call once.
 void ui_screens_init(void);
 
+// "Restarting..." with a full refresh, drawn before bsp_restart(). It
+// replaces whatever was on screen; nothing is drawn over it afterwards.
+esp_err_t ui_restart_screen_show(void);
+
 #ifdef __cplusplus
 }
 #endif

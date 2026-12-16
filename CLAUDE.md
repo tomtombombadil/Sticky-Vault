@@ -95,8 +95,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   companion; `UI_LANDSCAPE`). Layouts derive from
   `lv_display_get_*_resolution()` and `ui_landscape()` (portrait still
   renders: `preview <out> portrait`).
-- AI button: a tap (on release) locks and sleeps, a tap wakes (Tom,
-  2026-12-16; was a 2-second hold). The wake press is ignored until let go.
+- AI button: a tap (on release, under 1 s) locks and sleeps, a tap wakes
+  (Tom, 2026-12-16; was a 2-second hold). Held 3 s: "Restarting..." screen,
+  wipe hooks, `bsp_restart()` (latch held through the reset), like a phone
+  (Tom, 2026-12-16). The press that woke or restarted the board is ignored
+  until let go.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.
