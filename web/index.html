@@ -145,7 +145,7 @@
     <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
-    <li><strong>Lock</strong> on the home page, or <strong>hold the AI button 2 seconds</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Press AI to wake.</li>
+    <li><strong>Lock</strong> on the home page, or <strong>tap the AI button</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Tap AI again to wake.</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
     <li>The vault is read only on the Sticky: edit it in KeePassXC, then send it again with <strong>Files on the Sticky</strong> (no need to take the card out). The Sticky locks, and the next PIN unlock takes the full-unlock time.</li>
     <li><strong>Files on the Sticky</strong>: list, send, download (for a backup) and delete the files in the card's <code>vault</code> folder over USB. A replaced file is only swapped in once it has arrived whole and was checked.</li>
@@ -235,7 +235,7 @@
         clearTimeout(timer);
         clearInterval(again);
         conn.onLine = null;
-        if (line === null) reject(new Error("No answer from the Sticky. Is Sticky Vault running on it? Press the AI button to wake it."));
+        if (line === null) reject(new Error("No answer from the Sticky. Is Sticky Vault running on it? Tap the AI button to wake it."));
         else resolve(line);
       };
       conn.onLine = line => {
@@ -358,7 +358,7 @@
     }
     filesConnected(true);
     fstatus.textContent = "Looking at the Sticky's files...";
-    if (!await refresh()) await disconnect().then(() => { fstatus.textContent = "No answer from the Sticky. Is Sticky Vault running on it? Press the AI button to wake it."; });
+    if (!await refresh()) await disconnect().then(() => { fstatus.textContent = "No answer from the Sticky. Is Sticky Vault running on it? Tap the AI button to wake it."; });
   });
   $("files-refresh").addEventListener("click", async () => { busy(true); await refresh(); busy(false); });
   $("files-disconnect").addEventListener("click", disconnect);

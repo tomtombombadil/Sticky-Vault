@@ -11,6 +11,8 @@ extern "C" {
 #endif
 
 // A new white screen with a black title bar; *body_top = the bar's height.
+// True when the screen is wider than tall (the Sticky is used in landscape).
+bool ui_landscape(void);
 lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top);
 // A black label.
 lv_obj_t *ui_text(lv_obj_t *parent, const char *s, const lv_font_t *font);

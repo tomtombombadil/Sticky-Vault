@@ -11,10 +11,11 @@
 #include "ui_screens.h"
 #include "ui_theme.h"
 
-#define W 480
-#define H 800
+// Landscape 800 x 480 (how the Sticky is used, Tom 2026-12-16); "portrait"
+// as the second argument renders 480 x 800.
+static int W = 800, H = 480;
 
-static uint8_t s_buf[W * H];
+static uint8_t s_buf[800 * 480];
 static uint32_t s_tick;
 
 void ui_display_request_full_refresh(void) {}
@@ -105,6 +106,10 @@ static bool no_clock(int64_t *now)
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
+    if (argc > 2 && strcmp(argv[2], "portrait") == 0) {
+        W = 480;
+        H = 800;
+    }
     lv_init();
     lv_tick_set_cb(tick);
     lv_display_t *d = lv_display_create(W, H);

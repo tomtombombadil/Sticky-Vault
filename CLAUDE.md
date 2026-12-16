@@ -76,7 +76,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   gets each as an instant press + release (no waiting for the lift, no
   long-press or drag anywhere); only the changed area is converted;
   refreshes coalesce. Keys give a short buzzer click.
-- Sleep shows a non-secret lock screen (padlock, "Locked", "Press the AI
+- Sleep shows a non-secret lock screen (padlock, "Locked", "Tap the AI
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
   put something on the screen, not blank white). Plain white, no grey
   bands (Tom, 2026-12-16).
@@ -91,8 +91,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   grey into black / white: an even patch of exactly `UI_DARK_GREY` or
   `UI_LIGHT_GREY` becomes a dot pattern, every other grey snaps to black or
   white. So use `ui_grey(UI_...)` for fills and never put text on grey.
-- Default orientation portrait 480x800 (Seeed's own portrait mapping);
-  layouts derive from `lv_display_get_*_resolution()`.
+- Landscape 800x480, USB port on the right (Tom, 2026-12-16: a desktop
+  companion; `UI_LANDSCAPE`). Layouts derive from
+  `lv_display_get_*_resolution()` and `ui_landscape()` (portrait still
+  renders: `preview <out> portrait`).
+- AI button: a tap (on release) locks and sleeps, a tap wakes (Tom,
+  2026-12-16; was a 2-second hold). The wake press is ignored until let go.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.

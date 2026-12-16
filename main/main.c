@@ -4,7 +4,8 @@
 // password once, then a PIN), the home page, 2FA codes and passwords. The
 // clock can be set over USB (console.c, from the web page).
 //
-// Hold the AI button 2 seconds: wipe the screen and sleep; press it to wake.
+// Tap the AI button: wipe, lock and sleep; tap it again to wake (Tom,
+// 2026-12-16; was a 2-second hold).
 // It also sleeps after 5 minutes without a touch or button (on battery).
 #include <inttypes.h>
 #include <time.h>
@@ -23,7 +24,7 @@
 
 static const char *TAG = "main";
 
-#define HOLD_TO_SLEEP_MS  2000
+#define TAP_MIN_MS        30    // shorter = contact bounce, not a tap
 #define IDLE_SLEEP_MS     (5 * 60 * 1000)
 
 static void report_board(void)
@@ -69,7 +70,7 @@ void app_main(void)
     bsp_register_wipe_hook(app_wipe);
 
     ui_screens_init();
-    if (bsp_display_init() == ESP_OK && ui_display_start(UI_PORTRAIT) == ESP_OK) {
+    if (bsp_display_init() == ESP_OK && ui_display_start(UI_LANDSCAPE) == ESP_OK) {
         ui_lock();
         app_start();
         ui_unlock();
@@ -78,23 +79,29 @@ void app_main(void)
     }
     bsp_buzzer_tone(2000, 40);
 
-    int64_t held_since = -1;
+    // A tap = press then release. Acting on the release means the button is
+    // up when the board sleeps (it wakes on the button being down), and the
+    // press that woke the board is ignored until it has been let go.
+    int64_t pressed_since = -1;
+    bool armed = !bsp_button_pressed(BSP_BUTTON_AI);
     int64_t last_button = esp_timer_get_time();
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (bsp_button_pressed(BSP_BUTTON_AI)) {
             last_button = now;
-            if (held_since < 0) {
-                held_since = now;
-            } else if (now - held_since >= HOLD_TO_SLEEP_MS * 1000LL) {
-                ESP_LOGI(TAG, "AI button held: wiping and going to sleep");
+            if (pressed_since < 0) {
+                pressed_since = now;
+            }
+        } else {
+            if (armed && pressed_since >= 0 && now - pressed_since >= TAP_MIN_MS * 1000LL) {
+                ESP_LOGI(TAG, "AI button tapped: wiping and going to sleep");
                 bsp_buzzer_tone(1000, 60);
                 vTaskDelay(pdMS_TO_TICKS(80));
                 bsp_secure_sleep();
-                held_since = -1;  // Only here if sleep failed.
+                last_button = esp_timer_get_time();  // Only here if sleep failed.
             }
-        } else {
-            held_since = -1;
+            pressed_since = -1;
+            armed = true;
         }
         if (bsp_button_pressed(BSP_BUTTON_UP) || bsp_button_pressed(BSP_BUTTON_DOWN)) {
             last_button = now;
