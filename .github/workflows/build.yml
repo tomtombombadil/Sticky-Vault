@@ -20,6 +20,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Docker Hub sometimes refuses anonymous pulls for a while (429 Too Many
+      # Requests); pull the image first and retry with back-off rather than
+      # failing the build on the first refusal.
+      - name: Pull the ESP-IDF image
+        run: |
+          for wait in 0 30 60 120 240; do
+            sleep "$wait"
+            docker pull espressif/idf:v5.4.2 && exit 0
+          done
+          exit 1
       - name: Build with ESP-IDF v5.4.2
         uses: espressif/esp-idf-ci-action@v1
         with:
