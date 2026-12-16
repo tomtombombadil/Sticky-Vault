@@ -152,6 +152,25 @@ int main(int argc, char **argv)
     lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
     ui_text_entry_set_note("Wrong master password. Try again.");
     shot(dir, "password_symbols");
+    // A long passphrase wraps over the box's lines; then Hide.
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+        lv_obj_t *c = lv_obj_get_child(scr, i);
+        if (lv_obj_check_type(c, &lv_textarea_class)) {
+            lv_textarea_set_text(c, "correct-horse-battery-staple-orbit-violin-Maple7!-tundra-pickle-42");
+        }
+    }
+    ui_text_entry_set_note("");
+    shot(dir, "password_long");
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+        lv_obj_t *c = lv_obj_get_child(scr, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE) && !lv_obj_check_type(c, &lv_textarea_class) &&
+            !lv_obj_check_type(c, &lv_buttonmatrix_class) && lv_obj_get_child_count(c) == 1 &&
+            strcmp(lv_label_get_text(lv_obj_get_child(c, 0)), "Hide") == 0) {
+            lv_obj_send_event(c, LV_EVENT_CLICKED, NULL);
+            break;
+        }
+    }
+    shot(dir, "password_hidden");
 
     ui_busy_screen_show("Sticky Vault", "Opening the vault...");
     shot(dir, "busy");

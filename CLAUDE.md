@@ -82,7 +82,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   bands (Tom, 2026-12-16).
 - No scrolling: long lists page with < > keys (6 rows / 3 codes a page).
   Text entry is our own key grid (`ui_vault_screens.c`), not lv_keyboard;
-  no blinking cursor (each blink would be a refresh).
+  no blinking cursor (each blink would be a refresh). The master password
+  box is full width, four wrapping lines, and shows the text by default
+  with a Hide key (Tom, 2026-12-16: typing blind was error-prone).
 - The touch is capacitive.
 
 - The screen driver (`components/ui/ui_display.cpp`) turns LVGL's 8-bit
