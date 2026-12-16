@@ -183,7 +183,7 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
 {
     s_entry.on_submit = on_submit;
     s_entry.secret = secret;
-    s_entry.shown = false;
+    s_entry.shown = true;  // Shown until Hide (Tom, 2026-12-16).
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen(title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
@@ -195,15 +195,19 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     lv_obj_set_width(label, w - 2 * pad);
     lv_obj_set_pos(label, pad, top + 14);
 
-    // The text box: outlined, no blinking cursor (each blink would be a refresh).
-    const lv_coord_t box_y = top + 96, box_h = 64, show_w = secret ? 100 : 0;
+    // The text box: full width, four lines that wrap, so a long password is
+    // seen whole (Tom, 2026-12-16: shown by default, typing blind is easy to
+    // get wrong). Outlined, no blinking cursor (each blink would be a refresh).
+    const lv_coord_t box_y = top + 96, box_h = 156, row_h = 56, show_w = secret ? 110 : 0;
     lv_obj_t *ta = lv_textarea_create(scr);
-    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_one_line(ta, false);
     lv_textarea_set_max_length(ta, TEXT_MAX);
-    lv_textarea_set_password_mode(ta, secret);
+    lv_textarea_set_password_mode(ta, false);
     lv_textarea_set_password_show_time(ta, 0);
-    lv_obj_set_size(ta, w - 2 * pad - (secret ? show_w + pad : 0), box_h);
+    lv_obj_set_size(ta, w - 2 * pad, box_h);
     lv_obj_set_pos(ta, pad, box_y);
+    lv_obj_set_style_pad_all(ta, 10, 0);
+    lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_text_font(ta, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(ta, ui_grey(UI_BLACK), 0);
     lv_obj_set_style_bg_color(ta, ui_grey(UI_WHITE), 0);
@@ -217,27 +221,30 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     lv_obj_add_state(ta, LV_STATE_FOCUSED);  // Shows the cursor.
     s_entry.ta = ta;
 
+    // Under the box: the note on the left, Hide / Show on the right.
+    const lv_coord_t row_y = box_y + box_h + 10;
     if (secret) {
-        lv_obj_t *show = ui_tile(scr, "Show", &lv_font_montserrat_20, false, show_event, NULL);
-        lv_obj_set_size(show, show_w, box_h);
-        lv_obj_set_pos(show, w - pad - show_w, box_y);
+        lv_obj_t *show = ui_tile(scr, "Hide", &lv_font_montserrat_20, false, show_event, NULL);
+        lv_obj_set_size(show, show_w, row_h);
+        lv_obj_set_pos(show, w - pad - show_w, row_y);
         s_entry.show_label = lv_obj_get_child(show, 0);
     }
 
     s_entry.note = ui_text(scr, "", &lv_font_montserrat_20);
     lv_label_set_long_mode(s_entry.note, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(s_entry.note, w - 2 * pad);
-    lv_obj_set_pos(s_entry.note, pad, box_y + box_h + 10);
+    const lv_coord_t back_w = on_cancel != NULL ? 120 : 0;
+    if (on_cancel != NULL) {
+        lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)on_cancel);
+        lv_obj_set_size(back, back_w, row_h);
+        lv_obj_set_pos(back, pad, row_y);
+    }
+    const lv_coord_t note_x = pad + (back_w ? back_w + pad : 0);
+    lv_obj_set_width(s_entry.note, w - note_x - pad - (secret ? show_w + pad : 0));
+    lv_obj_set_pos(s_entry.note, note_x, row_y + 2);
 
     // Keyboard: the lower part of the screen, under a dark grey band.
     const lv_coord_t kb_h = 400;
-    const lv_coord_t back_h = on_cancel != NULL ? 64 : 0;
     const lv_coord_t kb_y = h - kb_h;
-    if (on_cancel != NULL) {
-        lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)on_cancel);
-        lv_obj_set_size(back, 140, back_h - 8);
-        lv_obj_set_pos(back, pad, kb_y - back_h - 12);
-    }
     ui_box(scr, 0, kb_y - 12, w, 12, UI_DARK_GREY, 0);
     lv_obj_t *keys = lv_buttonmatrix_create(scr);
     lv_obj_set_pos(keys, 0, kb_y);
