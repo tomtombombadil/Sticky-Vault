@@ -27,6 +27,7 @@ static const char *TAG = "vault";
 #define KEY_DEVICE    "devkey"
 #define KEY_RECORD    "pin"
 #define KEY_FAILS     "fails"
+#define KEY_KDF_MS    "kdfms"   // Last key derivation time (not secret).
 #define PBKDF2_ROUNDS 4096
 #define MAX_FILE_SIZE (8u * 1024u * 1024u)
 
@@ -161,6 +162,12 @@ static kdbx_status_t open_file(const uint8_t composite[32], uint8_t fingerprint[
         ESP_LOGI(TAG, "Key derivation (%s, %u KB, %llu rounds) took %u ms",
                  header.kdf == KDBX_KDF_AES ? "AES-KDF" : "Argon2", (unsigned)(header.argon2_memory / 1024),
                  (unsigned long long)header.kdf_rounds, (unsigned)s_kdf_ms);
+        nvs_handle_t nvs;
+        if (status == KDBX_OK && nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+            nvs_set_u32(nvs, KEY_KDF_MS, s_kdf_ms);
+            nvs_commit(nvs);
+            nvs_close(nvs);
+        }
         memcpy(fingerprint, header.kdf_fingerprint, 32);
         *changed = true;
     }
@@ -382,6 +389,17 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
 uint32_t vault_last_kdf_ms(void)
 {
     return s_kdf_ms;
+}
+
+uint32_t vault_full_unlock_ms(void)
+{
+    uint32_t ms = 0;
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NS, NVS_READONLY, &nvs) == ESP_OK) {
+        nvs_get_u32(nvs, KEY_KDF_MS, &ms);
+        nvs_close(nvs);
+    }
+    return ms;
 }
 
 bool vault_is_unlocked(void)

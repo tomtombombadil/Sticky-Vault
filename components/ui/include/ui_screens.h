@@ -41,7 +41,7 @@ typedef struct {
     ui_button_cb_t lock;       // Lock
 } ui_home_actions_t;
 
-// `status` = one line under the title bar, e.g. "Battery 82%".
+// `status` = one or two lines under the title bar, e.g. "Battery 82%".
 void ui_home_screen_show(const char *status, const ui_home_actions_t *actions);
 
 // The 2FA page: each entry's name, its code in big digits and a bar for the

@@ -53,7 +53,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   password only. Strength (Tom, 2026-12-16: "We shouldn't use weak
   encryption"): Argon2id 6 MB, parallelism 1, rounds raised until the
   one-time unlock after an edit takes as long as he accepts (the Sticky
-  shows "Opened in N s"), plus a long master password. Don't recommend
+  shows "Opened in N s" on Choose a PIN, and the home page always shows
+  the last one, kept in NVS - Tom missed the one-off message), plus a long master password. Don't recommend
   weaker settings; AES-KDF only as a fallback (weak against GPUs). TOTP from KeePassXC's `otp` field or `TOTP Seed` /
   `TOTP Settings`.
 - Master password typed once; then NVS keeps the composite + transformed

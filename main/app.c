@@ -81,7 +81,6 @@ static struct {
 } s_job;
 
 static void job_done(void);
-static bool s_show_kdf_time;
 static void kdf_time_text(char *out, size_t size);
 
 static void unlock_task(void *arg)
@@ -217,7 +216,6 @@ static void job_done(void)
     char note[48];
     switch (s_job.pin_result) {
     case VAULT_PIN_OK:
-        s_show_kdf_time = vault_last_kdf_ms() > 0;  // The file had changed.
         show_home();
         break;
     case VAULT_PIN_WRONG:
@@ -364,24 +362,22 @@ static void show_home(void)
         .bluetooth = show_coming_soon,
         .lock = lock_now,
     };
-    char status[80];
-    int len;
-    if (s_show_kdf_time) {  // Once, right after an unlock that ran the key derivation.
-        s_show_kdf_time = false;
-        kdf_time_text(status, sizeof(status));
-        len = (int)strlen(status);
-        len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  ");
-    } else {
-        len = 0;
-    }
-    len += snprintf(status + len, sizeof(status) - (size_t)len, "%u passwords", (unsigned)vault_entry_count());
+    char status[120];
+    int len = snprintf(status, sizeof(status), "%u passwords", (unsigned)vault_entry_count());
     bsp_battery_t battery;
     if (bsp_battery_read(&battery) == ESP_OK) {
         len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  Battery %u%%", battery.percent);
     }
     int64_t now;
     if (!app_clock_now(&now)) {
-        snprintf(status + len, sizeof(status) - (size_t)len, "  -  Clock not set");
+        len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  Clock not set");
+    }
+    // Second line: how long the slow step of the unlock took last time it
+    // ran (after a file change), so the KeePass rounds can be tuned.
+    const uint32_t ms = vault_full_unlock_ms();
+    if (ms > 0) {
+        snprintf(status + len, sizeof(status) - (size_t)len, "\nFull unlock (after a file change): %u s",
+                 (unsigned)((ms + 500) / 1000));
     }
     ui_home_screen_show(status, &actions);
 }
