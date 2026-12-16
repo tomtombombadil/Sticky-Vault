@@ -58,7 +58,10 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 - 3x4 or 3x5 macro grids, multi-step macros, media keys.
   Built in v0.11.0: Macro Pad, 4 x 3 keys a page from `vault/macros.txt`
   (format in `components/ble/include/macro.h`), text + key combos + waits.
-  Media keys (consumer control) not yet.
+  v0.12.0 media keys. v0.15.0 (Tom: shortcuts alone aren't useful - real
+  macros, easy to define): a visual key editor on the web page, sent over
+  USB; long text (~1,000 characters a key), waits up to 30 s, "open a
+  program or website" steps; useful samples. Editing over Bluetooth later.
 - Side buttons: e.g. "type last 2FA code", "lock PC", "next macro page".
 - Face-down panic lock and auto-rotation (0/90/180/270) from the IMU.
   Face-down lock built in v0.12.0 (1.5 s screen-down while unlocked).

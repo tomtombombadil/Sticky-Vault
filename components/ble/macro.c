@@ -9,23 +9,20 @@
 
 const char macro_defaults[] =
     "# Sticky Vault macros: one key per line, Label = what it types.\n"
-    "# Put your own in vault/macros.txt on the SD card (send it from the web page).\n"
-    "Copy = {Ctrl+C}\n"
-    "Paste = {Ctrl+V}\n"
-    "Cut = {Ctrl+X}\n"
-    "Undo = {Ctrl+Z}\n"
-    "Redo = {Ctrl+Y}\n"
-    "Select All = {Ctrl+A}\n"
-    "Save = {Ctrl+S}\n"
-    "Find = {Ctrl+F}\n"
-    "Lock PC = {Win+L}\n"
-    "Desktop = {Win+D}\n"
-    "Task Manager = {Ctrl+Shift+Esc}\n"
-    "Screenshot = {Win+Shift+S}\n"
-    "Mute = {Mute}\n"
-    "Volume Down = {VolumeDown}\n"
-    "Volume Up = {VolumeUp}\n"
-    "Play / Pause = {PlayPause}\n";
+    "# Make your own on the web flasher page (Macro Pad keys), which sends\n"
+    "# them to vault/macros.txt on the Sticky. Change the sample text to yours.\n"
+    "Sign Off = \"Best regards,\"{Enter}{Enter}\"Your Name\"{Enter}\"Your Job Title\"{Enter}\"Your Phone Number\"\n"
+    "Out of Office = \"Thank you for your message. I am out of the office until Monday and will reply when I am back. For anything urgent, please call the front office.\"\n"
+    "Home Address = \"Your Name\"{Enter}\"123 Main Street\"{Enter}\"Your Town, ST 12345\"\n"
+    "Meeting Link = \"Here is the link for our meeting: https://meet.example.com/your-room\"\n"
+    "Dated Notes = {Win+R}{Wait 600}\"notepad\"{Enter}{Wait 1500}{F5}{Enter}{Enter}\n"
+    "Command Prompt = {Win+R}{Wait 600}\"cmd\"{Enter}\n"
+    "Wi-Fi Details = {Win+R}{Wait 600}\"cmd /k netsh wlan show interfaces\"{Enter}\n"
+    "Network Check = {Win+R}{Wait 600}\"cmd /k ping -n 4 8.8.8.8\"{Enter}\n"
+    "Bluetooth Settings = {Win+R}{Wait 600}\"ms-settings:bluetooth\"{Enter}\n"
+    "Open a Website = {Win+R}{Wait 600}\"https://www.wikipedia.org\"{Enter}\n"
+    "Screen to Paint = {PrintScreen}{Wait 500}{Win+R}{Wait 600}\"mspaint\"{Enter}{Wait 2500}{Ctrl+V}\n"
+    "Mute and Lock = {Mute}{Wait 200}{Win+L}\n";
 
 static char *trim(char *s)
 {
@@ -118,13 +115,20 @@ static int compile_group(const char *body, size_t len, keymap_t map, keystroke_t
     if (strncasecmp(s, "Wait", 4) == 0 && (s[4] == ' ' || s[4] == 0)) {
         char *end;
         const long ms = strtol(s + 4, &end, 10);
-        if (end == s + 4 || *trim(end) != 0 || ms < 0 || ms > 2550) {
-            *error = "Wait needs 0 to 2550 (ms)";
+        if (end == s + 4 || *trim(end) != 0 || ms < 0 || ms > MACRO_WAIT_MAX) {
+            *error = "Wait needs 0 to 30000 (ms)";
             return -1;
         }
-        if (room < 1) goto full;
-        out[0] = (keystroke_t){KEY_WAIT_MOD, (uint8_t)((ms + 9) / 10)};
-        return 1;
+        // A step waits up to 2550 ms (255 x 10 ms); longer waits take more.
+        long units = (ms + 9) / 10;
+        int n = 0;
+        do {
+            if (room < (size_t)n + 1) goto full;
+            const long part = units > 255 ? 255 : units;
+            out[n++] = (keystroke_t){KEY_WAIT_MOD, (uint8_t)part};
+            units -= part;
+        } while (units > 0);
+        return n;
     }
 
     for (size_t i = 0; i < sizeof k_media / sizeof k_media[0]; i++) {
