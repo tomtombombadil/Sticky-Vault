@@ -63,7 +63,8 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 - Face-down panic lock and auto-rotation (0/90/180/270) from the IMU.
   Face-down lock built in v0.12.0 (1.5 s screen-down while unlocked).
 - Emergency QR code (Wi-Fi password, SSH key, one password) that wipes itself
-  after 15 seconds.
+  after 15 seconds. Built in v0.14.0: "QR Code" on a password's page; an
+  entry whose URL is `wifi:<network name>` gives a Wi-Fi join code.
 - Password / diceware generator using the hardware random number generator,
   typed over BLE and saved as a pending entry on the SD card.
   Built in v0.13.0 without saving (the Sticky only reads the vault, and a
