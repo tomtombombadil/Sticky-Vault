@@ -92,6 +92,50 @@ static void list_item(size_t index, const char **title, const char **detail)
     *detail = users[index % 14];
 }
 
+// The child button whose label reads `text`.
+static lv_obj_t *find_button(lv_obj_t *scr, const char *text)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+        lv_obj_t *c = lv_obj_get_child(scr, (int32_t)i);
+        lv_obj_t *label = lv_obj_get_child_count(c) > 0 ? lv_obj_get_child(c, 0) : NULL;
+        if (label != NULL && lv_obj_check_type(label, &lv_label_class) && strcmp(lv_label_get_text(label), text) == 0) {
+            return c;
+        }
+    }
+    return NULL;
+}
+
+static int s_bt_case;
+
+static void bt_view(ui_bluetooth_view_t *v)
+{
+    v->layout = "US";
+    switch (s_bt_case) {
+    case 0:
+        v->status = "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.";
+        break;
+    case 1:
+        v->status = "On the computer, open Bluetooth settings and add a device: \"Sticky Vault\". "
+                    "Open for 120 more seconds.";
+        v->pairing = true;
+        break;
+    case 2:
+        v->status = "On the computer, type this code (then Enter if it asks):";
+        v->passkey = "482 913";
+        v->pairing = true;
+        break;
+    default:
+        v->status = "Connected to Computer 2. Ready to type.";
+        v->host_count = 2;
+        v->host[0] = "Computer 1\nA4:C3:F0:85:AC:2D";
+        v->host[1] = "Computer 2 (connected)\n3C:22:FB:11:09:7E";
+        v->host_connected[1] = true;
+        v->layout = "German";
+        v->slow = true;
+        break;
+    }
+}
+
 static bool fake_clock(int64_t *now)
 {
     *now = 1765900000;  // fixed time, so renders don't change
@@ -190,9 +234,10 @@ int main(int argc, char **argv)
         {"Demo (JBSWY3DPEHPK3PXP)", {key, 20, TOTP_SHA1, 6, 30}},
         {"Example 8 digits", {key, 20, TOTP_SHA256, 8, 30}},
     };
-    ui_totp_screen_show(entries, 2, fake_clock, on_button);
+    ui_totp_screen_show(entries, 2, fake_clock, on_select, on_button);
+    ui_totp_screen_set_note("Typed");
     shot(dir, "codes");
-    ui_totp_screen_show(entries, 1, no_clock, on_button);
+    ui_totp_screen_show(entries, 1, no_clock, on_select, on_button);
     shot(dir, "codes_no_clock");
 
     const ui_totp_entry_t many[5] = {
@@ -202,9 +247,9 @@ int main(int argc, char **argv)
         {"Bank", {key, 20, TOTP_SHA1, 8, 60}},
         {"Discord", {key, 20, TOTP_SHA1, 6, 30}},
     };
-    ui_totp_screen_show(many, 5, fake_clock, on_button);
+    ui_totp_screen_show(many, 5, fake_clock, on_select, on_button);
     shot(dir, "codes_paged");
-    ui_totp_screen_show(many, 0, fake_clock, on_button);
+    ui_totp_screen_show(many, 0, fake_clock, on_select, on_button);
     shot(dir, "codes_none");
 
     ui_list_screen_show("Passwords", 14, 0, list_item, on_select, on_button, "");
@@ -216,11 +261,19 @@ int main(int argc, char **argv)
     shot(dir, "passwords_empty");
 
     const ui_entry_view_t view = {"Bank & <Co>", "tom", "p@ss word!", "https://bank.example/login", "Finance"};
-    ui_entry_screen_show(&view, on_button);
+    const ui_entry_actions_t entry_actions = {on_button, on_button, on_button, on_button};
+    ui_entry_screen_show(&view, &entry_actions);
     shot(dir, "entry");
-    scr = lv_screen_active();
-    lv_obj_send_event(lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 2), LV_EVENT_CLICKED, NULL);
+    lv_obj_send_event(find_button(lv_screen_active(), "Show\nPassword"), LV_EVENT_CLICKED, NULL);
+    ui_entry_screen_set_note("No computer connected");
     shot(dir, "entry_shown");
+
+    static const ui_bluetooth_actions_t bt = {bt_view, on_button, on_select, on_button, on_button, on_button};
+    for (s_bt_case = 0; s_bt_case < 4; s_bt_case++) {
+        static const char *names[] = {"bluetooth_new", "bluetooth_pairing", "bluetooth_passkey", "bluetooth_hosts"};
+        ui_bluetooth_screen_show(&bt);
+        shot(dir, names[s_bt_case]);
+    }
 
     ui_lock_screen_preview();
     shot(dir, "lock");

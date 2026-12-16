@@ -38,6 +38,12 @@ repository.
 Fetched at build time by the ESP-IDF component manager from
 https://github.com/lvgl/lvgl (tag v9.6.1). MIT license.
 
+## ESP-IDF esp_hid_device example (Unlicense / CC0)
+
+`components/ble/ble_keyboard.c` follows the structure of ESP-IDF's
+`examples/bluetooth/esp_hid_device` (public domain: Unlicense or CC0, at
+your option) and uses the `esp_hid` component (Apache 2.0).
+
 ## ESP-IDF (Apache 2.0)
 
 Espressif's framework, including NimBLE (Apache 2.0) and mbedTLS

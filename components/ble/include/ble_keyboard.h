@@ -1,39 +1,66 @@
-// Sticky Vault - Bluetooth LE keyboard and time sync.
-// Planned interface; implementation comes in a later step.
+// Sticky Vault - the Bluetooth LE keyboard.
 //
 // The Sticky's USB-C port is a USB-UART bridge (CH343), so it cannot act as a
-// USB keyboard; all typing goes over BLE HID. LE Secure Connections with
-// passkey (MITM) bonding, up to 3 saved computers.
+// USB keyboard; all typing goes over BLE HID (HID over GATT, NimBLE + the
+// esp_hid component). Pairing uses LE Secure Connections with a passkey the
+// Sticky shows and the computer's user types (MITM protection), and is only
+// accepted while the owner has opened the pairing window on the Sticky. Up to
+// 3 computers are remembered. Text is typed only to a bonded, encrypted and
+// authenticated connection.
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "keymap.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef enum {
-    KEYMAP_US_ANSI = 0,
-    KEYMAP_UK_ISO,
-    KEYMAP_DE_QWERTZ,
-    KEYMAP_FR_AZERTY,
-} keymap_t;
+#define BLE_KEYBOARD_MAX_HOSTS 3
+#define BLE_KEYBOARD_PAIR_SECONDS 120
 
+typedef struct {
+    bool started;
+    bool connected;      // a computer is connected
+    bool secure;         // ...over a bonded, authenticated, encrypted link
+    bool pairing;        // the pairing window is open
+    uint32_t passkey;    // to type on the computer (valid while pairing)
+    bool passkey_shown;  // the computer asked for it
+    uint16_t pairing_left_s;
+    bool just_paired;    // a new computer was added since the last pair() call
+    bool typing;
+} ble_keyboard_status_t;
+
+// Starts Bluetooth and advertises to saved computers. Once, after NVS is up.
 esp_err_t ble_keyboard_start(void);
-bool ble_keyboard_connected(void);
-esp_err_t ble_keyboard_select_host(uint8_t slot);  // 0..2
-esp_err_t ble_keyboard_forget_host(uint8_t slot);
+void ble_keyboard_status(ble_keyboard_status_t *out);
 
-// Type text using the host's keyboard layout, with a pause between keys.
-esp_err_t ble_keyboard_type(const char *text, keymap_t map, uint16_t key_delay_ms);
-esp_err_t ble_keyboard_key(uint8_t modifiers, uint8_t usage);  // One key press + release.
+// Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
+esp_err_t ble_keyboard_pair(bool open);
 
-// Time from the host (Current Time Service 0x1805 or the Epoch Time
-// characteristic). Returns ESP_ERR_NOT_FOUND until a host has sent the time.
-esp_err_t ble_time_get_utc(int64_t *epoch_s);
+// Saved computers: their Bluetooth addresses (6 bytes, most significant
+// first) and which one is connected. Returns how many.
+int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[BLE_KEYBOARD_MAX_HOSTS]);
+esp_err_t ble_keyboard_forget(int index);
+
+// Types `text` (UTF-8; \t = Tab, \n = Enter) on the connected computer with
+// the saved layout and speed. The text is copied and the copy wiped after
+// typing. ESP_ERR_INVALID_STATE: no secure connection; ESP_ERR_NOT_SUPPORTED:
+// the layout can't type some character (nothing is typed then);
+// ESP_ERR_INVALID_SIZE: still typing the last one.
+esp_err_t ble_keyboard_type(const char *text);
+void ble_keyboard_cancel(void);  // stops typing and wipes the copy (a wipe hook)
+
+keymap_t ble_keyboard_layout(void);
+void ble_keyboard_set_layout(keymap_t map);
+
+// Speed: the pause after each key press and release. Normal 15 ms; Slow
+// 60 ms for remote desktops and slow computers.
+bool ble_keyboard_slow(void);
+void ble_keyboard_set_slow(bool slow);
 
 #ifdef __cplusplus
 }

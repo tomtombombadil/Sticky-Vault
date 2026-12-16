@@ -400,6 +400,7 @@ void ui_list_screen_show(const char *title, size_t count, size_t show_index, ui_
 static struct {
     lv_obj_t *password;
     lv_obj_t *show_label;
+    lv_obj_t *note;
     const char *secret;
     bool shown;
 } s_view;
@@ -422,16 +423,31 @@ static void view_show_event(lv_event_t *e)
     s_view.shown = !s_view.shown;
     wipe_password_label();
     lv_label_set_text(s_view.password, s_view.shown ? s_view.secret : HIDDEN_DOTS);
-    lv_label_set_text(s_view.show_label, s_view.shown ? "Hide Password" : "Show Password");
+    lv_label_set_text(s_view.show_label, s_view.shown ? "Hide\nPassword" : "Show\nPassword");
+}
+
+void ui_entry_screen_set_note(const char *note)
+{
+    if (s_view.note != NULL && lv_obj_is_valid(s_view.note)) {
+        lv_label_set_text(s_view.note, note != NULL ? note : "");
+    }
 }
 
 static void view_deleted(lv_event_t *e)
 {
     (void)e;
     wipe_password_label();
+    s_view.note = NULL;
     s_view.password = NULL;
     s_view.secret = NULL;
 }
+
+typedef struct {
+    const char *label;
+    lv_event_cb_t cb;
+    void *user;
+    bool filled;
+} entry_key_t;
 
 // A labelled value at (x, y), `width` wide; returns the y under it.
 static lv_coord_t field(lv_obj_t *scr, lv_coord_t x, lv_coord_t y, lv_coord_t width, const char *name,
@@ -450,7 +466,7 @@ static lv_coord_t field(lv_obj_t *scr, lv_coord_t x, lv_coord_t y, lv_coord_t wi
     return y + 26 + lv_obj_get_height(v) + 22;
 }
 
-void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back)
+void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t *actions)
 {
     s_view.secret = entry->password;
     s_view.shown = false;
@@ -488,23 +504,42 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back)
     }
     if (!entry->password[0]) s_view.password = NULL;
 
-    // Keys: landscape [Show Password] [Back] in one row; portrait stacked.
-    const lv_coord_t key_h = wide ? 72 : 96;
-    const lv_coord_t key_w = wide && entry->password[0] ? (w - 3 * pad) / 2 : w - 2 * pad;
-    if (entry->password[0]) {
-        lv_obj_t *show = ui_tile(scr, "Show Password", &lv_font_montserrat_28, false, view_show_event, NULL);
-        lv_obj_set_size(show, key_w, key_h);
-        if (wide) {
-            lv_obj_align(show, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
-        } else {
-            lv_obj_align(show, LV_ALIGN_BOTTOM_MID, 0, -pad - key_h - pad);
-        }
-        s_view.show_label = lv_obj_get_child(show, 0);
+    // Keys, one row in landscape: [Type Login] [Type User Name]
+    // [Type Password] [Show Password] [Back]. Portrait: the Type keys in a
+    // row above [Show Password] and [Back].
+    entry_key_t keys[5];
+    size_t n = 0, n_type = 0;
+    if (actions->type_login) keys[n++] = (entry_key_t){"Type\nLogin", ui_call_user_cb, (void *)actions->type_login, false};
+    if (actions->type_username && entry->username[0]) {
+        keys[n++] = (entry_key_t){"Type\nUser Name", ui_call_user_cb, (void *)actions->type_username, false};
     }
-    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
-    lv_obj_set_size(back, key_w, key_h);
-    lv_obj_align(back, wide && entry->password[0] ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_MID,
-                 wide && entry->password[0] ? -pad : 0, -pad);
+    if (actions->type_password && entry->password[0]) {
+        keys[n++] = (entry_key_t){"Type\nPassword", ui_call_user_cb, (void *)actions->type_password, false};
+    }
+    n_type = n;
+    if (entry->password[0]) keys[n++] = (entry_key_t){"Show\nPassword", view_show_event, NULL, false};
+    keys[n++] = (entry_key_t){"Back", ui_call_user_cb, (void *)actions->on_back, true};
+
+    const lv_coord_t key_h = wide ? 72 : 88, gap = 12;
+    for (size_t k = 0; k < n; k++) {
+        // Portrait: row 0 = the Type keys, row 1 = Show + Back.
+        const bool lower = !wide && k >= n_type;
+        const size_t in_row = wide ? n : (lower ? n - n_type : n_type);
+        const size_t col = wide || !lower ? k : k - n_type;
+        const lv_coord_t key_w = (w - 2 * pad - (lv_coord_t)(in_row - 1) * gap) / (lv_coord_t)in_row;
+        const lv_coord_t y_key = lv_display_get_vertical_resolution(NULL) - pad - key_h -
+                                 (!wide && !lower && n_type > 0 ? key_h + gap : 0);
+        lv_obj_t *key = ui_tile(scr, keys[k].label, &lv_font_montserrat_20, keys[k].filled, keys[k].cb, keys[k].user);
+        lv_obj_set_size(key, key_w, key_h);
+        lv_obj_set_pos(key, pad + (lv_coord_t)col * (key_w + gap), y_key);
+        if (keys[k].cb == view_show_event) {
+            s_view.show_label = lv_obj_get_child(key, 0);
+        }
+        if (keys[k].filled) {
+            lv_obj_set_style_text_font(lv_obj_get_child(key, 0), &lv_font_montserrat_28, 0);
+        }
+    }
+    s_view.note = ui_bar_note(scr);
 
     lv_obj_add_event_cb(scr, view_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);

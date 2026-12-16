@@ -79,6 +79,22 @@ lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top)
     return scr;
 }
 
+lv_obj_t *ui_bar_note(lv_obj_t *scr)
+{
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const bool wide = ui_landscape();
+    lv_obj_t *note = lv_label_create(scr);
+    lv_label_set_text(note, "");
+    lv_obj_set_style_text_font(note, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_color(note, ui_grey(UI_WHITE), 0);
+    lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_DOTS);
+    const lv_coord_t note_w = wide ? 270 : 150;
+    lv_obj_set_width(note, note_w);
+    lv_obj_set_pos(note, w - 16 - note_w, wide ? 16 : 24);
+    return note;
+}
+
 lv_obj_t *ui_text(lv_obj_t *parent, const char *s, const lv_font_t *font)
 {
     lv_obj_t *label = lv_label_create(parent);
@@ -381,7 +397,9 @@ static struct {
     size_t count;
     size_t page;
     ui_clock_cb_t clock;
+    ui_index_cb_t on_type;
     ui_button_cb_t on_back;
+    lv_obj_t *bar_note;
     lv_obj_t *code[TOTP_PER_PAGE];
     lv_obj_t *bar[TOTP_PER_PAGE];
     lv_obj_t *note;
@@ -433,14 +451,30 @@ static void totp_update(lv_timer_t *timer)
 
 static void totp_deleted(lv_event_t *e)
 {
-    (void)e;
-    if (s_totp.timer != NULL) {
+    // Only the screen that owns the running timer stops it: paging builds the
+    // new page (and its timer) before the old page is deleted.
+    if (s_totp.timer != NULL && lv_event_get_user_data(e) == s_totp.timer) {
         lv_timer_delete(s_totp.timer);
         s_totp.timer = NULL;
     }
 }
 
 static void totp_build(void);
+
+static void totp_row_event(lv_event_t *e)
+{
+    if (s_totp.on_type != NULL) {
+        ui_key_click();
+        s_totp.on_type((size_t)(intptr_t)lv_event_get_user_data(e));
+    }
+}
+
+void ui_totp_screen_set_note(const char *note)
+{
+    if (s_totp.bar_note != NULL && lv_obj_is_valid(s_totp.bar_note)) {
+        lv_label_set_text(s_totp.bar_note, note != NULL ? note : "");
+    }
+}
 
 static void totp_page_event(lv_event_t *e)
 {
@@ -528,6 +562,16 @@ static void totp_build(void)
         lv_bar_set_value(bar, -1, LV_ANIM_OFF);
         s_totp.bar[k] = bar;
 
+        if (s_totp.on_type != NULL) {
+            // The whole row is a key: a tap types its code.
+            lv_obj_t *hit = lv_obj_create(scr);
+            lv_obj_remove_style_all(hit);
+            lv_obj_set_pos(hit, 0, y - (wide ? 8 : 12));
+            lv_obj_set_size(hit, w, step - (wide ? 8 : 12));
+            lv_obj_set_clickable(hit, true);
+            lv_obj_add_event_cb(hit, totp_row_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+
         y += step;
         if (k + 1 < TOTP_PER_PAGE && i + 1 < s_totp.count) {
             // Light grey band between entries (separation only).
@@ -546,6 +590,11 @@ static void totp_build(void)
         lv_obj_set_style_text_font(s_totp.note, &lv_font_montserrat_28, 0);
     }
 
+    if (s_totp.count > 0 && s_totp.on_type != NULL) {
+        lv_label_set_text(s_totp.note, "Tap a code to type it on your computer.");
+    }
+    s_totp.bar_note = ui_bar_note(scr);
+
     ui_bottom_row(scr, "Home", s_totp.on_back, totp_page_event, pages > 1);
 
     if (s_totp.timer != NULL) {
@@ -554,13 +603,14 @@ static void totp_build(void)
     }
     totp_update(NULL);
     s_totp.timer = lv_timer_create(totp_update, 1000, NULL);
-    lv_obj_add_event_cb(scr, totp_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_add_event_cb(scr, totp_deleted, LV_EVENT_DELETE, s_totp.timer);
     ui_show(scr);
 }
 
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_button_cb_t on_back)
+                         ui_index_cb_t on_type, ui_button_cb_t on_back)
 {
+    s_totp.on_type = on_type;
     s_note = NULL;
     s_totp.entries = entries;
     s_totp.count = count;

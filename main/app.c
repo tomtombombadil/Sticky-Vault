@@ -3,11 +3,12 @@
 //   no card / no file  -> a message with Try Again
 //   first time         -> master password -> choose a PIN -> enter it again -> home
 //   PIN set up         -> PIN -> home   (too many wrong PINs -> master password)
-//   home               -> 2FA Codes, Passwords, (Macro Pad, Bluetooth: coming), Lock
+//   home               -> 2FA Codes, Passwords, Bluetooth, (Macro Pad: coming), Lock
 //
 // Opening the vault is slow (the file's key derivation), so it runs on its
 // own task while a busy page shows. Nothing secret is ever logged.
 #include "app.h"
+#include "app_bluetooth.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -265,6 +266,24 @@ static void free_codes(void)
     s_code_count = 0;
 }
 
+// A tap on a 2FA row types its current code (digits only, no Enter).
+static void type_code(size_t index)
+{
+    int64_t now;
+    uint32_t code;
+    uint16_t left;
+    char digits[12];
+    if (index >= s_code_count || !app_clock_now(&now) ||
+        totp_generate(&s_codes[index].params, now, &code, &left) != ESP_OK) {
+        ui_totp_screen_set_note("Clock not set");
+        return;
+    }
+    totp_format(code, s_codes[index].params.digits, digits, sizeof digits);
+    ui_totp_screen_set_note(app_type(digits, NULL, NULL, NULL));
+    wipe(digits, sizeof digits);
+    wipe(&code, sizeof code);
+}
+
 static void codes_back(void)
 {
     show_home();  // Builds a new screen first; the codes page's timer is gone with it.
@@ -303,7 +322,7 @@ static void show_codes(void)
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
-    ui_totp_screen_show(s_codes, count, app_clock_now, codes_back);
+    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, codes_back);
 }
 
 // ------------------------------------------------------------ passwords ---
@@ -319,6 +338,27 @@ static void list_item(size_t index, const char **title, const char **detail)
 
 static void show_passwords(void);
 
+static void type_login(void)
+{
+    const kp_entry_t *e = vault_entry(s_list_index);
+    if (e == NULL) return;
+    // User name, Tab, password, Enter - or just the password and Enter.
+    ui_entry_screen_set_note(e->username[0] ? app_type(e->username, "\t", e->password, "\n")
+                                            : app_type(e->password, NULL, NULL, "\n"));
+}
+
+static void type_username(void)
+{
+    const kp_entry_t *e = vault_entry(s_list_index);
+    if (e != NULL) ui_entry_screen_set_note(app_type(e->username, NULL, NULL, NULL));
+}
+
+static void type_password(void)
+{
+    const kp_entry_t *e = vault_entry(s_list_index);
+    if (e != NULL) ui_entry_screen_set_note(app_type(e->password, NULL, NULL, NULL));
+}
+
 static void show_entry(size_t index)
 {
     const kp_entry_t *e = vault_entry(index);
@@ -327,7 +367,13 @@ static void show_entry(size_t index)
     }
     s_list_index = index;
     const ui_entry_view_t view = {e->title, e->username, e->password, e->url, e->group};
-    ui_entry_screen_show(&view, show_passwords);
+    static const ui_entry_actions_t actions = {
+        .type_login = type_login,
+        .type_username = type_username,
+        .type_password = type_password,
+        .on_back = show_passwords,
+    };
+    ui_entry_screen_show(&view, &actions);
 }
 
 static void show_passwords(void)
@@ -348,8 +394,13 @@ static void show_coming_soon(void)
 {
     ui_message_screen_show("Coming Soon",
                            "This part of Sticky Vault isn't built yet.\n\n"
-                           "Next up: the Bluetooth keyboard that types your passwords and codes for you.",
+                           "Next up: the macro pad - keys that type your shortcuts on the computer.",
                            "Home", show_home);
+}
+
+static void show_bluetooth(void)
+{
+    app_bluetooth_show(show_home);
 }
 
 static void lock_now(void)
@@ -384,7 +435,7 @@ static void show_home(void)
         .codes = show_codes,
         .passwords = show_passwords_first,
         .macros = show_coming_soon,
-        .bluetooth = show_coming_soon,
+        .bluetooth = show_bluetooth,
         .lock = lock_now,
     };
     char status[120];

@@ -6,14 +6,18 @@ See [docs/SPEC.md](docs/SPEC.md) for the full plan.
 
 **Status:** test builds. Board support, the e-paper + touch driver, the
 KeePass vault (read from the SD card, PIN quick unlock), passwords and 2FA
-codes work. The Bluetooth keyboard comes next.
+codes and the Bluetooth keyboard work. The macro pad comes next.
 
 What the current build does on the Sticky: it opens a KeePass **KDBX 4** file
 from the microSD card (`vault/vault.kdbx`: every Sticky Vault file lives in the card's `vault` folder). The first time you type the master
 password on the on-screen keyboard and choose a PIN; after that the PIN opens
 it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
-Password), Macro Pad and Bluetooth (coming) and Lock. Tap the **AI button** to
+Password, and Type keys), Bluetooth, Macro Pad (coming) and Lock. Pair a
+computer on the **Bluetooth** page (the Sticky shows a 6-digit code to type
+on the computer); then Type Login (user name, Tab, password, Enter), Type
+User Name and Type Password on an entry, or a tap on a 2FA code, type it on
+that computer like a keyboard (US, UK, German or French layout). Tap the **AI button** to
 lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
 to restart. The screen is
 landscape, USB port on the right. Set
@@ -43,7 +47,7 @@ components/
   board/                 bsp_sticky.c/.h + bsp_pins.h: everything about the board
   vault/                 KeePass KDBX 4 vault on the SD card, PIN quick unlock
   totp/                  2FA codes, RFC 6238, KeePassXC otp fields
-  ble/                   Bluetooth keyboard, bonding, time sync (planned)
+  ble/                   Bluetooth keyboard (pairing, bonding) and keyboard layouts
   ui/                    e-paper + touch driver for LVGL, all screens
 tools/preview/           PC render of the screens (for checking layouts)
   drivers/               chip drivers copied from Seeed's official repo
