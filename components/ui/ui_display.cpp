@@ -1,6 +1,7 @@
 // Sticky Vault - LVGL on the e-paper screen and GT911 touch. See ui_display.h.
 #include "ui_display.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 
@@ -27,10 +28,9 @@ constexpr int kMonoStride = kPanelW / 8;
 constexpr size_t kMonoBytes = kMonoStride * kPanelH;
 
 constexpr unsigned kFullRefreshEvery = 20;     // partial refreshes between full ones
-constexpr int64_t kSettleUs = 40 * 1000;       // frame quiet this long before sending
-constexpr int64_t kMaxSettleUs = 300 * 1000;   // ...but no longer than this
-constexpr int64_t kMaxHoldUs = 600 * 1000;     // longest wait while a finger is down
-constexpr int64_t kAfterLiftUs = 60 * 1000;    // wait after the finger lifts
+constexpr int64_t kSettleUs = 25 * 1000;       // frame quiet this long before sending
+constexpr int64_t kMaxSettleUs = 150 * 1000;   // ...but no longer than this
+constexpr int kTapQueueLen = 32;               // taps waiting for LVGL
 constexpr TickType_t kStandbyAfter = pdMS_TO_TICKS(3000);
 constexpr TickType_t kTouchPoll = pdMS_TO_TICKS(10);
 
@@ -61,12 +61,18 @@ std::atomic<bool> s_full_requested{true};
 GT911 s_touch;
 portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> s_touch_down{false};
-std::atomic<int64_t> s_touch_up_us{0};
 std::atomic<bool> s_touch_suspended{false};
 std::atomic<int64_t> s_last_touch_us{0};
-bool s_tap_pending = false;  // a press LVGL hasn't seen yet (guarded by s_touch_mux)
-lv_point_t s_tap_point = {0, 0};
-lv_point_t s_touch_point = {0, 0};
+// Taps waiting for LVGL (guarded by s_touch_mux). A tap is queued the moment
+// the finger lands, so fast typing is never lost, whatever the panel is doing.
+lv_point_t s_taps[kTapQueueLen];
+int s_tap_head = 0;
+int s_tap_count = 0;
+bool s_release_next = false;  // LVGL saw a queued press; report its release next
+lv_point_t s_last_tap = {0, 0};
+std::atomic<bool> s_frozen{false};  // final (lock) screen is on the panel
+// Dirty area since the last conversion (logical coordinates, inclusive).
+int s_dirty_x1 = 0, s_dirty_y1 = 0, s_dirty_x2 = -1, s_dirty_y2 = -1;
 
 int64_t now_us() { return esp_timer_get_time(); }
 
@@ -117,37 +123,50 @@ inline bool white_at(int lx, int ly, int fx, int fy)
     return v >= 0x80;
 }
 
-// LVGL's frame -> the panel's 1-bit frame. The panel buffer is the landscape
-// screen turned 180 degrees (Seeed's dashboard does the same with mirror_x).
-void convert_frame(uint8_t *mono)
+// LVGL's frame -> the panel's 1-bit frame, for one logical rectangle (only
+// what changed). The panel buffer is the landscape screen turned 180 degrees
+// (Seeed's dashboard does the same with mirror_x).
+void convert_area(uint8_t *mono, int x1, int y1, int x2, int y2)
 {
-    for (int fy = 0; fy < kPanelH; fy++) {
-        uint8_t *row = mono + fy * kMonoStride;
-        const int dy = kPanelH - 1 - fy;
-        for (int bx = 0; bx < kMonoStride; bx++) {
-            uint8_t bits = 0;
-            for (int bit = 0; bit < 8; bit++) {
-                const int fx = bx * 8 + bit;
-                const int dx = kPanelW - 1 - fx;
-                int lx = 0, ly = 0;
-                landscape_to_logical(dx, dy, lx, ly);
-                if (white_at(lx, ly, fx, fy)) {
-                    bits |= static_cast<uint8_t>(0x80 >> bit);
-                }
+    for (int ly = y1; ly <= y2; ly++) {
+        for (int lx = x1; lx <= x2; lx++) {
+            int dx = 0, dy = 0;
+            logical_to_landscape(lx, ly, dx, dy);
+            const int fx = kPanelW - 1 - dx;
+            const int fy = kPanelH - 1 - dy;
+            uint8_t &byte = mono[fy * kMonoStride + fx / 8];
+            const uint8_t bit = static_cast<uint8_t>(0x80 >> (fx & 7));
+            if (white_at(lx, ly, fx, fy)) {
+                byte |= bit;
+            } else {
+                byte &= static_cast<uint8_t>(~bit);
             }
-            row[bx] = bits;
         }
     }
 }
 
 void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    (void)area;
     (void)px_map;
-    // Direct mode: the whole frame is in s_draw_buf. Convert once per frame.
+    // Direct mode: the whole frame is in s_draw_buf. Collect the changed
+    // areas and convert them once per frame (+1 px: a grey's dot pattern
+    // depends on its neighbours).
+    if (s_dirty_x2 < s_dirty_x1) {
+        s_dirty_x1 = area->x1; s_dirty_y1 = area->y1;
+        s_dirty_x2 = area->x2; s_dirty_y2 = area->y2;
+    } else {
+        s_dirty_x1 = std::min<int>(s_dirty_x1, area->x1);
+        s_dirty_y1 = std::min<int>(s_dirty_y1, area->y1);
+        s_dirty_x2 = std::max<int>(s_dirty_x2, area->x2);
+        s_dirty_y2 = std::max<int>(s_dirty_y2, area->y2);
+    }
     if (lv_display_flush_is_last(disp)) {
+        const int x1 = std::max(0, s_dirty_x1 - 1), y1 = std::max(0, s_dirty_y1 - 1);
+        const int x2 = std::min(s_width - 1, s_dirty_x2 + 1);
+        const int y2 = std::min(s_height - 1, s_dirty_y2 + 1);
+        s_dirty_x2 = s_dirty_x1 - 1;  // empty
         xSemaphoreTake(s_frame_mutex, portMAX_DELAY);
-        convert_frame(s_pending);
+        convert_area(s_pending, x1, y1, x2, y2);
         xSemaphoreGive(s_frame_mutex);
         s_last_frame_us = now_us();
         xTaskNotifyGive(s_refresh_task);
@@ -155,26 +174,21 @@ void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     lv_display_flush_ready(disp);
 }
 
-// Wait until the frame is worth sending: the finger is up (so the tap's
-// result is in it) and LVGL has stopped drawing for a moment.
+// Wait until LVGL has stopped drawing for a moment (and no tap is still
+// waiting to be handled), so several quick changes go out as one refresh.
 void wait_for_settled_frame()
 {
     const int64_t start = now_us();
     while (true) {
         const int64_t now = now_us();
-        if (s_touch_down) {
-            if (now - start < kMaxHoldUs) {
-                vTaskDelay(kTouchPoll);
-                continue;
-            }
-        } else if (now - s_touch_up_us < kAfterLiftUs) {
-            vTaskDelay(kTouchPoll);
-            continue;
-        }
-        if (now - s_last_frame_us >= kSettleUs || now - start >= kMaxSettleUs) {
+        bool taps_waiting;
+        portENTER_CRITICAL(&s_touch_mux);
+        taps_waiting = s_tap_count > 0 || s_release_next;
+        portEXIT_CRITICAL(&s_touch_mux);
+        if ((!taps_waiting && now - s_last_frame_us >= kSettleUs) || now - start >= kMaxSettleUs) {
             return;
         }
-        vTaskDelay(kTouchPoll);
+        vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
 
@@ -210,6 +224,10 @@ void refresh_task(void *)
         if (bsp_spi_lock(pdMS_TO_TICKS(10000)) != ESP_OK) {
             ESP_LOGW(kTag, "SPI bus busy; frame skipped");
             s_full_requested = true;
+            continue;
+        }
+        if (s_frozen) {  // the lock screen is up: never draw over it
+            bsp_spi_unlock();
             continue;
         }
         const esp_err_t err = seeed_epaper_panel_refresh_area(
@@ -258,34 +276,46 @@ void touch_task(void *)
         if (count > 0) {
             int lx = 0, ly = 0;
             touch_to_logical(point.x, point.y, lx, ly);
-            portENTER_CRITICAL(&s_touch_mux);
-            s_touch_point = {static_cast<int32_t>(lx), static_cast<int32_t>(ly)};
             if (!s_touch_down) {
-                s_tap_pending = true;
-                s_tap_point = s_touch_point;
+                // A new tap: queue it where the finger landed.
+                portENTER_CRITICAL(&s_touch_mux);
+                if (s_tap_count < kTapQueueLen) {
+                    s_taps[(s_tap_head + s_tap_count) % kTapQueueLen] = {
+                        static_cast<int32_t>(lx), static_cast<int32_t>(ly)};
+                    s_tap_count++;
+                }
+                portEXIT_CRITICAL(&s_touch_mux);
             }
-            portEXIT_CRITICAL(&s_touch_mux);
             s_touch_down = true;
             s_last_touch_us = now_us();
         } else if (s_touch_down) {  // count == 0 (released) or a read error
             s_touch_down = false;
-            s_touch_up_us = now_us();
         }
     }
 }
 
+// LVGL sees each queued tap as a press and an immediate release at the point
+// where the finger landed: a key acts at once, without waiting for the lift.
+// (Taps only: no drags or long presses anywhere in Sticky Vault.)
 void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
 {
     portENTER_CRITICAL(&s_touch_mux);
-    if (s_tap_pending) {
-        // A press LVGL hasn't seen: report it once, even if it already ended.
-        s_tap_pending = false;
-        data->point = s_tap_point;
+    if (s_release_next) {
+        s_release_next = false;
+        data->point = s_last_tap;
+        data->state = LV_INDEV_STATE_RELEASED;
+    } else if (s_tap_count > 0) {
+        s_last_tap = s_taps[s_tap_head];
+        s_tap_head = (s_tap_head + 1) % kTapQueueLen;
+        s_tap_count--;
+        s_release_next = true;
+        data->point = s_last_tap;
         data->state = LV_INDEV_STATE_PRESSED;
     } else {
-        data->point = s_touch_point;
-        data->state = s_touch_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        data->point = s_last_tap;
+        data->state = LV_INDEV_STATE_RELEASED;
     }
+    data->continue_reading = s_tap_count > 0 || s_release_next;
     portEXIT_CRITICAL(&s_touch_mux);
 }
 
@@ -356,6 +386,7 @@ extern "C" esp_err_t ui_display_start(ui_orientation_t orientation)
     lv_indev_t *indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_read_cb);
+    lv_timer_set_period(lv_indev_get_read_timer(indev), 10);  // pick up taps quickly
 
     ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(refresh_task, "epd_refresh", 4096, nullptr, 4,
                                                 &s_refresh_task, 0) == pdPASS,
@@ -380,3 +411,28 @@ extern "C" void ui_lock(void) { lv_lock(); }
 extern "C" void ui_unlock(void) { lv_unlock(); }
 
 extern "C" int64_t ui_display_last_touch_us(void) { return s_last_touch_us; }
+
+extern "C" esp_err_t ui_display_show_final(void (*build)(void))
+{
+    if (s_display == nullptr || build == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Build and draw the screen now, outside the normal refresh path.
+    lv_lock();
+    build();
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(s_display);
+    lv_unlock();
+
+    ESP_RETURN_ON_ERROR(bsp_spi_lock(pdMS_TO_TICKS(15000)), kTag, "SPI lock");
+    s_frozen = true;  // from here the refresh task never draws over it
+    xSemaphoreTake(s_frame_mutex, portMAX_DELAY);
+    memcpy(s_sending, s_pending, kMonoBytes);
+    xSemaphoreGive(s_frame_mutex);
+    const seeed_epaper_area_t whole = {0, 0, kPanelW, kPanelH};
+    const esp_err_t err = seeed_epaper_panel_refresh_area(
+        bsp_display_panel(), &whole, s_sending, kMonoStride, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
+        SEEED_EPAPER_REFRESH_FULL);
+    bsp_spi_unlock();
+    return err;
+}

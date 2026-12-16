@@ -71,6 +71,7 @@ static esp_timer_handle_t s_buzzer_timer;
 static bool s_buzzer_ready;
 static bsp_wipe_hook_t s_wipe_hooks[MAX_WIPE_HOOKS];
 static size_t s_wipe_hook_count;
+static bsp_sleep_screen_t s_sleep_screen;
 
 // ------------------------------------------------------------- helpers -----
 
@@ -280,6 +281,8 @@ esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook)
     return ESP_OK;
 }
 
+void bsp_set_sleep_screen(bsp_sleep_screen_t draw) { s_sleep_screen = draw; }
+
 void bsp_run_wipe_hooks(void)
 {
     for (size_t i = 0; i < s_wipe_hook_count; i++) {
@@ -320,7 +323,10 @@ static void wipe_and_power_down_peripherals(void)
 {
     bsp_run_wipe_hooks();
     if (s_panel != NULL) {
-        esp_err_t err = bsp_display_wipe();
+        esp_err_t err = s_sleep_screen != NULL ? s_sleep_screen() : ESP_ERR_NOT_FOUND;
+        if (err != ESP_OK) {
+            err = bsp_display_wipe();
+        }
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "screen wipe failed: %s", esp_err_to_name(err));
         }

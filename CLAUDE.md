@@ -44,8 +44,15 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Mostly **black and white**. Light / dark grey only as accents, highlights
   and visual separation - never for text or lines.
 - Design natively for e-paper: bold shapes, no text on dithered grey.
-- One refresh per tap; read touch on its own task so taps are never lost;
-  a full refresh now and then to clear ghosting. The touch is capacitive.
+- Input must be fast and exact (Tom, v0.3.0 test: PIN taps "WAY too
+  slow"): the touch task queues every tap where the finger lands and LVGL
+  gets each as an instant press + release (no waiting for the lift, no
+  long-press or drag anywhere); only the changed area is converted;
+  refreshes coalesce. Keys give a short buzzer click.
+- Sleep shows a non-secret lock screen (padlock, "Locked", "Press the AI
+  button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
+  put something on the screen, not blank white).
+- The touch is capacitive.
 
 - The screen driver (`components/ui/ui_display.cpp`) turns LVGL's 8-bit
   grey into black / white: an even patch of exactly `UI_DARK_GREY` or
@@ -56,6 +63,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.
+
+## Clock
+- 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`
+  over USB serial (`main/console.c`, answer `time ok`). BLE time sync and
+  Wi-Fi SNTP from the spec come later.
 
 ## Tests
 - Plain-C logic (TOTP now; vault parsing, keymaps later) has no ESP

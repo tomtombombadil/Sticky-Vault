@@ -79,3 +79,6 @@ CONFIG_LV_USE_LOG=n
 # Flash encryption and Secure Boot v2 burn one-time eFuses on the chip and
 # cannot be undone. They will live in a separate sdkconfig.production file
 # that is only used after Tom decides to lock a device.
+
+# --- Speed: full CPU clock (screen conversion and LVGL feel faster) ---
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

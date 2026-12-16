@@ -20,6 +20,8 @@ static uint32_t s_tick;
 void ui_display_request_full_refresh(void) {}
 void ui_display_suspend_touch(void) {}
 void ui_lock(void) {}
+esp_err_t ui_display_show_final(void (*build)(void)) { build(); return ESP_OK; }
+void ui_lock_screen_preview(void);
 void ui_unlock(void) {}
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *p)
@@ -74,6 +76,18 @@ static void shot(const char *dir, const char *name)
 static void on_pin(const char *pin, size_t len) { (void)pin; (void)len; }
 static void on_button(void) {}
 
+static bool fake_clock(int64_t *now)
+{
+    *now = 1765900000;  // fixed time, so renders don't change
+    return true;
+}
+
+static bool no_clock(int64_t *now)
+{
+    *now = 0;
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -106,5 +120,22 @@ int main(int argc, char **argv)
                            "The vault, 2FA codes and the Bluetooth keyboard come next.",
                            "Lock", on_button);
     shot(dir, "message");
+
+    const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button};
+    ui_home_screen_show("Battery 82%", &actions);
+    shot(dir, "home");
+
+    static const uint8_t key[] = "12345678901234567890";
+    const ui_totp_entry_t entries[2] = {
+        {"Demo (JBSWY3DPEHPK3PXP)", {key, 20, TOTP_SHA1, 6, 30}},
+        {"Example 8 digits", {key, 20, TOTP_SHA256, 8, 30}},
+    };
+    ui_totp_screen_show(entries, 2, fake_clock, on_button);
+    shot(dir, "codes");
+    ui_totp_screen_show(entries, 1, no_clock, on_button);
+    shot(dir, "codes_no_clock");
+
+    ui_lock_screen_preview();
+    shot(dir, "lock");
     return 0;
 }

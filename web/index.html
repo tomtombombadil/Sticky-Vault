@@ -55,8 +55,8 @@
 </header>
 <div class="band" aria-hidden="true"></div>
 <main class="wrap">
-  <p class="notice"><strong>Work in progress.</strong> This build shows the PIN keypad and a test page (2FA codes are built and tested, not on screen yet).
-     There is no vault yet, so any PIN of 4 to 8 digits opens it. Don't put real passwords on it yet.</p>
+  <p class="notice"><strong>Work in progress.</strong> There is no vault yet, so any PIN of 4 to 8 digits
+     unlocks it, and the 2FA page shows one demo account. Don't put real passwords on it yet.</p>
 
   <section class="card" aria-labelledby="install-h">
     <h2 id="install-h">Install</h2>
@@ -76,18 +76,26 @@
     </esp-web-install-button>
   </section>
 
+  <section class="card" aria-labelledby="clock-h" style="margin-top:28px">
+    <h2 id="clock-h">Set the clock</h2>
+    <p>2FA codes need the right time. With Sticky Vault installed and running, plug the Sticky in,
+       click the button and pick its serial port. The Sticky keeps the time on its own after that.</p>
+    <button class="install" type="button" id="set-clock">Set the Sticky's clock</button>
+    <p id="clock-status" aria-live="polite"></p>
+  </section>
+
   <h2>What this build does</h2>
   <ul class="list">
-    <li>Starts on a <strong>PIN keypad</strong> (4 to 8 digits). The typed digits are wiped from memory after each entry and before sleep.</li>
-    <li><strong>Hold the AI button 2 seconds</strong> to wipe the screen to white and sleep. Press AI to wake.</li>
+    <li>Starts on a <strong>PIN keypad</strong> (4 to 8 digits). Every tap counts the moment your finger lands, with a soft click, even while the screen is still changing. The typed digits are wiped from memory after each entry and before sleep.</li>
+    <li>After the PIN: a <strong>home page</strong> with 2FA Codes, Passwords, Macro Pad and Bluetooth (only 2FA Codes works so far).</li>
+    <li><strong>2FA Codes</strong> shows a demo account (key JBSWY3DPEHPK3PXP - add it to any authenticator app to compare codes) with a bar for the time left.</li>
+    <li><strong>Hold the AI button 2 seconds</strong> to lock and sleep: the screen shows a padlock and "Locked". Press AI to wake.</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
-    <li>The screen changes once per tap, and does a full clean refresh every so often to clear faint leftovers.</li>
   </ul>
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>The encrypted vault on the microSD card, opened with your PIN.</li>
-    <li>2FA codes (already built and tested, not on screen yet).</li>
+    <li>The encrypted vault on the microSD card, opened with your PIN, with your own 2FA accounts.</li>
     <li>Bluetooth keyboard: type logins, 2FA codes and macros into a computer.</li>
   </ul>
 </main>
@@ -96,7 +104,54 @@
      Not made by or affiliated with Seeed Studio.</p>
 </footer>
 <script>
-  if (!("serial" in navigator)) document.getElementById("no-serial").hidden = false;
+  if (!("serial" in navigator)) {
+    document.getElementById("no-serial").hidden = false;
+    document.getElementById("set-clock").disabled = true;
+  }
+
+  // Sends "time <unix seconds>" over USB serial until the Sticky answers "time ok".
+  document.getElementById("set-clock").addEventListener("click", async () => {
+    const status = document.getElementById("clock-status");
+    let port;
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({baudRate: 115200});
+      // Both lines released = the Sticky runs normally (they drive reset / boot mode)
+      await port.setSignals({dataTerminalReady: false, requestToSend: false});
+    } catch (e) {
+      status.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    status.textContent = "Setting the clock...";
+    const writer = port.writable.getWriter();
+    const decoder = new TextDecoderStream();
+    const piped = port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
+    const send = () => writer.write(new TextEncoder().encode(
+        "\ntime " + Math.floor(Date.now() / 1000) + "\n"));
+    let buf = "", done = false, ok = false;
+    const timer = setInterval(() => { if (!done) send(); }, 2000);  // again, if it was still starting
+    const giveUp = setTimeout(() => { if (!done) { done = true; reader.cancel().catch(() => {}); } }, 15000);
+    await send();
+    try {
+      while (!done) {
+        const {value, done: end} = await reader.read();
+        if (end) break;
+        buf += value;
+        if (buf.includes("time ok")) { ok = true; done = true; }
+        if (buf.length > 20000) buf = buf.slice(-2000);
+      }
+    } catch (e) { /* cancelled */ }
+    clearInterval(timer);
+    clearTimeout(giveUp);
+    status.textContent = ok ? "Done: the Sticky's clock is set. You can unplug it."
+                            : "No answer from the Sticky. Is Sticky Vault installed and running on it?";
+    try { await reader.cancel(); } catch (e) { /* ignore */ }
+    await piped;
+    try { reader.releaseLock(); } catch (e) { /* ignore */ }
+    try { writer.releaseLock(); } catch (e) { /* ignore */ }
+    try { await port.close(); } catch (e) { /* ignore */ }
+  });
 </script>
 </body>
 </html>
