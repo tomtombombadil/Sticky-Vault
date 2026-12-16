@@ -17,7 +17,9 @@ Password, and Type keys), Bluetooth, Macro Pad (coming) and Lock. Pair a
 computer on the **Bluetooth** page (the Sticky shows a 6-digit code to type
 on the computer); then Type Login (user name, Tab, password, Enter), Type
 User Name and Type Password on an entry, or a tap on a 2FA code, type it on
-that computer like a keyboard (US, UK, German or French layout). Tap the **AI button** to
+that computer like a keyboard (US, UK, German or French layout). Turn on **PIN Unlock Near Device** there and
+the PIN works only while one of your paired devices is connected (the master
+password always works). Tap the **AI button** to
 lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
 to restart. The screen is
 landscape, USB port on the right. Set

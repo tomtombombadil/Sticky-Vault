@@ -69,8 +69,14 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   changed. Until flash encryption is on, someone with the device and
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
-  `owner`, set over USB from the flasher page; `ui_set_owner()`. Bluetooth
-  presence as a second factor is planned (docs/SPEC.md "Planned").
+  `owner`, set over USB from the flasher page; `ui_set_owner()`.
+- Bluetooth presence (v0.10.0): the Bluetooth page's "PIN Unlock Near
+  Device" (NVS `unlock`/`presence`, `app_presence_required()`): the PIN opens
+  the vault only while a saved (bonded) device is connected over a secure
+  link - checked before the PIN, so no try is counted. The master password
+  always works (the way back in if the device is lost) and is offered on the
+  "Device Needed" page. Needs a saved device to turn on; forgetting the last
+  one turns it off. Checked at unlock only (no lock when the device leaves).
 
 ## Screen design (Tom, 2026-12-16)
 - Mostly **black and white**. Light / dark grey only as accents, highlights

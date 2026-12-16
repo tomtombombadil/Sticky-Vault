@@ -77,6 +77,10 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 - **Bluetooth presence as a second unlock factor**: an option to unlock
   only while one of the owner's paired, trusted devices (PC, laptop,
   tablet, watch, phone) can be detected nearby, on top of the PIN.
+  Built in v0.10.0 as "PIN Unlock Near Device" on the Bluetooth page: a
+  device paired with the Sticky (computer, tablet or phone; watches can't
+  pair with a keyboard) must be connected over a secure link for the PIN to
+  work. The master password still unlocks without it.
 
 ## Design rules (Tom)
 
