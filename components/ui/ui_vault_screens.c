@@ -544,3 +544,98 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
     lv_obj_add_event_cb(scr, view_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);
 }
+
+// ------------------------------------------------------ generator page -----
+// A new random password in big type (made by the app), with keys:
+// [New One] [Length N] [Type It] [Home]. The label holding it is wiped when
+// it changes and when the page goes.
+
+static struct {
+    lv_obj_t *text;
+    lv_obj_t *length;
+    lv_obj_t *note;
+} s_gen;
+
+static void gen_wipe_label(void)
+{
+    if (s_gen.text != NULL && lv_obj_is_valid(s_gen.text)) {
+        char *t = lv_label_get_text(s_gen.text);
+        if (t != NULL) ui_secure_zero(t, strlen(t));
+    }
+}
+
+static void gen_deleted(lv_event_t *e)
+{
+    (void)e;
+    gen_wipe_label();
+    s_gen.text = NULL;
+    s_gen.note = NULL;
+}
+
+void ui_generator_screen_update(const char *password, const char *length_label)
+{
+    if (s_gen.text == NULL || !lv_obj_is_valid(s_gen.text)) return;
+    gen_wipe_label();
+    lv_label_set_text(s_gen.text, password);
+    lv_label_set_text(s_gen.length, length_label);
+    lv_label_set_text(s_gen.note, "");
+}
+
+void ui_generator_screen_set_note(const char *note)
+{
+    if (s_gen.note != NULL && lv_obj_is_valid(s_gen.note)) lv_label_set_text(s_gen.note, note ? note : "");
+}
+
+void ui_generator_screen_show(const char *password, const char *length_label, const ui_generator_actions_t *actions)
+{
+    lv_coord_t top;
+    lv_obj_t *scr = ui_new_screen("New Password", &top);
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
+    const bool wide = ui_landscape();
+    const lv_coord_t pad = 16, gap = 12, key_h = wide ? 72 : 88;
+
+    lv_obj_t *hint = ui_text(scr, "Made with the Sticky's hardware random generator. Type it into the "
+                                  "website's form, and save it in KeePassXC too.",
+                             &lv_font_montserrat_20);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(hint, w - 2 * pad);
+    lv_obj_set_pos(hint, pad, top + 12);
+
+    // The password in a black frame, big and wrapping.
+    const lv_coord_t box_y = top + (wide ? 80 : 110);
+    const lv_coord_t keys_top = h - pad - (wide ? key_h : 2 * key_h + gap);
+    const lv_coord_t box_h = keys_top - gap - box_y;
+    lv_obj_t *frame = ui_box(scr, pad, box_y, w - 2 * pad, box_h, UI_BLACK, 16);
+    lv_obj_t *inner = ui_box(frame, 4, 4, w - 2 * pad - 8, box_h - 8, UI_WHITE, 12);
+    lv_obj_set_clickable(frame, false);
+    lv_obj_set_clickable(inner, false);
+    s_gen.text = ui_text(inner, password, &lv_font_montserrat_48);
+    lv_label_set_long_mode(s_gen.text, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_gen.text, w - 2 * pad - 40);
+    lv_obj_set_style_text_align(s_gen.text, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(s_gen.text);
+
+    const struct {
+        const char *label;
+        ui_button_cb_t cb;
+        bool filled;
+    } keys[4] = {
+        {"New One", actions->regenerate, false},
+        {length_label, actions->next_length, false},
+        {"Type It", actions->type, false},
+        {"Home", actions->on_back, true},
+    };
+    const lv_coord_t per_row = wide ? 4 : 2;
+    const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
+    for (lv_coord_t k = 0; k < 4; k++) {
+        lv_obj_t *key = ui_tile(scr, keys[k].label, &lv_font_montserrat_28, keys[k].filled, ui_call_user_cb,
+                                (void *)keys[k].cb);
+        lv_obj_set_size(key, key_w, key_h);
+        lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
+        if (k == 1) s_gen.length = lv_obj_get_child(key, 0);
+    }
+    s_gen.note = ui_bar_note(scr);
+    lv_obj_add_event_cb(scr, gen_deleted, LV_EVENT_DELETE, NULL);
+    ui_show(scr);
+}

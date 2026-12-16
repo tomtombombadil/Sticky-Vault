@@ -416,6 +416,11 @@ static void show_passwords_first(void)
 
 // ----------------------------------------------------------------- home ---
 
+static void show_generator(void)
+{
+    app_generator_show(show_home);
+}
+
 static void show_macros(void)
 {
     app_macros_show(show_home);
@@ -459,6 +464,7 @@ static void show_home(void)
         .passwords = show_passwords_first,
         .macros = show_macros,
         .bluetooth = show_bluetooth,
+        .generator = show_generator,
         .lock = lock_now,
     };
     char status[120];

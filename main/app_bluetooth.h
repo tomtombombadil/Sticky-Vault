@@ -6,6 +6,9 @@
 // The Bluetooth page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
 
+// The New Password page (app_generator.c).
+void app_generator_show(ui_button_cb_t on_back);
+
 // The Macro Pad page (app_macros.c).
 void app_macros_show(ui_button_cb_t on_back);
 
