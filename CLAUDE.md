@@ -104,7 +104,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 ## Toolchain
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
-- CI (`.github/workflows/build.yml`) builds every push and keeps the
+- CI (`.github/workflows/build.yml`) installs ESP-IDF from GitHub (cached;
+  not the Docker image - Docker Hub rate limits failed builds) and builds
+  every push, and keeps the
   firmware (incl. a merged `sticky-vault-factory.bin` to flash at 0x0).
 - Web flasher (Tom, 2026-12-16: "like the other CYD projects"):
   https://tomtombombadil.github.io/Sticky-Vault/ - `web/index.html` +

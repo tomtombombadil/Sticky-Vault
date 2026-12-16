@@ -20,22 +20,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Docker Hub sometimes refuses anonymous pulls for a while (429 Too Many
-      # Requests); pull the image first and retry with back-off rather than
-      # failing the build on the first refusal.
-      - name: Pull the ESP-IDF image
-        run: |
-          for wait in 0 30 60 120 240; do
-            sleep "$wait"
-            docker pull espressif/idf:v5.4.2 && exit 0
-          done
-          exit 1
-      - name: Build with ESP-IDF v5.4.2
-        uses: espressif/esp-idf-ci-action@v1
+      # ESP-IDF straight from GitHub (no Docker Hub: its anonymous pull
+      # limit failed builds with 429 Too Many Requests), tools cached.
+      - name: Cache ESP-IDF
+        uses: actions/cache@v4
         with:
-          esp_idf_version: v5.4.2
-          target: esp32s3
-          command: idf.py build && cd build && esptool.py --chip esp32s3 merge_bin -o sticky-vault-factory.bin @flash_args
+          path: |
+            ~/esp-idf
+            ~/.espressif
+          key: esp-idf-v5.4.2-esp32s3-${{ runner.os }}-1
+      - name: Install ESP-IDF v5.4.2
+        run: |
+          if [ ! -d ~/esp-idf ]; then
+            git clone --depth 1 -b v5.4.2 --recursive --shallow-submodules \
+              https://github.com/espressif/esp-idf.git ~/esp-idf
+          fi
+          ~/esp-idf/install.sh esp32s3
+      - name: Build
+        run: |
+          . ~/esp-idf/export.sh
+          idf.py build
+          cd build && esptool.py --chip esp32s3 merge_bin -o sticky-vault-factory.bin @flash_args
       - name: Keep the firmware
         uses: actions/upload-artifact@v4
         with:
