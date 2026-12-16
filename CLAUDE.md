@@ -42,7 +42,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 
 ## Vault (Tom chose 2026-12-16: KeePass file + PIN quick unlock)
 - The vault is a KeePass **KDBX 4** file Tom keeps in KeePassXC, copied to
-  the SD card as `vault.kdbx` (else the first `*.kdbx` in the top folder).
+  the SD card as `vault/vault.kdbx` (else the first `*.kdbx` in `vault/`).
+  Every Sticky Vault file on the card goes in the `vault/` folder, never
+  the card's root (Tom, 2026-12-16; `VAULT_DIR`).
   Read only on the Sticky. `components/vault`: `kdbx.c` (header, KDF,
   HMACs, decrypt), `kp_db.c` (in-place XML reader: entries, recycle bin
   and history left out, protected values via the inner ChaCha20 stream),

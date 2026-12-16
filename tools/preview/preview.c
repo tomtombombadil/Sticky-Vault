@@ -130,8 +130,8 @@ int main(int argc, char **argv)
     shot(dir, "pin_too_short");
 
     ui_message_screen_show("Sticky Vault",
-                           "No KeePass file on the card.\n\n"
-                           "Copy your KeePassXC database to the card's top folder as vault.kdbx.",
+                           "No KeePass file in the vault folder.\n\n"
+                           "Copy your KeePassXC database into the card's \"vault\" folder.",
                            "Try Again", on_button);
     shot(dir, "message");
 

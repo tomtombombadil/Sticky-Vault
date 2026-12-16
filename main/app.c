@@ -55,8 +55,8 @@ void app_start(void)
         break;
     case VAULT_NO_FILE:
         ui_message_screen_show("Sticky Vault",
-                               "No KeePass file on the card.\n\n"
-                               "Copy your KeePassXC database to the card's top folder as " VAULT_FILE ".",
+                               "No KeePass file in the vault folder.\n\n"
+                               "Copy your KeePassXC database into the card's \"" VAULT_DIR "\" folder.",
                                "Try Again", app_start);
         break;
     case VAULT_NEEDS_PASSWORD:

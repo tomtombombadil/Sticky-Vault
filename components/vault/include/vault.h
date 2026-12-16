@@ -1,8 +1,10 @@
 // Sticky Vault - the password vault (Tom, 2026-12-16: a KeePass file + PIN
 // quick unlock).
 //
-// The vault is a KeePass KDBX 4 file on the microSD card (VAULT_FILE, or the
-// first *.kdbx in the card's top folder), kept and edited in KeePassXC on a
+// The vault is a KeePass KDBX 4 file on the microSD card, in the card's
+// VAULT_DIR folder (Tom: every Sticky Vault file lives there, never in the
+// card's root): VAULT_FILE, or else the first *.kdbx in that folder. It is
+// kept and edited in KeePassXC on a
 // computer. The master password is typed on the Sticky once; then the
 // stretched key is stored on the Sticky (internal flash, NVS) encrypted with
 // a key made from the PIN and a random device key, so later unlocks take
@@ -25,6 +27,7 @@
 extern "C" {
 #endif
 
+#define VAULT_DIR  "vault"       // On the SD card: every Sticky Vault file goes here.
 #define VAULT_FILE "vault.kdbx"
 #define VAULT_PIN_TRIES 5
 

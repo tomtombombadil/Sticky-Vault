@@ -85,17 +85,17 @@ esp_err_t vault_init(void)
 
 static bool find_file(char *path, size_t size)
 {
-    snprintf(path, size, "%s/%s", BSP_SD_MOUNT_POINT, VAULT_FILE);
+    snprintf(path, size, "%s/%s/%s", BSP_SD_MOUNT_POINT, VAULT_DIR, VAULT_FILE);
     struct stat st;
     if (stat(path, &st) == 0) return true;
-    DIR *dir = opendir(BSP_SD_MOUNT_POINT);
+    DIR *dir = opendir(BSP_SD_MOUNT_POINT "/" VAULT_DIR);
     if (dir == NULL) return false;
     bool found = false;
     struct dirent *d;
     while (!found && (d = readdir(dir)) != NULL) {
         size_t n = strlen(d->d_name);
         if (n > 5 && strcasecmp(d->d_name + n - 5, ".kdbx") == 0 && d->d_name[0] != '.') {
-            snprintf(path, size, "%s/%s", BSP_SD_MOUNT_POINT, d->d_name);
+            snprintf(path, size, "%s/%s/%s", BSP_SD_MOUNT_POINT, VAULT_DIR, d->d_name);
             found = true;
         }
     }

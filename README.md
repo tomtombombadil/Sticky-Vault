@@ -9,7 +9,7 @@ KeePass vault (read from the SD card, PIN quick unlock), passwords and 2FA
 codes work. The Bluetooth keyboard comes next.
 
 What the current build does on the Sticky: it opens a KeePass **KDBX 4** file
-from the microSD card (`vault.kdbx`). The first time you type the master
+from the microSD card (`vault/vault.kdbx`: every Sticky Vault file lives in the card's `vault` folder). The first time you type the master
 password on the on-screen keyboard and choose a PIN; after that the PIN opens
 it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
