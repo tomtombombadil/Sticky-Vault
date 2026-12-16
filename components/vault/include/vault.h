@@ -68,6 +68,10 @@ void vault_forget_pin(void);
 // skipped (the file's settings unchanged since the PIN was set).
 uint32_t vault_last_kdf_ms(void);
 
+// The last time the key derivation ran (kept across restarts), in ms; 0 if
+// never. Shown on the home page so the KeePass rounds can be tuned.
+uint32_t vault_full_unlock_ms(void);
+
 void vault_lock(void);  // Zeroes and frees everything that was decrypted.
 bool vault_is_unlocked(void);
 

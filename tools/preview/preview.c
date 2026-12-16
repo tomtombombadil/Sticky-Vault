@@ -157,7 +157,7 @@ int main(int argc, char **argv)
     shot(dir, "busy");
 
     const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button};
-    ui_home_screen_show("42 passwords  -  Battery 82%", &actions);
+    ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", &actions);
     shot(dir, "home");
 
     static const uint8_t key[] = "12345678901234567890";

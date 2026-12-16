@@ -314,11 +314,12 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
     const lv_coord_t pad = 20;
 
     lv_obj_t *line = ui_text(scr, status != NULL ? status : "", &lv_font_montserrat_20);
-    lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 14);
+    lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
     // 2 x 2 tiles for the parts, a full-width Lock key at the bottom.
     const lv_coord_t lock_h = 96;
-    const lv_coord_t grid_top = top + 60;
+    const lv_coord_t grid_top = top + 70;  // Room for two status lines.
     const lv_coord_t grid_h = h - grid_top - lock_h - 2 * pad;
     const lv_coord_t tw = (w - 3 * pad) / 2;
     const lv_coord_t th = (grid_h - pad) / 2;
