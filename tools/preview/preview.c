@@ -11,10 +11,11 @@
 #include "ui_screens.h"
 #include "ui_theme.h"
 
-#define W 480
-#define H 800
+// Landscape 800 x 480 (how the Sticky is used, Tom 2026-12-16); "portrait"
+// as the second argument renders 480 x 800.
+static int W = 800, H = 480;
 
-static uint8_t s_buf[W * H];
+static uint8_t s_buf[800 * 480];
 static uint32_t s_tick;
 
 void ui_display_request_full_refresh(void) {}
@@ -22,6 +23,7 @@ void ui_display_suspend_touch(void) {}
 void ui_lock(void) {}
 esp_err_t ui_display_show_final(void (*build)(void)) { build(); return ESP_OK; }
 void ui_lock_screen_preview(void);
+void ui_restart_screen_preview(void);
 void ui_unlock(void) {}
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *p)
@@ -105,6 +107,10 @@ static bool no_clock(int64_t *now)
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
+    if (argc > 2 && strcmp(argv[2], "portrait") == 0) {
+        W = 480;
+        H = 800;
+    }
     lv_init();
     lv_tick_set_cb(tick);
     lv_display_t *d = lv_display_create(W, H);
@@ -218,5 +224,7 @@ int main(int argc, char **argv)
 
     ui_lock_screen_preview();
     shot(dir, "lock");
+    ui_restart_screen_preview();
+    shot(dir, "restart");
     return 0;
 }

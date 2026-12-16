@@ -190,21 +190,26 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
     const lv_coord_t pad = 16;
 
+    // Landscape (Tom, 2026-12-16): a two-line box with Hide on its right,
+    // the keyboard on the lower half. Portrait: a four-line box, Hide under it.
+    const bool wide = ui_landscape();
     lv_obj_t *label = ui_text(scr, prompt, &lv_font_montserrat_20);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(label, w - 2 * pad);
-    lv_obj_set_pos(label, pad, top + 14);
+    lv_obj_set_pos(label, pad, top + (wide ? 6 : 14));
 
-    // The text box: full width, four lines that wrap, so a long password is
-    // seen whole (Tom, 2026-12-16: shown by default, typing blind is easy to
-    // get wrong). Outlined, no blinking cursor (each blink would be a refresh).
-    const lv_coord_t box_y = top + 96, box_h = 156, row_h = 56, show_w = secret ? 110 : 0;
+    // The text box: wraps, so a long password is seen whole (Tom,
+    // 2026-12-16: shown by default, typing blind is easy to get wrong).
+    // Outlined, no blinking cursor (each blink would be a refresh).
+    const lv_coord_t side_w = (secret || on_cancel != NULL) ? 110 : 0;
+    const lv_coord_t box_y = top + (wide ? 58 : 96), box_h = wide ? 92 : 156, row_h = 56;
+    const lv_coord_t box_w = w - 2 * pad - (wide && side_w ? side_w + pad : 0);
     lv_obj_t *ta = lv_textarea_create(scr);
     lv_textarea_set_one_line(ta, false);
     lv_textarea_set_max_length(ta, TEXT_MAX);
     lv_textarea_set_password_mode(ta, false);
     lv_textarea_set_password_show_time(ta, 0);
-    lv_obj_set_size(ta, w - 2 * pad, box_h);
+    lv_obj_set_size(ta, box_w, box_h);
     lv_obj_set_pos(ta, pad, box_y);
     lv_obj_set_style_pad_all(ta, 10, 0);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
@@ -221,36 +226,43 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     lv_obj_add_state(ta, LV_STATE_FOCUSED);  // Shows the cursor.
     s_entry.ta = ta;
 
-    // Under the box: the note on the left, Hide / Show on the right.
-    const lv_coord_t row_y = box_y + box_h + 10;
+    // Hide / Show and Back: right of the box (landscape, stacked when both),
+    // or in the row under it (portrait: Back left, Hide right).
+    const lv_coord_t row_y = box_y + box_h + (wide ? 6 : 10);
+    const bool both = secret && on_cancel != NULL;
+    const lv_coord_t side_h = wide ? (both ? (box_h - 8) / 2 : box_h) : row_h;
     if (secret) {
         lv_obj_t *show = ui_tile(scr, "Hide", &lv_font_montserrat_20, false, show_event, NULL);
-        lv_obj_set_size(show, show_w, row_h);
-        lv_obj_set_pos(show, w - pad - show_w, row_y);
+        lv_obj_set_size(show, side_w, side_h);
+        lv_obj_set_pos(show, w - pad - side_w, wide ? box_y : row_y);
         s_entry.show_label = lv_obj_get_child(show, 0);
+    }
+    const lv_coord_t back_w = !wide && on_cancel != NULL ? 120 : 0;
+    if (on_cancel != NULL) {
+        lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)on_cancel);
+        lv_obj_set_size(back, wide ? side_w : back_w, side_h);
+        if (wide) {
+            lv_obj_set_pos(back, w - pad - side_w, box_y + (both ? side_h + 8 : 0));
+        } else {
+            lv_obj_set_pos(back, pad, row_y);
+        }
     }
 
     s_entry.note = ui_text(scr, "", &lv_font_montserrat_20);
     lv_label_set_long_mode(s_entry.note, LV_LABEL_LONG_MODE_WRAP);
-    const lv_coord_t back_w = on_cancel != NULL ? 120 : 0;
-    if (on_cancel != NULL) {
-        lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)on_cancel);
-        lv_obj_set_size(back, back_w, row_h);
-        lv_obj_set_pos(back, pad, row_y);
-    }
     const lv_coord_t note_x = pad + (back_w ? back_w + pad : 0);
-    lv_obj_set_width(s_entry.note, w - note_x - pad - (secret ? show_w + pad : 0));
+    lv_obj_set_width(s_entry.note, wide ? box_w : w - note_x - pad - (secret ? side_w + pad : 0));
     lv_obj_set_pos(s_entry.note, note_x, row_y + 2);
 
     // Keyboard: the lower part of the screen, under a dark grey band.
-    const lv_coord_t kb_h = 400;
+    const lv_coord_t kb_h = wide ? 220 : 400;
     const lv_coord_t kb_y = h - kb_h;
     ui_box(scr, 0, kb_y - 12, w, 12, UI_DARK_GREY, 0);
     lv_obj_t *keys = lv_buttonmatrix_create(scr);
     lv_obj_set_pos(keys, 0, kb_y);
     lv_obj_set_size(keys, w, kb_h);
-    ui_style_keys(keys, &lv_font_montserrat_28, 6, 8);
-    lv_obj_set_style_pad_all(keys, 8, 0);
+    ui_style_keys(keys, &lv_font_montserrat_28, wide ? 5 : 6, 8);
+    lv_obj_set_style_pad_all(keys, wide ? 6 : 8, 0);
     lv_obj_set_style_border_width(keys, 2, LV_PART_ITEMS);
     s_entry.keys = keys;
     set_page(KB_LOWER);
@@ -270,7 +282,7 @@ void ui_busy_screen_show(const char *title, const char *body)
     // An hourglass made of two black triangles would need canvas drawing;
     // three big dots say "working" just as well on e-paper.
     for (int i = 0; i < 3; i++) {
-        ui_box(scr, w / 2 - 70 + i * 50, h / 2 - 100, 40, 40, UI_BLACK, LV_RADIUS_CIRCLE);
+        ui_box(scr, w / 2 - 70 + i * 50, h / 2 - (ui_landscape() ? 70 : 100), 40, 40, UI_BLACK, LV_RADIUS_CIRCLE);
     }
     lv_obj_t *label = ui_text(scr, body, &lv_font_montserrat_28);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
@@ -327,7 +339,11 @@ static void list_build(void)
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen(title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    const lv_coord_t pad = 24, gap = 12, row_h = 84;
+    // Landscape: two columns of three rows; portrait: one column of six.
+    const bool wide = ui_landscape();
+    const int cols = wide ? 2 : 1;
+    const lv_coord_t pad = wide ? 16 : 24, gap = 12, row_h = wide ? 92 : 84;
+    const lv_coord_t row_w = (w - (cols + 1) * pad) / cols;
 
     if (s_list.count == 0) {
         lv_obj_t *label = ui_text(scr, s_list.empty_text != NULL ? s_list.empty_text : "", &lv_font_montserrat_28);
@@ -335,7 +351,7 @@ static void list_build(void)
         lv_obj_set_width(label, w - 2 * pad);
         lv_obj_set_pos(label, pad, top + 32);
     }
-    lv_coord_t y = top + 16;
+    const lv_coord_t y0 = top + (wide ? 12 : 16);
     for (size_t k = 0; k < LIST_PER_PAGE; k++) {
         const size_t i = s_list.page * LIST_PER_PAGE + k;
         if (i >= s_list.count) {
@@ -344,23 +360,23 @@ static void list_build(void)
         const char *name = "", *detail = "";
         s_list.item(i, &name, &detail);
         lv_obj_t *row = ui_tile(scr, "", &lv_font_montserrat_28, false, list_row_event, (void *)(uintptr_t)i);
-        lv_obj_set_size(row, w - 2 * pad, row_h);
-        lv_obj_set_pos(row, pad, y);
+        const int rows = LIST_PER_PAGE / cols;
+        lv_obj_set_size(row, row_w, row_h);
+        lv_obj_set_pos(row, pad + (lv_coord_t)(k / rows) * (row_w + pad), y0 + (lv_coord_t)(k % rows) * (row_h + gap));
         lv_obj_set_style_radius(row, 12, 0);
         lv_obj_set_style_pad_hor(row, 16, 0);
         lv_obj_t *first = lv_obj_get_child(row, 0);
         lv_label_set_text(first, name[0] ? name : "(no title)");
         lv_label_set_long_mode(first, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_size(first, w - 2 * pad - 40, 34);
+        lv_obj_set_size(first, row_w - 40, 34);
         lv_obj_set_style_text_align(first, LV_TEXT_ALIGN_LEFT, 0);
         lv_obj_align(first, LV_ALIGN_TOP_LEFT, 0, detail[0] ? -2 : 12);
         if (detail[0]) {
             lv_obj_t *second = ui_text(row, detail, &lv_font_montserrat_20);
             lv_label_set_long_mode(second, LV_LABEL_LONG_MODE_DOTS);
-            lv_obj_set_size(second, w - 2 * pad - 40, 26);
+            lv_obj_set_size(second, row_w - 40, 26);
             lv_obj_align(second, LV_ALIGN_BOTTOM_LEFT, 0, 2);
         }
-        y += row_h + gap;
     }
     ui_bottom_row(scr, "Home", s_list.on_back, list_page_event, pages > 1);
     ui_show(scr);
@@ -417,16 +433,16 @@ static void view_deleted(lv_event_t *e)
     s_view.secret = NULL;
 }
 
-static lv_coord_t field(lv_obj_t *scr, lv_coord_t y, const char *name, const char *value, lv_obj_t **value_out)
+// A labelled value at (x, y), `width` wide; returns the y under it.
+static lv_coord_t field(lv_obj_t *scr, lv_coord_t x, lv_coord_t y, lv_coord_t width, const char *name,
+                        const char *value, lv_obj_t **value_out)
 {
-    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    const lv_coord_t pad = 24;
     lv_obj_t *n = ui_text(scr, name, &lv_font_montserrat_20);
-    lv_obj_set_pos(n, pad, y);
+    lv_obj_set_pos(n, x, y);
     lv_obj_t *v = ui_text(scr, value, &lv_font_montserrat_28);
     lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(v, w - 2 * pad);
-    lv_obj_set_pos(v, pad, y + 26);
+    lv_obj_set_width(v, width);
+    lv_obj_set_pos(v, x, y + 26);
     if (value_out != NULL) {
         *value_out = v;
     }
@@ -441,33 +457,54 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back)
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen("Password", &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    const lv_coord_t pad = 24;
+    const bool wide = ui_landscape();
+    const lv_coord_t pad = wide ? 16 : 24;
 
     lv_obj_t *title = ui_text(scr, entry->title[0] ? entry->title : "(no title)", &lv_font_montserrat_28);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
+    lv_label_set_long_mode(title, wide ? LV_LABEL_LONG_MODE_DOTS : LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(title, w - 2 * pad);
-    lv_obj_set_pos(title, pad, top + 18);
+    lv_obj_set_pos(title, pad, top + (wide ? 12 : 18));
     lv_obj_update_layout(title);
-    lv_coord_t y = top + 18 + lv_obj_get_height(title) + 12;
+    lv_coord_t y = top + (wide ? 12 : 18) + lv_obj_get_height(title) + 10;
     ui_box(scr, 0, y, w, 8, UI_LIGHT_GREY, 0);
-    y += 24;
+    y += wide ? 18 : 24;
 
-    if (entry->username[0]) y = field(scr, y, "User name", entry->username, NULL);
-    y = field(scr, y, "Password", entry->password[0] ? HIDDEN_DOTS : "(none)", &s_view.password);
+    const char *password = entry->password[0] ? HIDDEN_DOTS : "(none)";
+    if (wide) {
+        // Two columns: the password and user name on the left (what is
+        // typed), the website and group on the right.
+        const lv_coord_t col_w = (w - 3 * pad) / 2, x2 = 2 * pad + col_w;
+        lv_coord_t left = field(scr, pad, y, col_w, "Password", password, &s_view.password);
+        if (entry->username[0]) left = field(scr, pad, left, col_w, "User name", entry->username, NULL);
+        lv_coord_t right = y;
+        if (entry->url[0]) right = field(scr, x2, right, col_w, "Website", entry->url, NULL);
+        if (entry->group[0]) right = field(scr, x2, right, col_w, "Group", entry->group, NULL);
+    } else {
+        const lv_coord_t col_w = w - 2 * pad;
+        if (entry->username[0]) y = field(scr, pad, y, col_w, "User name", entry->username, NULL);
+        y = field(scr, pad, y, col_w, "Password", password, &s_view.password);
+        if (entry->url[0]) y = field(scr, pad, y, col_w, "Website", entry->url, NULL);
+        if (entry->group[0]) y = field(scr, pad, y, col_w, "Group", entry->group, NULL);
+    }
     if (!entry->password[0]) s_view.password = NULL;
-    if (entry->url[0]) y = field(scr, y, "Website", entry->url, NULL);
-    if (entry->group[0]) y = field(scr, y, "Group", entry->group, NULL);
 
-    const lv_coord_t key_h = 96;
+    // Keys: landscape [Show Password] [Back] in one row; portrait stacked.
+    const lv_coord_t key_h = wide ? 72 : 96;
+    const lv_coord_t key_w = wide && entry->password[0] ? (w - 3 * pad) / 2 : w - 2 * pad;
     if (entry->password[0]) {
         lv_obj_t *show = ui_tile(scr, "Show Password", &lv_font_montserrat_28, false, view_show_event, NULL);
-        lv_obj_set_size(show, w - 2 * pad, key_h);
-        lv_obj_align(show, LV_ALIGN_BOTTOM_MID, 0, -pad - key_h - pad);
+        lv_obj_set_size(show, key_w, key_h);
+        if (wide) {
+            lv_obj_align(show, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
+        } else {
+            lv_obj_align(show, LV_ALIGN_BOTTOM_MID, 0, -pad - key_h - pad);
+        }
         s_view.show_label = lv_obj_get_child(show, 0);
     }
     lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
-    lv_obj_set_size(back, w - 2 * pad, key_h);
-    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    lv_obj_set_size(back, key_w, key_h);
+    lv_obj_align(back, wide && entry->password[0] ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_MID,
+                 wide && entry->password[0] ? -pad : 0, -pad);
 
     lv_obj_add_event_cb(scr, view_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);

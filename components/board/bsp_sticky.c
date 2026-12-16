@@ -372,6 +372,22 @@ esp_err_t bsp_secure_sleep(void)
     return err;
 }
 
+void bsp_restart(void)
+{
+    bsp_run_wipe_hooks();
+    bsp_buzzer_tone(0, 0);
+    if (bsp_spi_lock(pdMS_TO_TICKS(5000)) == ESP_OK) {
+        bsp_sd_unmount();
+        bsp_spi_unlock();
+    }
+    // A software reset sets most pins back to inputs: hold the latch high
+    // through it (bsp_power_latch() releases the holds on the next boot).
+    gpio_hold_en(GPIO(BSP_PIN_POWER_HOLD));
+    gpio_hold_en(GPIO(BSP_PIN_POWER_LOCK));
+    ESP_LOGI(TAG, "restart");
+    esp_restart();
+}
+
 esp_err_t bsp_power_off(void)
 {
     wipe_and_power_down_peripherals();

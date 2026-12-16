@@ -85,5 +85,5 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 | IMU interrupt on GPIO7 | GPIO7 is **shared** by the IMU and the fuel gauge interrupt. Seeed polls the IMU. | Face-down detection will poll the IMU (or set up both chips carefully). |
 | SD card: CS 8 on SPI2 | Also **SD_EN GPIO10** (card power, high = on) and **card detect GPIO11** (low = inserted). | BSP powers, detects and mounts the card. |
 | Wake on GPIO4 and GT911 INT (GPIO21) | Touch is powered off in sleep, so it can't wake the board. Seeed wakes on the buttons. | Wake on the AI button (GPIO4) only. |
-| Screen 800x480 | Native layout is landscape 800x480; the earlier Classic Games port ran it portrait (480x800). | Orientation will be chosen in the UI step; auto-rotation is a planned feature. |
+| Screen 800x480 | Native layout is landscape 800x480; the earlier Classic Games port ran it portrait (480x800). | Landscape, USB port on the right (Tom, 2026-12-16). Auto-rotation is a planned feature. |
 | (not mentioned) | USB power detect GPIO9, charger enable GPIO39 (low = on), charge state GPIO40, microphone 19/20/38. | In `bsp_pins.h`; microphone kept off. |
