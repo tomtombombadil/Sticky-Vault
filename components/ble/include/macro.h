@@ -10,6 +10,9 @@
 //                     PageUp, PageDown, Up, Down, Left, Right, PrintScreen,
 //                     or any single character, e.g. {Ctrl+/}
 //   {Wait 500}        pause, in milliseconds (up to 2550 at a time)
+//   {Mute}            media keys: Mute, VolumeUp, VolumeDown, PlayPause,
+//                     NextTrack, PrevTrack, Stop, BrightnessUp,
+//                     BrightnessDown (no modifiers)
 // Parts follow each other:   Sign = "Best regards,"{Enter}"Tom"
 // Lines starting with # and empty lines are skipped. Up to MACRO_MAX keys.
 #pragma once
@@ -28,6 +31,8 @@ extern "C" {
 
 // A pause step: mod = KEY_WAIT_MOD, usage = 10 ms units.
 #define KEY_WAIT_MOD 0xFF
+// A media key step: mod = KEY_MEDIA_MOD, usage = consumer usage (< 0x100).
+#define KEY_MEDIA_MOD 0xFE
 
 typedef struct {
     char label[MACRO_LABEL_MAX + 1];

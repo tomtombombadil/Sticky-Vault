@@ -28,6 +28,7 @@ static const char *TAG = "ble_kbd";
 #define NVS_NS     "kbd"
 #define DEVICE_NAME "Sticky Vault"
 #define REPORT_ID_KEYBOARD 1
+#define REPORT_ID_CONSUMER 2
 #define SECURE_WITHIN_US (20LL * 1000 * 1000)  // unpaired links are dropped after this
 #define TYPE_MAX   1024  // characters of text
 #define KEYS_MAX   (2 * TYPE_MAX)
@@ -35,7 +36,7 @@ static const char *TAG = "ble_kbd";
 void ble_store_config_init(void);
 
 // Keyboard: 8-byte input report (modifiers, reserved, 6 keys) and the LED
-// output report the computer may send.
+// output report the computer may send; then media keys.
 static const uint8_t k_report_map[] = {
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, REPORT_ID_KEYBOARD,
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
@@ -43,6 +44,10 @@ static const uint8_t k_report_map[] = {
     0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02,
     0x95, 0x01, 0x75, 0x03, 0x91, 0x03,
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
+    0xC0,
+    // Consumer control (media keys): one 16-bit usage.
+    0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, REPORT_ID_CONSUMER,
+    0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
     0xC0,
 };
 
@@ -411,6 +416,12 @@ static bool send_keys(uint8_t mod, uint8_t usage)
     return esp_hidd_dev_input_set(s_dev, 0, REPORT_ID_KEYBOARD, report, sizeof report) == ESP_OK;
 }
 
+static bool send_consumer(uint16_t usage)
+{
+    uint8_t report[2] = {(uint8_t)usage, (uint8_t)(usage >> 8)};
+    return esp_hidd_dev_input_set(s_dev, 0, REPORT_ID_CONSUMER, report, sizeof report) == ESP_OK;
+}
+
 static void type_task(void *arg)
 {
     (void)arg;
@@ -424,9 +435,10 @@ static void type_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
                 continue;
             }
-            ok = link_secure(s_conn) && send_keys(ks.mod, ks.usage);
+            const bool media = ks.mod == KEY_MEDIA_MOD;
+            ok = link_secure(s_conn) && (media ? send_consumer(ks.usage) : send_keys(ks.mod, ks.usage));
             vTaskDelay(pause);
-            ok = send_keys(0, 0) && ok;  // always let go
+            ok = (media ? send_consumer(0) : send_keys(0, 0)) && ok;  // always let go
             vTaskDelay(pause);
         }
         if (!ok) ESP_LOGW(TAG, "typing stopped: the link went away");

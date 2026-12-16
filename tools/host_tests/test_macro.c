@@ -39,7 +39,7 @@ int main(void)
     strcpy(d2, macro_defaults);
     macro_t all[MACRO_MAX];
     n = macro_parse_file(d2, all, MACRO_MAX, &bad);
-    CHECK(n == 12);
+    CHECK(n == 16);
     for (keymap_t map = 0; map < KEYMAP_COUNT; map++) {
         for (size_t i = 0; i < n; i++) CHECK(compile(all[i].source, map, ks, &err) > 0);
     }
@@ -64,6 +64,10 @@ int main(void)
     CHECK(compile("\"say \\\"x\\\" \\\\\"", KEYMAP_US_ANSI, ks, &err) == 9);
     CHECK(compile("\"\xC3\xA9\"", KEYMAP_FR_AZERTY, ks, &err) == 1);  // é is a key on French
     CHECK(compile("\"\xC3\xA9\"", KEYMAP_US_ANSI, ks, &err) == -2);
+
+    // Media keys.
+    CHECK(compile("{Mute}{volumeup}", KEYMAP_US_ANSI, ks, &err) == 2 && ks[0].mod == KEY_MEDIA_MOD &&
+          ks[0].usage == 0xE2 && ks[1].usage == 0xE9);
 
     // Waits.
     CHECK(compile("{Win+R}{Wait 500}\"cmd\"{Enter}", KEYMAP_US_ANSI, ks, &err) == 6);

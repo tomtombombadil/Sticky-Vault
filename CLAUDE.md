@@ -148,6 +148,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `Label = "text"{Ctrl+C}{Wait 500}`; host-tested in `test_macro.c`.
   Shortcut letters press the key that types that letter on the chosen layout
   (Ctrl+Z on German = the Y key position).
+- Media keys (v0.12.0): a consumer-control report (ID 2) after the keyboard
+  report in the HID map; `{Mute}` etc. compile to `KEY_MEDIA_MOD` steps.
+  Changing the report map later means computers must pair again.
 - `macro_compile` -> keystrokes -> `ble_keyboard_send` (text typing goes the
   same way). 4 x 3 keys a page (landscape), < > for more, up to 48. Errors
   ("Line 7: Unknown key") go in the title bar.
