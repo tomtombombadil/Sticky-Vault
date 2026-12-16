@@ -23,6 +23,7 @@ static struct {
     lv_obj_t *pair_label;
     lv_obj_t *layout_label;
     lv_obj_t *speed_label;
+    lv_obj_t *presence_label;
     lv_timer_t *timer;
 } s_bt;
 
@@ -47,7 +48,7 @@ static void bt_update(lv_timer_t *timer)
     set_hidden(s_bt.passkey_box, v.passkey == NULL);
     if (v.passkey != NULL) set_text(s_bt.passkey, v.passkey);
 
-    set_text(s_bt.hosts_heading, v.host_count == 0 ? "No saved computers" : "Saved computers");
+    set_text(s_bt.hosts_heading, v.host_count == 0 ? "No saved devices" : "Saved devices (computers, phones)");
     for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
         const bool shown = i < v.host_count;
         set_hidden(s_bt.host_row[i], !shown);
@@ -60,6 +61,7 @@ static void bt_update(lv_timer_t *timer)
     snprintf(line, sizeof line, "Keyboard\n%s", v.layout != NULL ? v.layout : "");
     set_text(s_bt.layout_label, line);
     set_text(s_bt.speed_label, v.slow ? "Typing\nSlow" : "Typing\nNormal");
+    set_text(s_bt.presence_label, v.presence ? "PIN Unlock\nNear Device" : "PIN Unlock\nAnywhere");
 }
 
 static void bt_deleted(lv_event_t *e)
@@ -96,22 +98,23 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
     const bool wide = ui_landscape();
     const lv_coord_t pad = 16, gap = 12, key_h = wide ? 72 : 88;
 
-    // Keys along the bottom: [Pair] [Keyboard] [Typing] [Home]; portrait
-    // in two rows.
-    const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? 4 : 2;
+    // Keys along the bottom: [Pair] [Keyboard] [Typing] [PIN Unlock] [Home];
+    // portrait in two rows.
+    const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? 5 : 3;
     const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
     const lv_coord_t keys_top = h - pad - rows * key_h - (rows - 1) * gap;
     struct {
         ui_button_cb_t cb;
         lv_obj_t **label;
         bool filled;
-    } keys[4] = {
+    } keys[5] = {
         {actions->pair, &s_bt.pair_label, false},
         {actions->next_layout, &s_bt.layout_label, false},
         {actions->toggle_speed, &s_bt.speed_label, false},
+        {actions->toggle_presence, &s_bt.presence_label, false},
         {actions->on_back, NULL, true},
     };
-    for (lv_coord_t k = 0; k < 4; k++) {
+    for (lv_coord_t k = 0; k < 5; k++) {
         lv_obj_t *key = ui_tile(scr, keys[k].filled ? "Home" : "", keys[k].filled ? &lv_font_montserrat_28
                                                                                   : &lv_font_montserrat_20,
                                 keys[k].filled, action_event, (void *)keys[k].cb);

@@ -32,6 +32,10 @@ void ui_pin_wipe(void);
 void ui_message_screen_show(const char *title, const char *body, const char *button,
                             ui_button_cb_t on_button);
 
+// The same with a second, outlined button to the left of the black one.
+void ui_message_screen_show2(const char *title, const char *body, const char *button, ui_button_cb_t on_button,
+                             const char *other, ui_button_cb_t on_other);
+
 // The home page after unlocking: big tiles for each part of Sticky Vault.
 typedef struct {
     ui_button_cb_t codes;      // 2FA Codes
@@ -119,6 +123,7 @@ typedef struct {
     bool pairing;         // the pair key reads "Stop Pairing"
     const char *layout;   // keyboard layout name, e.g. "US English"
     bool slow;            // slower typing
+    bool presence;        // PIN unlock needs a saved device connected
 } ui_bluetooth_view_t;
 
 typedef struct {
@@ -127,6 +132,7 @@ typedef struct {
     ui_index_cb_t forget;                    // forget saved computer i
     ui_button_cb_t next_layout;
     ui_button_cb_t toggle_speed;
+    ui_button_cb_t toggle_presence;
     ui_button_cb_t on_back;
 } ui_bluetooth_actions_t;
 

@@ -125,13 +125,14 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->pairing = true;
         break;
     default:
-        v->status = "Connected to Computer 2. Ready to type.";
+        v->status = "Connected to device 2. Ready to type.";
         v->host_count = 2;
-        v->host[0] = "Computer 1\nA4:C3:F0:85:AC:2D";
-        v->host[1] = "Computer 2 (connected)\n3C:22:FB:11:09:7E";
+        v->host[0] = "Device 1\nA4:C3:F0:85:AC:2D";
+        v->host[1] = "Device 2\n3C:22:FB:11:09:7E";
         v->host_connected[1] = true;
         v->layout = "German";
         v->slow = true;
+        v->presence = true;
         break;
     }
 }
@@ -268,12 +269,20 @@ int main(int argc, char **argv)
     ui_entry_screen_set_note("No computer connected");
     shot(dir, "entry_shown");
 
-    static const ui_bluetooth_actions_t bt = {bt_view, on_button, on_select, on_button, on_button, on_button};
+    static const ui_bluetooth_actions_t bt = {bt_view, on_button, on_select, on_button, on_button, on_button,
+                                              on_button};
     for (s_bt_case = 0; s_bt_case < 4; s_bt_case++) {
         static const char *names[] = {"bluetooth_new", "bluetooth_pairing", "bluetooth_passkey", "bluetooth_hosts"};
         ui_bluetooth_screen_show(&bt);
         shot(dir, names[s_bt_case]);
     }
+
+    ui_message_screen_show2("Device Needed",
+                            "The PIN unlocks the Sticky only while one of your saved devices is connected, "
+                            "and none is.\n\nTurn on Bluetooth on your computer or phone, wait a moment, "
+                            "then try again.",
+                            "Try Again", on_button, "Master Password", on_button);
+    shot(dir, "device_needed");
 
     ui_lock_screen_preview();
     shot(dir, "lock");

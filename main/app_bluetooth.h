@@ -6,6 +6,11 @@
 // The Bluetooth page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
 
+// PIN unlock needs a saved device connected (the Bluetooth page's setting).
+bool app_presence_required(void);
+// A saved device is connected over a secure link now.
+bool app_presence_ok(void);
+
 // Types a, b, c, d one after the other (any may be NULL) on the paired
 // computer, e.g. user name, "\t", password, "\n". Returns a short note for
 // the title bar ("Typed", "No computer connected"...).

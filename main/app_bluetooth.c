@@ -8,13 +8,78 @@
 #include "app.h"
 #include "app_bluetooth.h"
 #include "ble_keyboard.h"
+#include "esp_timer.h"
 #include "kdbx.h"
+#include "nvs.h"
 #include "ui_screens.h"
 
 static ui_button_cb_t s_back;
 static char s_status[160];
 static char s_passkey[16];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][48];
+
+// ------------------------------------------------ presence (2nd factor) ---
+// "PIN Unlock Near Device": the PIN opens the vault only while a saved
+// device (computer, tablet or phone paired on this page) is connected over a
+// secure link. The master password always works (the way back in when the
+// device is lost). Not secret; kept in NVS.
+
+#define PRESENCE_NS "unlock"
+static int8_t s_presence = -1;  // -1 = not read yet
+static int64_t s_notice_until;  // a short notice replaces the status until then
+static const char *s_notice;
+
+bool app_presence_required(void)
+{
+    if (s_presence < 0) {
+        uint8_t v = 0;
+        nvs_handle_t nvs;
+        if (nvs_open(PRESENCE_NS, NVS_READONLY, &nvs) == ESP_OK) {
+            nvs_get_u8(nvs, "presence", &v);
+            nvs_close(nvs);
+        }
+        s_presence = v != 0;
+    }
+    return s_presence == 1;
+}
+
+bool app_presence_ok(void)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    return st.secure;
+}
+
+static void set_presence(bool on)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(PRESENCE_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_set_u8(nvs, "presence", on) == ESP_OK && nvs_commit(nvs) == ESP_OK) s_presence = on;
+    nvs_close(nvs);
+}
+
+static void notice(const char *text)
+{
+    s_notice = text;
+    s_notice_until = esp_timer_get_time() + 6 * 1000000LL;
+}
+
+static void toggle_presence(void)
+{
+    if (app_presence_required()) {
+        set_presence(false);
+        notice("The PIN now unlocks the Sticky anywhere.");
+        return;
+    }
+    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
+    bool connected[BLE_KEYBOARD_MAX_HOSTS];
+    if (ble_keyboard_hosts(addr, connected) == 0) {
+        notice("Pair a computer or phone first: the PIN unlock will need it nearby.");
+        return;
+    }
+    set_presence(true);
+    notice("The PIN now unlocks only while a saved device is connected. The master password always works.");
+}
 
 static void fill_view(ui_bluetooth_view_t *v)
 {
@@ -25,7 +90,7 @@ static void fill_view(ui_bluetooth_view_t *v)
     const int hosts = ble_keyboard_hosts(addr, connected);
     int connected_index = -1;
     for (int i = 0; i < hosts; i++) {
-        snprintf(s_hosts[i], sizeof s_hosts[i], "Computer %d\n%02X:%02X:%02X:%02X:%02X:%02X", i + 1, addr[i][0], addr[i][1], addr[i][2], addr[i][3], addr[i][4],
+        snprintf(s_hosts[i], sizeof s_hosts[i], "Device %d\n%02X:%02X:%02X:%02X:%02X:%02X", i + 1, addr[i][0], addr[i][1], addr[i][2], addr[i][3], addr[i][4],
                  addr[i][5]);
         v->host[i] = s_hosts[i];
         v->host_connected[i] = connected[i];
@@ -51,17 +116,21 @@ static void fill_view(ui_bluetooth_view_t *v)
                  "Open for %u more seconds.",
                  (unsigned)((st.pairing_left_s + 9) / 10 * 10));
     } else if (st.secure) {
-        snprintf(s_status, sizeof s_status, "Connected to Computer %d. Ready to type.", connected_index + 1);
+        snprintf(s_status, sizeof s_status, "Connected to device %d. Ready to type.", connected_index + 1);
     } else if (st.connected) {
         snprintf(s_status, sizeof s_status, "Connecting...");
     } else if (hosts > 0) {
         snprintf(s_status, sizeof s_status,
-                 "Not connected. Turn on Bluetooth on a saved computer, or pair a new one.");
+                 "Not connected. Turn on Bluetooth on a saved device, or pair a new one.");
     } else {
         snprintf(s_status, sizeof s_status,
                  "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.");
     }
+    if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
+        snprintf(s_status, sizeof s_status, "%s", s_notice);
+    }
     v->status = s_status;
+    v->presence = app_presence_required();
     v->pairing = st.pairing;
     v->layout = keymap_name(ble_keyboard_layout());
     v->slow = ble_keyboard_slow();
@@ -77,6 +146,12 @@ static void pair(void)
 static void forget(size_t index)
 {
     ble_keyboard_forget((int)index);
+    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
+    bool connected[BLE_KEYBOARD_MAX_HOSTS];
+    if (app_presence_required() && ble_keyboard_hosts(addr, connected) == 0) {
+        set_presence(false);  // no saved device left to be near
+        notice("No saved devices left, so the PIN now unlocks the Sticky anywhere.");
+    }
 }
 
 static void next_layout(void)
@@ -101,12 +176,14 @@ static void back(void)
 void app_bluetooth_show(ui_button_cb_t on_back)
 {
     s_back = on_back;
+    s_notice = NULL;
     static const ui_bluetooth_actions_t actions = {
         .view = fill_view,
         .pair = pair,
         .forget = forget,
         .next_layout = next_layout,
         .toggle_speed = toggle_speed,
+        .toggle_presence = toggle_presence,
         .on_back = back,
     };
     ui_bluetooth_screen_show(&actions);

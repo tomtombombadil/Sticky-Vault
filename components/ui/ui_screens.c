@@ -307,6 +307,28 @@ void ui_message_screen_show(const char *title, const char *body, const char *but
     ui_show(scr);
 }
 
+void ui_message_screen_show2(const char *title, const char *body, const char *button, ui_button_cb_t on_button,
+                             const char *other, ui_button_cb_t on_other)
+{
+    ui_message_screen_show(title, body, button, on_button);
+    lv_obj_t *scr = lv_screen_active();
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const bool wide = ui_landscape();
+    lv_obj_t *btn = lv_obj_get_child(scr, (int32_t)lv_obj_get_child_count(scr) - 1);
+    lv_obj_t *second = ui_tile(scr, other, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)on_other);
+    if (wide) {
+        // Side by side: [other] [button].
+        const lv_coord_t bw = (w - 48 - 24) / 2;
+        lv_obj_set_size(btn, bw, 80);
+        lv_obj_align(btn, LV_ALIGN_BOTTOM_RIGHT, -24, -24);
+        lv_obj_set_size(second, bw, 80);
+        lv_obj_align(second, LV_ALIGN_BOTTOM_LEFT, 24, -24);
+    } else {
+        lv_obj_set_size(second, w - 48, 96);
+        lv_obj_align(second, LV_ALIGN_BOTTOM_MID, 0, -24 - 96 - 16);
+    }
+}
+
 // ------------------------------------------------------------ helpers -----
 
 // A big outlined tile button with a label; `filled` = black with white text.

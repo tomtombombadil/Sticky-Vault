@@ -191,18 +191,44 @@ static void show_choose_pin(void)
 
 // ------------------------------------------------------------ PIN entry ---
 
+static void show_pin_retry(void);
+
+static void use_master_password(void)
+{
+    // Like the first unlock, with a Back key to the PIN page.
+    ui_text_entry_show("Unlock Vault", "Type your KeePass master password. Then choose a PIN again.", true,
+                       on_password, show_pin_retry);
+}
+
 static void on_pin(const char *pin, size_t length)
 {
     (void)length;
+    // Second factor: checked before the PIN, so no try is counted.
+    if (app_presence_required() && !app_presence_ok()) {
+        ui_message_screen_show2("Device Needed",
+                                "The PIN unlocks the Sticky only while one of your saved devices is connected, "
+                                "and none is.\n\nTurn on Bluetooth on your computer or phone, wait a moment, "
+                                "then try again.",
+                                "Try Again", show_pin_retry, "Master Password", use_master_password);
+        return;
+    }
     run_job(JOB_PIN, pin);
 }
 
 static void show_pin_entry(const char *note)
 {
     ui_pin_screen_show("Enter your PIN", on_pin);
+    if (note == NULL && app_presence_required() && !app_presence_ok()) {
+        note = "Waiting for a saved Bluetooth device...";
+    }
     if (note != NULL) {
         ui_pin_screen_set_note(note);
     }
+}
+
+static void show_pin_retry(void)
+{
+    show_pin_entry(NULL);
 }
 
 // ----------------------------------------------------- unlocking result ---
