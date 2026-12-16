@@ -9,12 +9,11 @@ battery, buttons, buzzer, SD card, e-paper, safe sleep) and the screen + touch
 driver are in place, with a first PIN keypad. The vault, 2FA codes and the
 Bluetooth keyboard come next.
 
-What the current build does on the Sticky: it logs the clock, battery,
-temperature and SD card to the serial port and shows the PIN keypad. There is
-no vault yet, so any PIN of 4 to 8 digits opens a test page with a Lock
-button. Hold the **AI button for 2 seconds** to wipe the screen and sleep;
-press it again to wake. It also sleeps after 5 minutes without a touch on
-battery.
+What the current build does on the Sticky: PIN keypad, then a home page
+with 2FA Codes (a demo account for now), Passwords, Macro Pad and Bluetooth
+(coming). There is no vault yet, so any PIN of 4 to 8 digits unlocks. Hold
+the **AI button for 2 seconds** to lock and sleep (a padlock screen); press
+it again to wake. Set the clock from the web flasher page.
 
 ## Install (easiest)
 

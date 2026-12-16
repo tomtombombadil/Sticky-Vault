@@ -6,13 +6,14 @@
 //   black / white stay as they are, and an even patch of exactly UI_DARK_GREY
 //   or UI_LIGHT_GREY becomes a fixed dot pattern. Any other grey (the soft
 //   edges of letters) snaps to black or white, so text stays crisp.
-// - One panel refresh per tap: nothing is sent while a finger is down, and a
-//   refresh waits until the frame has settled, so a key's pressed look and the
-//   tap's result go out together.
+// - Taps are queued the moment a finger lands and handed to LVGL as a press
+//   + release at once, so keys act immediately and fast typing is never lost.
+// - Only the changed area of a frame is converted, and refreshes wait until
+//   the taps are handled and the frame has settled (25 ms), so quick changes
+//   go out together in one refresh.
 // - Fast partial refreshes, with a full refresh every 20 to clear ghosting
 //   (and whenever ui_display_request_full_refresh() asks).
-// - Touch is read every 10 ms on its own task, and a short tap is remembered
-//   until LVGL reads it, so no tap is lost while the panel is busy.
+// - Touch is read every 10 ms on its own task, whatever the panel is doing.
 #pragma once
 
 #include <stdbool.h>
@@ -44,6 +45,10 @@ void ui_display_suspend_touch(void);
 
 // esp_timer time (microseconds) of the last touch, 0 if none yet.
 int64_t ui_display_last_touch_us(void);
+
+// Build a final screen (the lock screen before sleep) with `build` and show
+// it at once with a full refresh. Nothing is drawn over it afterwards.
+esp_err_t ui_display_show_final(void (*build)(void));
 
 void ui_lock(void);
 void ui_unlock(void);

@@ -57,12 +57,18 @@ bsp_wake_t bsp_wake_reason(void);
 typedef void (*bsp_wipe_hook_t)(void);
 esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook);
 
+// Draws a non-secret screen (the lock screen) with a full refresh. Called
+// after the wipe hooks in bsp_secure_sleep() / bsp_power_off(); without one,
+// or if it fails, the screen is wiped to plain white.
+typedef esp_err_t (*bsp_sleep_screen_t)(void);
+void bsp_set_sleep_screen(bsp_sleep_screen_t draw);
+
 // Run every wipe hook now (used for auto-lock without sleeping).
 void bsp_run_wipe_hooks(void);
 
 // The safe sleep sequence:
 //   1. run every wipe hook (secrets zeroed in RAM),
-//   2. full white e-paper refresh, then panel deep sleep,
+//   2. full refresh to the lock screen (or plain white), then panel sleep,
 //   3. unmount the SD card,
 //   4. turn off the panel, touch, SD and microphone power rails,
 //   5. wait for the buttons to be let go,
