@@ -79,6 +79,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   one turns it off. v0.12.0 adds a third mode on the same key, "Near Device
   + Auto Lock": unlocked and no saved device connected for 30 s ->
   `bsp_secure_sleep()` (`app_presence_tick()` from the main loop).
+- Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
+  the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
+  IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
+  before sleep.
 - Up / Down buttons (v0.12.0): the page keys (< >) of the screen shown
   (`ui_page_step`), on the press. Up = previous page.
 

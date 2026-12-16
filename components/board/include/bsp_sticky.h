@@ -144,6 +144,8 @@ typedef struct {
 
 esp_err_t bsp_battery_read(bsp_battery_t *out);
 esp_err_t bsp_temperature_read(float *celsius, float *humidity_pct);  // SHT40
+// Acceleration in g (LSM6DS3TR-C). Seeed's calibration: z < 0 = face down.
+esp_err_t bsp_imu_read(float *x_g, float *y_g, float *z_g);
 
 // --------------------------------------------------------------- buttons ---
 typedef enum {
