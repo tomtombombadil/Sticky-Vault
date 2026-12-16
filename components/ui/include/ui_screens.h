@@ -109,6 +109,15 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
 // A short line in the title bar, e.g. "Typed" ("" clears it).
 void ui_entry_screen_set_note(const char *note);
 
+// ---- Macro Pad (ui_macro_screen.c) ----
+
+// A grid of keys labelled `labels` (kept by the caller while shown); a tap
+// calls on_press(index). `note` (may be NULL) shows in the title bar first,
+// e.g. "Default macros".
+void ui_macro_screen_show(const char *const *labels, size_t count, ui_index_cb_t on_press, ui_button_cb_t on_back,
+                          const char *note);
+void ui_macro_screen_set_note(const char *note);
+
 // ---- Bluetooth page (ui_bluetooth_screen.c) ----
 
 #define UI_BT_MAX_HOSTS 3

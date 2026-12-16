@@ -141,6 +141,24 @@
     <p class="status" id="files-status" aria-live="polite"></p>
   </section>
 
+  <section class="card" aria-labelledby="macros-h" style="margin-top:28px">
+    <h2 id="macros-h">Macro Pad keys</h2>
+    <p>The Macro Pad's keys come from <code>macros.txt</code> in the card's <code>vault</code> folder (without it the
+       Sticky uses the sample below). One key per line, <code>Label = what it types</code>:</p>
+    <ul class="list">
+      <li><code>"text"</code> types the text; <code>{Ctrl+Shift+Esc}</code> presses a key with modifiers
+          (Ctrl, Shift, Alt, AltGr, Win); keys are letters, digits, F1&ndash;F24, Enter, Esc, Tab, Space,
+          Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, PrintScreen, or any
+          single character.</li>
+      <li><code>{Wait 500}</code> waits half a second. Parts follow each other:
+          <code>Run = {Win+R}{Wait 500}"notepad"{Enter}</code></li>
+      <li>Lines starting with <code>#</code> are notes. Up to 48 keys, 12 a page.</li>
+    </ul>
+    <p>Edit it in Notepad, then send it with <strong>Files on the Sticky</strong> above. The Sticky reads it each
+       time you open the Macro Pad.</p>
+    <button class="install" type="button" id="macros-sample">Download the sample macros.txt</button>
+  </section>
+
   <h2>Before you flash: get your KeePass file ready</h2>
   <ol class="list">
     <li>In <strong>KeePassXC</strong> on your computer, open your database (or make a new one).</li>
@@ -156,6 +174,7 @@
     <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings and type the 6-digit code the Sticky shows. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
+    <li><strong>Macro Pad</strong>: a grid of keys that type shortcuts and snippets on the paired computer (Copy, Paste, Lock PC, Task Manager...). Make your own with <code>macros.txt</code> (see Macro Pad keys above).</li>
     <li><strong>PIN Unlock Near Device</strong> (Bluetooth page): the PIN only works while one of your paired computers or phones is connected. Your master password always works, in case that device is lost.</li>
     <li><strong>Owner on the lock screen</strong>: set your name and a phone number or email above, and the lock screen says whose Sticky it is.</li>
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
@@ -167,8 +186,7 @@
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>Macro pad: keys that type your shortcuts on the computer.</li>
-    <li>Lock again when your device goes out of range (optional).</li>
+    <li>Bluetooth time sync for the 2FA clock; lock again when your device goes out of range (optional).</li>
   </ul>
 </main>
 <footer class="wrap">
@@ -284,6 +302,34 @@
       status.textContent = e.message;
     }
     if (opened) await disconnect();
+  });
+
+  // ----------------------------------------------------------- macros ---
+  // The same as the firmware's built-in defaults (components/ble/macro.c).
+  const SAMPLE_MACROS = `# Sticky Vault macros: one key per line, Label = what it types.
+# Put your own in vault/macros.txt on the SD card (send it from the web page).
+Copy = {Ctrl+C}
+Paste = {Ctrl+V}
+Cut = {Ctrl+X}
+Undo = {Ctrl+Z}
+Redo = {Ctrl+Y}
+Select All = {Ctrl+A}
+Save = {Ctrl+S}
+Find = {Ctrl+F}
+Lock PC = {Win+L}
+Desktop = {Win+D}
+Task Manager = {Ctrl+Shift+Esc}
+Screenshot = {Win+Shift+S}
+# More examples:
+# Sign = "Best regards,"{Enter}"Your Name"
+# Run Notepad = {Win+R}{Wait 500}"notepad"{Enter}
+`;
+  $("macros-sample").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([SAMPLE_MACROS.replace(/\n/g, "\r\n")], {type: "text/plain"}));
+    a.download = "macros.txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 
   // ------------------------------------------------------------ owner ---

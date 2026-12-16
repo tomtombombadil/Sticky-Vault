@@ -120,6 +120,31 @@ bool vault_card_ready(void)
     return bsp_sd_mounted() || bsp_sd_mount() == ESP_OK;
 }
 
+char *vault_read_text(const char *name, size_t max)
+{
+    if (!vault_card_ready()) return NULL;
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s/%s", BSP_SD_MOUNT_POINT, VAULT_DIR, name);
+    char *text = NULL;
+    bsp_spi_lock(portMAX_DELAY);
+    FILE *f = fopen(path, "rb");
+    struct stat st;
+    if (f != NULL && fstat(fileno(f), &st) == 0 && st.st_size >= 0 && (size_t)st.st_size <= max) {
+        text = malloc((size_t)st.st_size + 1);
+        if (text != NULL) {
+            if (fread(text, 1, (size_t)st.st_size, f) == (size_t)st.st_size) {
+                text[st.st_size] = 0;
+            } else {
+                free(text);
+                text = NULL;
+            }
+        }
+    }
+    if (f) fclose(f);
+    bsp_spi_unlock();
+    return text;
+}
+
 // The whole file into PSRAM (it is still encrypted).
 static kdbx_status_t read_file(uint8_t **buf, size_t *len)
 {

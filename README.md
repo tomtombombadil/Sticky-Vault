@@ -6,14 +6,14 @@ See [docs/SPEC.md](docs/SPEC.md) for the full plan.
 
 **Status:** test builds. Board support, the e-paper + touch driver, the
 KeePass vault (read from the SD card, PIN quick unlock), passwords and 2FA
-codes and the Bluetooth keyboard work. The macro pad comes next.
+codes, the Bluetooth keyboard and the Macro Pad work.
 
 What the current build does on the Sticky: it opens a KeePass **KDBX 4** file
 from the microSD card (`vault/vault.kdbx`: every Sticky Vault file lives in the card's `vault` folder). The first time you type the master
 password on the on-screen keyboard and choose a PIN; after that the PIN opens
 it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
-Password, and Type keys), Bluetooth, Macro Pad (coming) and Lock. Pair a
+Password, and Type keys), Bluetooth, Macro Pad (keys from `vault/macros.txt`) and Lock. Pair a
 computer on the **Bluetooth** page (the Sticky shows a 6-digit code to type
 on the computer); then Type Login (user name, Tab, password, Enter), Type
 User Name and Type Password on an entry, or a tap on a 2FA code, type it on
