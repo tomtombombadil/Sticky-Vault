@@ -54,19 +54,10 @@ jobs:
             build/flash_args
 
   # Web flasher on GitHub Pages: every push to main (Tom flashes test builds from it).
-  pages:
+  site:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [host-tests, build]
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -78,5 +69,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  # Deploying in its own job (GitHub's standard layout): in the same job as
+  # the upload, deploy-pages often could not see the artifact yet.
+  pages:
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
