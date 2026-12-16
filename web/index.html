@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sticky Vault - install on a reTerminal Sticky</title>
+<meta name="description" content="Install Sticky Vault on a Seeed Studio reTerminal Sticky straight from your browser.">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+<style>
+  /* Black and white like the Sticky's e-paper; grey only as an accent. */
+  :root { --ink: #000; --paper: #fff; --grey: #d8d8d8; --muted: #444; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+         font: 400 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 18px; }
+  header { background: var(--ink); color: var(--paper); }
+  header .wrap { padding: 34px 18px 30px; }
+  h1 { font: 800 clamp(2.2rem, 7vw, 3.3rem)/1 system-ui, sans-serif; margin: 0 0 12px; letter-spacing: -0.02em; }
+  header p { margin: 0; max-width: 46ch; font-size: 1.08rem; }
+  header .ver { margin-top: 14px; font-size: 0.92rem; opacity: 0.8; }
+  .band { height: 12px; background: repeating-linear-gradient(45deg, #000 0 2px, #fff 2px 5px); }
+  main { padding: 28px 0 56px; }
+  h2 { font: 800 1.7rem/1.15 system-ui, sans-serif; margin: 44px 0 12px; }
+  .card { border: 3px solid var(--ink); border-radius: 14px; padding: 22px 22px 20px; }
+  .card h2 { margin-top: 0; }
+  .notice { border-left: 8px solid var(--grey); padding: 10px 14px; margin: 0 0 18px; }
+  .notice[hidden] { display: none; }
+  ol.steps { list-style: none; padding: 0; margin: 0 0 20px; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 0 0 14px 46px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0;
+    width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ink); color: var(--paper); font-weight: 800; }
+  .install { appearance: none; border: 3px solid var(--ink); border-radius: 12px;
+    background: var(--ink); color: var(--paper); font: 800 1.2rem system-ui, sans-serif;
+    padding: 14px 40px; min-height: 56px; cursor: pointer; }
+  .install:hover { background: var(--paper); color: var(--ink); }
+  .unsupported { color: var(--muted); }
+  esp-web-install-button:not(:defined) [slot=unsupported],
+  esp-web-install-button:not(:defined) [slot=not-allowed] { display: none; }
+  .test { display: inline-block; border: 2px solid currentColor; border-radius: 6px;
+          padding: 0 8px; font-weight: 700; font-size: 0.9rem; margin-left: 6px; }
+  ul.list li { margin-bottom: 8px; }
+  footer { color: var(--muted); font-size: 0.92rem; padding: 0 0 40px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Sticky Vault</h1>
+    <p>A password vault, 2FA authenticator and macro pad for the Seeed Studio reTerminal Sticky. Install it straight from this page.</p>
+    <p class="ver">Version __VERSION__ <span class="test">Test build</span></p>
+  </div>
+</header>
+<div class="band" aria-hidden="true"></div>
+<main class="wrap">
+  <p class="notice"><strong>Work in progress.</strong> This build shows the PIN keypad and a test page (2FA codes are built and tested, not on screen yet).
+     There is no vault yet, so any PIN of 4 to 8 digits opens it. Don't put real passwords on it yet.</p>
+
+  <section class="card" aria-labelledby="install-h">
+    <h2 id="install-h">Install</h2>
+    <p class="notice" id="no-serial" hidden>This browser can't talk to USB devices. Open this page in
+      <strong>Chrome</strong> or <strong>Edge</strong> on a computer to install.</p>
+    <ol class="steps">
+      <li><strong>Use Chrome or Edge on a computer</strong> (Windows, Mac, Linux or a Chromebook). Firefox, Safari and phones can't reach USB.</li>
+      <li><strong>Plug the Sticky into the computer</strong> with a USB-C cable that carries data (some cables only charge).</li>
+      <li><strong>Click Install</strong> and pick the serial port that appears. None on Windows? Install WCH's
+        <a href="https://www.wch-ic.com/downloads/CH343SER_EXE.html" target="_blank" rel="noopener">CH343 USB driver</a> and try again.</li>
+      <li><strong>Wait for "Installation complete".</strong> The Sticky restarts by itself; if the screen stays blank, press the AI button.</li>
+    </ol>
+    <esp-web-install-button manifest="manifest.json">
+      <button class="install" slot="activate" type="button">Install Sticky Vault</button>
+      <span class="unsupported" slot="unsupported">Installing needs Chrome or Edge on a computer.</span>
+      <span class="unsupported" slot="not-allowed">Installing needs a secure (https) page.</span>
+    </esp-web-install-button>
+  </section>
+
+  <h2>What this build does</h2>
+  <ul class="list">
+    <li>Starts on a <strong>PIN keypad</strong> (4 to 8 digits). The typed digits are wiped from memory after each entry and before sleep.</li>
+    <li><strong>Hold the AI button 2 seconds</strong> to wipe the screen to white and sleep. Press AI to wake.</li>
+    <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
+    <li>The screen changes once per tap, and does a full clean refresh every so often to clear faint leftovers.</li>
+  </ul>
+
+  <h2>Coming next</h2>
+  <ul class="list">
+    <li>The encrypted vault on the microSD card, opened with your PIN.</li>
+    <li>2FA codes (already built and tested, not on screen yet).</li>
+    <li>Bluetooth keyboard: type logins, 2FA codes and macros into a computer.</li>
+  </ul>
+</main>
+<footer class="wrap">
+  <p>Sticky Vault is MIT-licensed. Source: <a href="https://github.com/tomtombombadil/Sticky-Vault">github.com/tomtombombadil/Sticky-Vault</a>.
+     Not made by or affiliated with Seeed Studio.</p>
+</footer>
+<script>
+  if (!("serial" in navigator)) document.getElementById("no-serial").hidden = false;
+</script>
+</body>
+</html>

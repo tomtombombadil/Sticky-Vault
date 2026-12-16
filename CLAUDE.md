@@ -68,4 +68,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
 - CI (`.github/workflows/build.yml`) builds every push and keeps the
   firmware (incl. a merged `sticky-vault-factory.bin` to flash at 0x0).
+- Web flasher (Tom, 2026-12-16: "like the other CYD projects"):
+  https://tomtombombadil.github.io/Sticky-Vault/ - `web/index.html` +
+  `tools/make_site.py`, deployed by CI's `pages` job on every push to main
+  with the merged factory image (ESP Web Tools, chipFamily ESP32-S3).
+  Keep its "What this build does" list current with each change.
 - Bump `VERSION` (semantic versioning) with every firmware change on main.

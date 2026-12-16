@@ -16,6 +16,12 @@ button. Hold the **AI button for 2 seconds** to wipe the screen and sleep;
 press it again to wake. It also sleeps after 5 minutes without a touch on
 battery.
 
+## Install (easiest)
+
+Open **https://tomtombombadil.github.io/Sticky-Vault/** in Chrome or Edge on a
+computer, plug in the Sticky and click Install. Every change to the main code
+updates that page with the newest build.
+
 ## Folder layout
 
 ```
