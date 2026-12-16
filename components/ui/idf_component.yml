@@ -1,0 +1,6 @@
+dependencies:
+  idf: ">=5.4"
+  # LVGL straight from GitHub (pinned tag).
+  lvgl:
+    git: https://github.com/lvgl/lvgl.git
+    version: v9.6.1
