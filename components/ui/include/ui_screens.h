@@ -42,6 +42,7 @@ typedef struct {
     ui_button_cb_t passwords;  // Passwords
     ui_button_cb_t macros;     // Macro Pad
     ui_button_cb_t bluetooth;  // Bluetooth (computers)
+    ui_button_cb_t generator;  // New Password
     ui_button_cb_t lock;       // Lock
 } ui_home_actions_t;
 
@@ -108,6 +109,20 @@ typedef struct {
 void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t *actions);
 // A short line in the title bar, e.g. "Typed" ("" clears it).
 void ui_entry_screen_set_note(const char *note);
+
+// ---- New password generator (ui_vault_screens.c) ----
+
+typedef struct {
+    ui_button_cb_t regenerate;   // New One
+    ui_button_cb_t next_length;  // Length N
+    ui_button_cb_t type;         // Type It
+    ui_button_cb_t on_back;      // Home
+} ui_generator_actions_t;
+// `password` is copied into the page (and wiped from it when it changes or
+// the page goes); wipe your own copy.
+void ui_generator_screen_show(const char *password, const char *length_label, const ui_generator_actions_t *actions);
+void ui_generator_screen_update(const char *password, const char *length_label);
+void ui_generator_screen_set_note(const char *note);
 
 // ---- Macro Pad (ui_macro_screen.c) ----
 

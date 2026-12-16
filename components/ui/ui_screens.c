@@ -393,9 +393,9 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
     lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
-    // The parts as tiles (a row of 4 in landscape, 2 x 2 in portrait), a
+    // The parts as tiles (a row of 5 in landscape, 2 x 3 in portrait), a
     // full-width Lock key at the bottom.
-    const int cols = ui_landscape() ? 4 : 2, rows = 4 / cols;
+    const int cols = ui_landscape() ? 5 : 2, rows = (5 + cols - 1) / cols;
     const lv_coord_t lock_h = ui_landscape() ? 76 : 96;
     const lv_coord_t grid_top = top + 66;  // Room for two status lines.
     const lv_coord_t grid_h = h - grid_top - lock_h - 2 * pad;
@@ -405,13 +405,14 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
     const struct {
         const char *label;
         ui_button_cb_t cb;
-    } tiles[4] = {
+    } tiles[5] = {
         {LV_SYMBOL_REFRESH "\n2FA\nCodes", actions->codes},
-        {wide ? LV_SYMBOL_EYE_CLOSE "\nPasswords" : LV_SYMBOL_EYE_CLOSE "\nPass-\nwords", actions->passwords},
+        {LV_SYMBOL_EYE_CLOSE "\nPass-\nwords", actions->passwords},
         {LV_SYMBOL_KEYBOARD "\nMacro\nPad", actions->macros},
-        {wide ? LV_SYMBOL_BLUETOOTH "\nBluetooth" : LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth", actions->bluetooth},
+        {LV_SYMBOL_SHUFFLE "\nNew\nPass-\nword", actions->generator},
+        {wide ? LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth" : LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth", actions->bluetooth},
     };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         lv_obj_t *t = ui_tile(scr, tiles[i].label, &lv_font_montserrat_28, false, ui_call_user_cb,
                            (void *)tiles[i].cb);
         lv_obj_set_size(t, tw, th);

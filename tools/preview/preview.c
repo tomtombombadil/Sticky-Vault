@@ -226,7 +226,7 @@ int main(int argc, char **argv)
     ui_busy_screen_show("Sticky Vault", "Opening the vault...");
     shot(dir, "busy");
 
-    const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button};
+    const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button, on_button};
     ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", &actions);
     shot(dir, "home");
 
@@ -290,6 +290,13 @@ int main(int argc, char **argv)
     shot(dir, "macros");
     ui_macro_screen_show(macros, 13, on_select, on_button, "Line 7: Unknown key");
     shot(dir, "macros_paged");
+
+    static const ui_generator_actions_t gen = {on_button, on_button, on_button, on_button};
+    ui_generator_screen_show("k7#VqP2x!mR9-hZt4@Wc", "Length 20", &gen);
+    ui_generator_screen_set_note("Typed");
+    shot(dir, "generator");
+    ui_generator_screen_update("Xp7!aK2m#Rt9=Hq4_Zc8@Wv3$Nj6&Bd5", "Length 32");
+    shot(dir, "generator_32");
 
     ui_lock_screen_preview();
     shot(dir, "lock");

@@ -155,6 +155,13 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   same way). 4 x 3 keys a page (landscape), < > for more, up to 48. Errors
   ("Line 7: Unknown key") go in the title bar.
 
+## New Password (v0.13.0)
+- Home tile "New Password" (`main/app_generator.c`): 16 / 20 / 24 / 32
+  characters from the hardware RNG (rejection sampling, at least one lower,
+  upper, digit, symbol), no look-alikes (0 O o 1 l I |), symbols every layout
+  types. Shown big, typed with Type It. Nothing saved (the vault is read
+  only); wiped on leaving and by the wipe hook.
+
 ## Clock
 - 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`
   over USB serial (`main/console.c`, answer `time ok`). BLE time sync and

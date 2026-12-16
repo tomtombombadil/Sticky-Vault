@@ -66,6 +66,8 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   after 15 seconds.
 - Password / diceware generator using the hardware random number generator,
   typed over BLE and saved as a pending entry on the SD card.
+  Built in v0.13.0 without saving (the Sticky only reads the vault, and a
+  plain-text pending entry on the card would leak it): shown and typed.
 - Battery percentage from the BQ27220; quiet buzzer clicks to confirm typing.
 
 ## Planned (Tom, 2026-12-16)
