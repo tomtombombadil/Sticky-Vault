@@ -31,7 +31,7 @@ int main(void)
     CHECK(bad == 5);
 
     // Defaults all compile on every layout.
-    static char defaults[2048], d2[2048];
+    static char defaults[4096], d2[4096];
     assert(strlen(macro_defaults) < sizeof defaults);
     strcpy(defaults, macro_defaults);
     n = macro_parse_file(defaults, m, 8, &bad);
@@ -39,7 +39,7 @@ int main(void)
     strcpy(d2, macro_defaults);
     macro_t all[MACRO_MAX];
     n = macro_parse_file(d2, all, MACRO_MAX, &bad);
-    CHECK(n == 16);
+    CHECK(n == 12);
     for (keymap_t map = 0; map < KEYMAP_COUNT; map++) {
         for (size_t i = 0; i < n; i++) CHECK(compile(all[i].source, map, ks, &err) > 0);
     }
@@ -72,7 +72,19 @@ int main(void)
     // Waits.
     CHECK(compile("{Win+R}{Wait 500}\"cmd\"{Enter}", KEYMAP_US_ANSI, ks, &err) == 6);
     CHECK(ks[1].mod == KEY_WAIT_MOD && ks[1].usage == 50);
-    CHECK(compile("{Wait 3000}", KEYMAP_US_ANSI, ks, &err) == -1 && err != NULL);
+    CHECK(compile("{Wait 3000}", KEYMAP_US_ANSI, ks, &err) == 2 && ks[0].usage == 255 && ks[1].usage == 45);
+    CHECK(compile("{Wait 2550}", KEYMAP_US_ANSI, ks, &err) == 1 && ks[0].usage == 255);
+    CHECK(compile("{Wait 0}", KEYMAP_US_ANSI, ks, &err) == 1 && ks[0].usage == 0);
+    CHECK(compile("{Wait 30000}", KEYMAP_US_ANSI, ks, &err) == 12);
+    CHECK(compile("{Wait 30001}", KEYMAP_US_ANSI, ks, &err) == -1 && err != NULL);
+    // A long text (a real macro): 900 characters type as 900+ key presses.
+    {
+        static char longsrc[1000];
+        longsrc[0] = '"';
+        for (int i = 1; i <= 900; i++) longsrc[i] = (char)('a' + i % 26);
+        strcpy(longsrc + 901, "\"");
+        CHECK(compile(longsrc, KEYMAP_US_ANSI, ks, &err) >= 900);
+    }
 
     // Errors.
     CHECK(compile("Hello", KEYMAP_US_ANSI, ks, &err) == -1 && err != NULL);

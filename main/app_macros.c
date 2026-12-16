@@ -14,7 +14,7 @@
 static const char *TAG = "macros";
 
 #define MACRO_FILE     "macros.txt"
-#define MACRO_FILE_MAX (16 * 1024)
+#define MACRO_FILE_MAX (64 * 1024)
 
 static char *s_text;  // the file (or defaults), cut up by macro_parse_file
 static macro_t s_macros[MACRO_MAX];

@@ -5,10 +5,20 @@ Usage: make_site.py --bin <sticky-vault-factory.bin> --version <x.y.z> --out <di
 """
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def macro_defaults():
+    """The firmware's built-in macros (components/ble/macro.c) as a JS string,
+    so the web page's samples always match what the Sticky uses."""
+    src = (ROOT / "components" / "ble" / "macro.c").read_text(encoding="utf-8")
+    body = re.search(r"const char macro_defaults\[\] =(.*?);\n", src, re.S).group(1)
+    text = "".join(json.loads(m) for m in re.findall(r'"(?:[^"\\]|\\.)*"', body))
+    return json.dumps(text)
 
 
 def main():
@@ -25,7 +35,8 @@ def main():
     shutil.copy(args.bin, out / "firmware" / "sticky-vault-factory.bin")
 
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    (out / "index.html").write_text(html.replace("__VERSION__", args.version), encoding="utf-8")
+    (out / "index.html").write_text(html.replace("__VERSION__", args.version)
+                                       .replace("__SAMPLE_MACROS__", macro_defaults()), encoding="utf-8")
 
     manifest = {
         "name": "Sticky Vault",

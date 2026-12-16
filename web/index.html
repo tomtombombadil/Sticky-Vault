@@ -57,6 +57,34 @@
     padding: 8px 10px; min-height: 44px; }
   progress { width: 100%; height: 14px; accent-color: #000; }
   .status { min-height: 1.5em; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 0.95rem; margin: 6px 0 10px; }
+  .pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px; }
+  .page-h { font-weight: 800; margin: 14px 0 6px; }
+  .padkey { appearance: none; border: 3px solid var(--ink); border-radius: 10px; background: var(--paper);
+    color: var(--ink); font: 700 0.98rem/1.2 system-ui, sans-serif; min-height: 64px; padding: 6px;
+    cursor: pointer; overflow-wrap: anywhere; }
+  .padkey:hover { background: var(--grey); }
+  .padkey.on { background: var(--ink); color: var(--paper); }
+  .padkey.warn { border-style: dashed; }
+  .padkey.add { border-style: dotted; font-weight: 600; }
+  .editor { border-top: 3px solid var(--ink); margin-top: 8px; padding-top: 14px; }
+  .editor h3 { margin: 8px 0; font-size: 1.15rem; }
+  ol.steps-edit { padding-left: 26px; margin: 0 0 12px; }
+  ol.steps-edit > li { border: 2px solid var(--ink); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; }
+  .step-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .btn.small { min-height: 34px; padding: 2px 10px; margin-left: 4px; }
+  textarea { width: 100%; font: 400 1rem/1.4 system-ui, sans-serif; border: 3px solid var(--ink);
+    border-radius: 10px; padding: 8px 10px; resize: vertical; }
+  .step-b input[type=text] { width: 100%; }
+  select, input[type=number] { font: 400 1rem system-ui, sans-serif; border: 3px solid var(--ink);
+    border-radius: 10px; padding: 6px 8px; min-height: 40px; background: var(--paper); }
+  input[type=number] { width: 6em; }
+  .chk { display: inline-flex; align-items: center; gap: 4px; margin: 0 12px 6px 0; }
+  .chk input[type=checkbox] { width: 20px; height: 20px; accent-color: #000; }
+  pre.line { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--grey); padding: 10px;
+    border-radius: 8px; font-size: 0.9rem; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; font-weight: 700; }
   footer { color: var(--muted); font-size: 0.92rem; padding: 0 0 40px; }
 </style>
 </head>
@@ -143,23 +171,63 @@
 
   <section class="card" aria-labelledby="macros-h" style="margin-top:28px">
     <h2 id="macros-h">Macro Pad keys</h2>
-    <p>The Macro Pad's keys come from <code>macros.txt</code> in the card's <code>vault</code> folder (without it the
-       Sticky uses the sample below). One key per line, <code>Label = what it types</code>:</p>
-    <ul class="list">
-      <li><code>"text"</code> types the text; <code>{Ctrl+Shift+Esc}</code> presses a key with modifiers
-          (Ctrl, Shift, Alt, AltGr, Win); keys are letters, digits, F1&ndash;F24, Enter, Esc, Tab, Space,
-          Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, PrintScreen, or any
-          single character.</li>
-      <li>Media keys: <code>{Mute}</code>, <code>{VolumeUp}</code>, <code>{VolumeDown}</code>,
-          <code>{PlayPause}</code>, <code>{NextTrack}</code>, <code>{PrevTrack}</code>, <code>{Stop}</code>,
-          <code>{BrightnessUp}</code>, <code>{BrightnessDown}</code>.</li>
-      <li><code>{Wait 500}</code> waits half a second. Parts follow each other:
-          <code>Run = {Win+R}{Wait 500}"notepad"{Enter}</code></li>
-      <li>Lines starting with <code>#</code> are notes. Up to 48 keys, 12 a page.</li>
-    </ul>
-    <p>Edit it in Notepad, then send it with <strong>Files on the Sticky</strong> above. The Sticky reads it each
-       time you open the Macro Pad.</p>
-    <button class="install" type="button" id="macros-sample">Download the sample macros.txt</button>
+    <p>Build the Macro Pad's keys here, then send them to the Sticky over USB. A key can type long text
+       (a whole paragraph, an address, a signature), open a program or website, press key combinations, wait,
+       and control media, all in one tap, in the order you list them. 12 keys a page, up to 48.</p>
+    <div class="row">
+      <button class="btn" type="button" id="mac-load">Load From the Sticky</button>
+      <button class="install" type="button" id="mac-send">Send to the Sticky</button>
+    </div>
+    <div class="row">
+      <button class="btn" type="button" id="mac-samples">Start From the Samples</button>
+      <button class="btn" type="button" id="mac-open">Open a File</button>
+      <button class="btn" type="button" id="mac-save">Save a Copy</button>
+      <input type="file" id="mac-file" accept=".txt,text/plain" hidden>
+    </div>
+    <p class="status" id="mac-status" aria-live="polite"></p>
+    <div id="mac-pages"></div>
+    <div id="mac-editor" class="editor" hidden>
+      <div class="row">
+        <label>Key label (on the Sticky)<br>
+          <input type="text" id="mac-label" maxlength="24" size="26" spellcheck="false"></label>
+      </div>
+      <div class="row">
+        <button class="btn" type="button" id="mac-earlier">Move Earlier</button>
+        <button class="btn" type="button" id="mac-later">Move Later</button>
+        <button class="btn" type="button" id="mac-copy">Duplicate</button>
+        <button class="btn" type="button" id="mac-delete">Delete Key</button>
+      </div>
+      <h3>What it does, in order</h3>
+      <ol id="mac-steps" class="steps-edit"></ol>
+      <p class="hint" id="mac-empty">No steps yet: add one below.</p>
+      <div class="row">
+        <button class="btn" type="button" data-add="text">+ Type Text</button>
+        <button class="btn" type="button" data-add="open">+ Open a Program or Website</button>
+        <button class="btn" type="button" data-add="keys">+ Press Keys</button>
+        <button class="btn" type="button" data-add="wait">+ Wait</button>
+        <button class="btn" type="button" data-add="media">+ Media Key</button>
+      </div>
+      <p class="hint">As written in <code>macros.txt</code>:</p>
+      <pre class="line" id="mac-line"></pre>
+    </div>
+    <p class="hint">Your edits are kept in this browser until you send them. The Sticky reads its keys each time
+       you open the Macro Pad. Text is typed with the keyboard layout chosen on the Sticky's Bluetooth page, so
+       pick the one your computer uses.</p>
+    <details>
+      <summary>The <code>macros.txt</code> format, for editing in Notepad</summary>
+      <ul class="list">
+        <li>One key per line, <code>Label = what it types</code>; lines starting with <code>#</code> are notes.</li>
+        <li><code>"text"</code> types the text (<code>\"</code> for a quote, <code>\\</code> for a backslash).</li>
+        <li><code>{Ctrl+Shift+Esc}</code> presses a key with modifiers (Ctrl, Shift, Alt, AltGr, Win); keys are
+            letters, digits, F1&ndash;F24, Enter, Esc, Tab, Space, Backspace, Delete, Insert, Home, End, PageUp,
+            PageDown, Up, Down, Left, Right, PrintScreen, or any single character.</li>
+        <li>Media keys: <code>{Mute}</code>, <code>{VolumeUp}</code>, <code>{VolumeDown}</code>,
+            <code>{PlayPause}</code>, <code>{NextTrack}</code>, <code>{PrevTrack}</code>, <code>{Stop}</code>,
+            <code>{BrightnessUp}</code>, <code>{BrightnessDown}</code>.</li>
+        <li><code>{Wait 500}</code> waits half a second (up to 30000). Parts follow each other:
+            <code>Notepad = {Win+R}{Wait 600}"notepad"{Enter}</code></li>
+      </ul>
+    </details>
   </section>
 
   <h2>Before you flash: get your KeePass file ready</h2>
@@ -179,7 +247,7 @@
     <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings and type the 6-digit code the Sticky shows. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
     <li><strong>New Password</strong>: a random password (16 to 32 characters) from the Sticky's hardware random generator, shown big and typed into a sign-up form with Type It. Save it in KeePassXC too: the Sticky doesn't keep it.</li>
     <li><strong>QR Code</strong> on a password's page: the password as a QR code for a phone's camera, gone again after 15 seconds. For Wi-Fi, set the entry's URL in KeePassXC to <code>wifi:</code> and the network name (for example <code>wifi:Home Network</code>): the phone then joins that Wi-Fi straight from the code.</li>
-    <li><strong>Macro Pad</strong>: a grid of keys that type shortcuts and snippets on the paired computer (Copy, Paste, Lock PC, Task Manager...). Make your own with <code>macros.txt</code> (see Macro Pad keys above).</li>
+    <li><strong>Macro Pad</strong>: a grid of keys that each run a whole sequence on the paired computer: type long text (signatures, addresses, replies), open programs and websites, press key combinations, wait, media keys. Build them with <strong>Macro Pad keys</strong> above and send them over USB.</li>
     <li><strong>PIN Unlock Near Device</strong> (Bluetooth page): the PIN only works while one of your paired computers or phones is connected. Tap it again for <strong>Near Device + Auto Lock</strong>: the Sticky also locks itself 30 seconds after your devices are all gone. Your master password always works, in case that device is lost.</li>
     <li><strong>Face-down lock</strong>: turn the Sticky screen-down while it's unlocked and it locks itself after a second and a half.</li>
     <li>The <strong>Up / Down buttons</strong> turn pages (2FA codes, passwords, macros), like the &lt; &gt; keys.</li>
@@ -193,7 +261,7 @@
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>Bluetooth time sync for the 2FA clock.</li>
+    <li>Editing the Macro Pad keys over Bluetooth, without the USB cable.</li>
   </ul>
 </main>
 <footer class="wrap">
@@ -309,38 +377,6 @@
       status.textContent = e.message;
     }
     if (opened) await disconnect();
-  });
-
-  // ----------------------------------------------------------- macros ---
-  // The same as the firmware's built-in defaults (components/ble/macro.c).
-  const SAMPLE_MACROS = `# Sticky Vault macros: one key per line, Label = what it types.
-# Put your own in vault/macros.txt on the SD card (send it from the web page).
-Copy = {Ctrl+C}
-Paste = {Ctrl+V}
-Cut = {Ctrl+X}
-Undo = {Ctrl+Z}
-Redo = {Ctrl+Y}
-Select All = {Ctrl+A}
-Save = {Ctrl+S}
-Find = {Ctrl+F}
-Lock PC = {Win+L}
-Desktop = {Win+D}
-Task Manager = {Ctrl+Shift+Esc}
-Screenshot = {Win+Shift+S}
-Mute = {Mute}
-Volume Down = {VolumeDown}
-Volume Up = {VolumeUp}
-Play / Pause = {PlayPause}
-# More examples:
-# Sign = "Best regards,"{Enter}"Your Name"
-# Run Notepad = {Win+R}{Wait 500}"notepad"{Enter}
-`;
-  $("macros-sample").addEventListener("click", () => {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([SAMPLE_MACROS.replace(/\n/g, "\r\n")], {type: "text/plain"}));
-    a.download = "macros.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 
   // ------------------------------------------------------------ owner ---
@@ -488,18 +524,10 @@ Play / Pause = {PlayPause}
     return btoa(s);
   }
 
-  $("files-upload").addEventListener("click", async () => {
-    const file = $("files-pick").files[0];
-    const name = $("files-name").value;
-    if (!file || !conn.port) return;
-    const data = new Uint8Array(await file.arrayBuffer());
-    if (data.length === 0 || data.length > 8 * 1048576) { fstatus.textContent = "The file must be between 1 byte and 8 MB."; return; }
+  // Sends a file to the Sticky's vault folder: checked (size + SHA-256) and
+  // swapped in there. onProgress(done, total). Throws with the reason.
+  async function putFile(name, data, onProgress) {
     const sha = hex(await crypto.subtle.digest("SHA-256", data));
-    busy(true);
-    progress.hidden = false;
-    progress.value = 0;
-    fstatus.textContent = "Sending " + name + "...";
-    let ok = false;
     try {
       let line = await request(`put ${data.length} ${sha} ${name}`, l => l.startsWith("put "));
       if (!line.startsWith("put ready")) throw new Error(why(line));
@@ -507,18 +535,64 @@ Play / Pause = {PlayPause}
       for (let off = 0; off < data.length; off += CHUNK) {
         line = await request("data " + toBase64(data.subarray(off, off + CHUNK)), l => l.startsWith("data "));
         if (!line.startsWith("data ok")) throw new Error(why(line));
-        progress.value = Math.min(1, (off + CHUNK) / data.length);
-        fstatus.textContent = `Sending ${name}: ${sizeText(Math.min(off + CHUNK, data.length))} of ${sizeText(data.length)}...`;
+        if (onProgress) onProgress(Math.min(off + CHUNK, data.length), data.length);
       }
-      fstatus.textContent = "Checking and saving it on the Sticky...";
       line = await request("end", l => l.startsWith("put "), {timeout: 180000});
       if (!line.startsWith("put ok")) throw new Error(why(line));
+    } catch (e) {
+      if (conn.port) request("cancel", l => l.startsWith("cancel"), {timeout: 3000}).catch(() => {});
+      throw e;
+    }
+  }
+
+  // Reads a file from the vault folder, checked against its SHA-256.
+  // onProgress(bytes so far). Throws with the reason.
+  async function getFile(name, size, onProgress) {
+    const parts = [];
+    let got = 0;
+    const end = await request("get " + name, l => l.startsWith("get end") || l.startsWith("get fail"), {
+      timeout: 15000,
+      onLine: l => {
+        if (!l.startsWith("got ")) return false;
+        const bin = atob(l.slice(4));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        parts.push(bytes);
+        got += bytes.length;
+        if (onProgress) onProgress(got);
+        return true;
+      }});
+    if (end.startsWith("get fail")) throw new Error(why(end));
+    const data = new Uint8Array(got);
+    let at = 0;
+    for (const p of parts) { data.set(p, at); at += p.length; }
+    const sha = hex(await crypto.subtle.digest("SHA-256", data));
+    if (sha !== end.split(" ")[2]) throw new Error("It arrived damaged. Try again.");
+    return data;
+  }
+
+  $("files-upload").addEventListener("click", async () => {
+    const file = $("files-pick").files[0];
+    const name = $("files-name").value;
+    if (!file || !conn.port) return;
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (data.length === 0 || data.length > 8 * 1048576) { fstatus.textContent = "The file must be between 1 byte and 8 MB."; return; }
+    busy(true);
+    progress.hidden = false;
+    progress.value = 0;
+    fstatus.textContent = "Sending " + name + "...";
+    let ok = false;
+    try {
+      await putFile(name, data, (done, total) => {
+        progress.value = done / total;
+        fstatus.textContent = done < total ? `Sending ${name}: ${sizeText(done)} of ${sizeText(total)}...`
+                                           : "Checking and saving it on the Sticky...";
+      });
       ok = true;
       fstatus.textContent = name === "vault.kdbx" || /\.kdbx$/i.test(name)
           ? "Done: " + name + " is on the Sticky. It has locked: enter your PIN (this unlock takes the full-unlock time)."
           : "Done: " + name + " is on the Sticky.";
     } catch (e) {
-      if (conn.port) request("cancel", l => l.startsWith("cancel"), {timeout: 3000}).catch(() => {});
       fstatus.textContent = "Not sent: " + e.message + " Nothing on the Sticky was changed.";
     }
     progress.hidden = true;
@@ -534,25 +608,10 @@ Play / Pause = {PlayPause}
     progress.hidden = false;
     progress.value = 0;
     fstatus.textContent = "Downloading " + f.name + "...";
-    const parts = [];
-    let got = 0;
     try {
-      const end = await request("get " + f.name, l => l.startsWith("get end") || l.startsWith("get fail"), {
-        timeout: 15000,
-        onLine: l => {
-          if (!l.startsWith("got ")) return false;
-          const bin = atob(l.slice(4));
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          parts.push(bytes);
-          got += bytes.length;
-          progress.value = f.size ? got / f.size : 1;
-          return true;
-        }});
-      if (end.startsWith("get fail")) throw new Error(why(end));
-      const blob = new Blob(parts);
-      const sha = hex(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-      if (sha !== end.split(" ")[2]) throw new Error("It arrived damaged. Try again.");
+      const data = await getFile(f.name, f.size, got => { progress.value = f.size ? got / f.size : 1; });
+      const blob = new Blob([data]);
+      const got = data.length;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = f.name;
@@ -584,6 +643,445 @@ Play / Pause = {PlayPause}
     fstatus.textContent = msg;
     busy(false);
   }
+  // ----------------------------------------------------------- macros ---
+  // A visual editor for vault/macros.txt (format: components/ble/include/macro.h).
+  // Keys are lists of steps; the file is written from them and read back.
+  // The samples are the firmware's built-in defaults (components/ble/macro.c).
+  const SAMPLE_MACROS = __SAMPLE_MACROS__;
+  const MAC_MAX = 48, MAC_PAGE = 12, LABEL_MAX = 24, STEPS_MAX = 2048, WAIT_MAX = 30000;
+  const MODS = ["Ctrl", "Shift", "Alt", "AltGr", "Win"];
+  const MOD_ALIASES = {ctrl: "Ctrl", control: "Ctrl", shift: "Shift", alt: "Alt", altgr: "AltGr",
+                       win: "Win", gui: "Win", cmd: "Win", command: "Win", super: "Win", meta: "Win"};
+  const NAMED_KEYS = ["Enter", "Esc", "Tab", "Space", "Backspace", "Delete", "Insert", "Home", "End",
+                      "PageUp", "PageDown", "Up", "Down", "Left", "Right", "PrintScreen"];
+  const KEY_CHOICES = [...NAMED_KEYS,
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""),
+    ...Array.from({length: 24}, (_, i) => "F" + (i + 1)),
+    ..."-=[]\;',./`".split("")];
+  const MEDIA = {Mute: "Mute", VolumeUp: "Volume Up", VolumeDown: "Volume Down", PlayPause: "Play / Pause",
+                 NextTrack: "Next Track", PrevTrack: "Previous Track", Stop: "Stop",
+                 BrightnessUp: "Brightness Up", BrightnessDown: "Brightness Down"};
+  const MEDIA_ALIASES = {mute: "Mute", volumeup: "VolumeUp", volup: "VolumeUp", volumedown: "VolumeDown",
+                         voldown: "VolumeDown", playpause: "PlayPause", play: "PlayPause",
+                         nexttrack: "NextTrack", next: "NextTrack", prevtrack: "PrevTrack",
+                         previous: "PrevTrack", stop: "Stop", brightnessup: "BrightnessUp",
+                         brightnessdown: "BrightnessDown"};
+  const STORE = "stickyVaultMacros";
+  const mstatus = $("mac-status");
+  let macros = [];   // [{label, steps: [{t: "text"|"open"|"keys"|"wait"|"media"|"raw", ...}]}]
+  let selected = -1;
+
+  // ---- file text -> keys ----
+  function tokenize(src) {  // -> [{text}|{group}] or throws
+    const out = [];
+    let i = 0;
+    while (i < src.length) {
+      const c = src[i];
+      if (c === " " || c === "\t") { i++; continue; }
+      if (c === '"') {
+        let s = "";
+        i++;
+        while (i < src.length && src[i] !== '"') {
+          if (src[i] === "\\" && i + 1 < src.length) i++;
+          s += src[i++];
+        }
+        if (i >= src.length) throw new Error("a quote isn't closed");
+        i++;
+        out.push({text: s});
+      } else if (c === "{") {
+        const end = src.indexOf("}", i + 2);  // "{}}" is the } key
+        if (end < 0) throw new Error("a { isn't closed");
+        out.push({group: src.slice(i + 1, end).trim()});
+        i = end + 1;
+      } else {
+        throw new Error("text must be in quotes");
+      }
+    }
+    return out;
+  }
+
+  function groupToStep(g) {
+    const w = /^wait\s+(\d+)$/i.exec(g);
+    if (w) return {t: "wait", ms: Math.min(+w[1], WAIT_MAX)};
+    const media = MEDIA_ALIASES[g.toLowerCase()];
+    if (media) return {t: "media", key: media};
+    const parts = g.length === 1 ? [g] : g.split(/\s*\+\s*/);
+    if (g.endsWith("++")) { parts.splice(-2, 2, "+"); }
+    const key = parts.pop();
+    const mods = [];
+    for (const p of parts) {
+      const m = MOD_ALIASES[p.toLowerCase()];
+      if (!m) return {t: "raw", src: "{" + g + "}"};
+      if (!mods.includes(m)) mods.push(m);
+    }
+    const named = NAMED_KEYS.find(k => k.toLowerCase() === key.toLowerCase()) ||
+                  ({escape: "Esc", return: "Enter", del: "Delete", ins: "Insert", pgup: "PageUp",
+                    pgdn: "PageDown", printscr: "PrintScreen", prtsc: "PrintScreen"})[key.toLowerCase()];
+    if (named) return {t: "keys", mods, key: named};
+    if (/^f([1-9]|1\d|2[0-4])$/i.test(key)) return {t: "keys", mods, key: key.toUpperCase()};
+    if (key.length === 1) return {t: "keys", mods, key: /[a-z]/.test(key) ? key.toUpperCase() : key};
+    return {t: "raw", src: "{" + g + "}"};
+  }
+
+  function parseSource(src) {
+    let tokens;
+    try { tokens = tokenize(src); } catch (e) { return [{t: "raw", src}]; }
+    const steps = tokens.map(tk => tk.text !== undefined ? {t: "text", text: tk.text} : groupToStep(tk.group));
+    const out = [];
+    const isEnter = s => s && s.t === "keys" && s.key === "Enter" && s.mods.length === 0;
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      // {Win+R}{Wait N}"program"{Enter} = open a program or website.
+      const n1 = steps[i + 1], n2 = steps[i + 2], n3 = steps[i + 3];
+      if (s.t === "keys" && s.key === "R" && s.mods.length === 1 && s.mods[0] === "Win" &&
+          n1 && n1.t === "wait" && n2 && n2.t === "text" && !n2.text.includes("\n") && isEnter(n3)) {
+        out.push({t: "open", target: n2.text, ms: n1.ms});
+        i += 3;
+        continue;
+      }
+      // "line"{Enter}"line" = one text step with a line break.
+      const prev = out[out.length - 1];
+      if (isEnter(s) && prev && prev.t === "text") {
+        let j = i, breaks = 0;
+        while (isEnter(steps[j])) { j++; breaks++; }
+        if (steps[j] && steps[j].t === "text") {
+          prev.text += "\n".repeat(breaks) + steps[j].text;
+          i = j;
+          continue;
+        }
+      }
+      out.push(s);
+    }
+    return out;
+  }
+
+  function parseFile(text) {
+    const keys = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq <= 0) continue;
+      const label = line.slice(0, eq).trim().slice(0, LABEL_MAX);
+      if (!label) continue;
+      keys.push({label, steps: parseSource(line.slice(eq + 1).trim())});
+      if (keys.length >= MAC_MAX) break;
+    }
+    return keys;
+  }
+
+  // ---- keys -> file text ----
+  const quote = s => '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+  function textSource(text) {
+    const parts = [];
+    text.replace(/\r/g, "").split("\n").forEach((line, i) => {
+      if (i > 0) parts.push("{Enter}");
+      line.split("\t").forEach((seg, k) => {
+        if (k > 0) parts.push("{Tab}");
+        if (seg) parts.push(quote(seg));
+      });
+    });
+    return parts.join("");
+  }
+  function stepSource(s) {
+    switch (s.t) {
+      case "text": return textSource(s.text);
+      case "open": return s.target ? `{Win+R}{Wait ${s.ms}}${quote(s.target)}{Enter}` : "";
+      case "keys": return s.key ? "{" + [...MODS.filter(m => s.mods.includes(m)), s.key].join("+") + "}" : "";
+      case "wait": return `{Wait ${Math.max(0, Math.min(WAIT_MAX, Math.round(s.ms)))}}`;
+      case "media": return "{" + s.key + "}";
+      default: return s.src || "";
+    }
+  }
+  const keySource = k => k.steps.map(stepSource).join("");
+  const cleanLabel = l => l.replace(/[=\r\n]/g, " ").replace(/^[\s#]+/, "").trim().slice(0, LABEL_MAX);
+  function fileText() {
+    let out = "# Sticky Vault macros, made on the Sticky Vault web page.\n" +
+              "# One key per line: Label = what it types.\n";
+    for (const k of macros) {
+      const src = keySource(k);
+      const label = cleanLabel(k.label);
+      if (label && src) out += label + " = " + src + "\n";
+    }
+    return out;
+  }
+  function keyProblems(k) {
+    const p = [];
+    if (!cleanLabel(k.label)) p.push("needs a label");
+    if (!keySource(k)) p.push("does nothing yet");
+    let presses = 0;
+    for (const s of k.steps) {
+      if (s.t === "text") presses += [...s.text].length * 2;  // a press may need a dead key
+      else if (s.t === "open") presses += [...s.target].length * 2 + 4;
+      else if (s.t === "wait") presses += Math.ceil(s.ms / 2550) || 1;
+      else presses += 1;
+      if ((s.t === "text" || s.t === "open") && /[^\x20-\x7E\n\t]/.test(s.t === "text" ? s.text : s.target)) {
+        if (!p.includes("has letters some layouts can't type")) p.push("has letters some layouts can't type");
+      }
+    }
+    if (presses > STEPS_MAX) p.push("is too long (about 1,000 characters at most)");
+    return p;
+  }
+
+  // ---- drawing ----
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify(macros)); } catch (e) { /* private mode */ }
+  }
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    Object.assign(e, props);
+    e.append(...kids);
+    return e;
+  }
+  function renderPages() {
+    const box = $("mac-pages");
+    box.textContent = "";
+    const pages = Math.max(1, Math.ceil((macros.length + (macros.length < MAC_MAX ? 1 : 0)) / MAC_PAGE));
+    for (let p = 0; p < pages; p++) {
+      box.append(el("p", {className: "page-h", textContent: "Page " + (p + 1)}));
+      const grid = el("div", {className: "pad"});
+      for (let i = p * MAC_PAGE; i < Math.min(macros.length, (p + 1) * MAC_PAGE); i++) {
+        const k = macros[i];
+        const b = el("button", {type: "button", className: "padkey" + (i === selected ? " on" : "") +
+                                (keyProblems(k).length ? " warn" : ""),
+                                textContent: cleanLabel(k.label) || "(no label)"});
+        b.addEventListener("click", () => { selected = i; render(); $("mac-label").focus(); });
+        grid.append(b);
+      }
+      if (macros.length < MAC_MAX && macros.length < (p + 1) * MAC_PAGE) {
+        const add = el("button", {type: "button", className: "padkey add", textContent: "+ Add a Key"});
+        add.addEventListener("click", () => {
+          macros.push({label: "New Key", steps: [{t: "text", text: ""}]});
+          selected = macros.length - 1;
+          save();
+          render();
+          $("mac-label").select();
+        });
+        grid.append(add);
+      }
+      box.append(grid);
+    }
+  }
+
+  function stepRow(s, i, k) {
+    const li = el("li");
+    const head = el("div", {className: "step-h"});
+    const names = {text: "Type text", open: "Open a program or website", keys: "Press keys", wait: "Wait",
+                   media: "Media key", raw: "As written"};
+    head.append(el("strong", {textContent: names[s.t]}));
+    const tools = el("span", {className: "step-tools"});
+    const tool = (label, title, fn, off) => {
+      const b = el("button", {type: "button", className: "btn small", textContent: label, title, disabled: off});
+      b.setAttribute("aria-label", title);
+      b.addEventListener("click", fn);
+      tools.append(b);
+    };
+    const move = d => { [k.steps[i], k.steps[i + d]] = [k.steps[i + d], k.steps[i]]; changed(true); };
+    tool("\u2191", "Move up", () => move(-1), i === 0);
+    tool("\u2193", "Move down", () => move(1), i === k.steps.length - 1);
+    tool("\u2715", "Remove this step", () => { k.steps.splice(i, 1); changed(true); });
+    head.append(tools);
+    li.append(head);
+
+    const body = el("div", {className: "step-b"});
+    if (s.t === "text") {
+      const ta = el("textarea", {rows: Math.min(8, Math.max(2, s.text.split("\n").length + 1)), value: s.text,
+                                 spellcheck: true, placeholder: "The text to type. Enter starts a new line."});
+      ta.addEventListener("input", () => { s.text = ta.value; changed(false); });
+      body.append(ta);
+    } else if (s.t === "open") {
+      const inp = el("input", {type: "text", value: s.target, size: 40, spellcheck: false,
+                               placeholder: "notepad, calc, https://..., ms-settings:sound"});
+      inp.addEventListener("input", () => { s.target = inp.value; changed(false); });
+      const wait = el("input", {type: "number", min: 0.2, max: 5, step: 0.1, value: s.ms / 1000});
+      wait.addEventListener("input", () => { s.ms = Math.round(Math.min(5, Math.max(0.2, +wait.value || 0.6)) * 1000); changed(false); });
+      body.append(inp, el("div", {className: "hint", textContent:
+        "Opens it with Windows' Run box (Win+R). A program name, a web address, a folder (C:\\Users) or a settings page."}),
+        el("label", {}, "Wait for the Run box ", wait, " s"));
+    } else if (s.t === "keys") {
+      for (const m of MODS) {
+        const cb = el("input", {type: "checkbox", checked: s.mods.includes(m)});
+        cb.addEventListener("change", () => {
+          s.mods = MODS.filter(x => x === m ? cb.checked : s.mods.includes(x));
+          changed(false);
+        });
+        body.append(el("label", {className: "chk"}, cb, " " + m));
+      }
+      const sel = el("select");
+      for (const key of KEY_CHOICES) sel.append(el("option", {value: key, textContent: key, selected: key === s.key}));
+      sel.addEventListener("change", () => { s.key = sel.value; changed(false); });
+      body.append(el("label", {className: "chk"}, " + ", sel));
+    } else if (s.t === "wait") {
+      const inp = el("input", {type: "number", min: 0.1, max: WAIT_MAX / 1000, step: 0.1, value: s.ms / 1000});
+      inp.addEventListener("input", () => { s.ms = Math.round(Math.min(WAIT_MAX / 1000, Math.max(0, +inp.value || 0)) * 1000); changed(false); });
+      body.append(el("label", {}, inp, " seconds (up to 30), e.g. while a program opens"));
+    } else if (s.t === "media") {
+      const sel = el("select");
+      for (const [key, name] of Object.entries(MEDIA)) sel.append(el("option", {value: key, textContent: name, selected: key === s.key}));
+      sel.addEventListener("change", () => { s.key = sel.value; changed(false); });
+      body.append(sel);
+    } else {
+      const inp = el("input", {type: "text", value: s.src, size: 40, spellcheck: false});
+      inp.addEventListener("input", () => { s.src = inp.value; changed(false); });
+      body.append(inp, el("div", {className: "hint", textContent: "Written to the file as it is (see the format below)."}));
+    }
+    li.append(body);
+    return li;
+  }
+
+  function renderEditor() {
+    const k = macros[selected];
+    $("mac-editor").hidden = !k;
+    if (!k) return;
+    $("mac-label").value = k.label;
+    const list = $("mac-steps");
+    list.textContent = "";
+    k.steps.forEach((s, i) => list.append(stepRow(s, i, k)));
+    $("mac-empty").hidden = k.steps.length > 0;
+    $("mac-earlier").disabled = selected === 0;
+    $("mac-later").disabled = selected === macros.length - 1;
+    $("mac-copy").disabled = macros.length >= MAC_MAX;
+    showLine();
+  }
+  function showLine() {
+    const k = macros[selected];
+    if (!k) return;
+    const problems = keyProblems(k);
+    $("mac-line").textContent = cleanLabel(k.label) + " = " + keySource(k) +
+                                (problems.length ? "\n\nThis key " + problems.join(", ") + "." : "");
+  }
+  function render() {
+    renderPages();
+    renderEditor();
+  }
+  // A typing change keeps the editor (and the cursor) as it is.
+  function changed(redraw) {
+    save();
+    if (redraw) render();
+    else { renderPages(); showLine(); }
+  }
+
+  $("mac-label").addEventListener("input", () => {
+    if (!macros[selected]) return;
+    macros[selected].label = $("mac-label").value;
+    changed(false);
+  });
+  const moveKey = d => {
+    const j = selected + d;
+    [macros[selected], macros[j]] = [macros[j], macros[selected]];
+    selected = j;
+    changed(true);
+  };
+  $("mac-earlier").addEventListener("click", () => moveKey(-1));
+  $("mac-later").addEventListener("click", () => moveKey(1));
+  $("mac-copy").addEventListener("click", () => {
+    const copy = JSON.parse(JSON.stringify(macros[selected]));
+    copy.label = cleanLabel(copy.label + " 2");
+    macros.splice(selected + 1, 0, copy);
+    selected++;
+    changed(true);
+  });
+  $("mac-delete").addEventListener("click", () => {
+    macros.splice(selected, 1);
+    selected = Math.min(selected, macros.length - 1);
+    changed(true);
+  });
+  document.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => {
+    const k = macros[selected];
+    if (!k) return;
+    const fresh = {text: {t: "text", text: ""}, open: {t: "open", target: "", ms: 600},
+                   keys: {t: "keys", mods: ["Ctrl"], key: "C"}, wait: {t: "wait", ms: 1000},
+                   media: {t: "media", key: "Mute"}}[b.dataset.add];
+    k.steps.push(fresh);
+    changed(true);
+    const items = $("mac-steps").querySelectorAll("textarea, input[type=text]");
+    if (items.length && (fresh.t === "text" || fresh.t === "open")) items[items.length - 1].focus();
+  }));
+
+  function useText(text, what) {
+    const keys = parseFile(text);
+    if (!keys.length) { mstatus.textContent = what + " has no keys in it."; return false; }
+    macros = keys;
+    selected = -1;
+    save();
+    render();
+    mstatus.textContent = "Loaded " + keys.length + " key" + (keys.length === 1 ? "" : "s") + " from " + what + ".";
+    return true;
+  }
+  $("mac-samples").addEventListener("click", () => {
+    if (macros.length && !confirm("Replace the keys here with the samples?")) return;
+    useText(SAMPLE_MACROS, "the samples");
+  });
+  $("mac-open").addEventListener("click", () => $("mac-file").click());
+  $("mac-file").addEventListener("change", async () => {
+    const f = $("mac-file").files[0];
+    if (f) useText(await f.text(), f.name);
+    $("mac-file").value = "";
+  });
+  $("mac-save").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([fileText().replace(/\n/g, "\r\n")], {type: "text/plain"}));
+    a.download = "macros.txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  async function withSticky(fn) {
+    let opened;
+    try {
+      opened = await connect();
+    } catch (e) {
+      mstatus.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    for (const id of ["mac-load", "mac-send"]) $(id).disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      mstatus.textContent = e.message;
+    }
+    for (const id of ["mac-load", "mac-send"]) $(id).disabled = !("serial" in navigator);
+    if (opened) await disconnect();
+  }
+  $("mac-load").addEventListener("click", () => withSticky(async () => {
+    if (macros.length && !confirm("Replace the keys here with the ones on the Sticky?")) return;
+    mstatus.textContent = "Reading the Sticky's keys...";
+    let bytes;
+    try {
+      bytes = await getFile("macros.txt", 0, null);
+    } catch (e) {
+      if (/isn't there/i.test(e.message)) {
+        useText(SAMPLE_MACROS, "the samples");
+        mstatus.textContent = "The Sticky has no macros.txt yet, so it uses the samples. They're loaded here to edit.";
+        return;
+      }
+      throw new Error("Couldn't read them: " + e.message);
+    }
+    useText(new TextDecoder().decode(bytes), "the Sticky");
+  }));
+  $("mac-send").addEventListener("click", () => {
+    const bad = macros.map((k, i) => [k, keyProblems(k).filter(p => !p.startsWith("has letters"))])
+                      .filter(([, p]) => p.length);
+    if (!macros.length) { mstatus.textContent = "There are no keys to send. Add one, or start from the samples."; return; }
+    if (bad.length) {
+      mstatus.textContent = `Not sent: "${cleanLabel(bad[0][0].label) || "(no label)"}" ${bad[0][1].join(", ")}.`;
+      return;
+    }
+    return withSticky(async () => {
+      mstatus.textContent = "Sending the keys...";
+      await putFile("macros.txt", new TextEncoder().encode(fileText()), null);
+      mstatus.textContent = "Sent: " + macros.length + " key" + (macros.length === 1 ? "" : "s") +
+                            ". Open the Macro Pad on the Sticky to use them.";
+    });
+  });
+
+  try {
+    const kept = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (Array.isArray(kept) && kept.length) macros = kept;
+  } catch (e) { /* nothing kept */ }
+  if (!macros.length) macros = parseFile(SAMPLE_MACROS);
+  if (!("serial" in navigator)) { $("mac-load").disabled = true; $("mac-send").disabled = true; }
+  render();
 </script>
 </body>
 </html>

@@ -9,7 +9,7 @@
 //                     Esc, Tab, Space, Backspace, Delete, Insert, Home, End,
 //                     PageUp, PageDown, Up, Down, Left, Right, PrintScreen,
 //                     or any single character, e.g. {Ctrl+/}
-//   {Wait 500}        pause, in milliseconds (up to 2550 at a time)
+//   {Wait 500}        pause, in milliseconds (up to 30000)
 //   {Mute}            media keys: Mute, VolumeUp, VolumeDown, PlayPause,
 //                     NextTrack, PrevTrack, Stop, BrightnessUp,
 //                     BrightnessDown (no modifiers)
@@ -27,7 +27,8 @@ extern "C" {
 
 #define MACRO_MAX        48
 #define MACRO_LABEL_MAX  24   // characters shown on a key
-#define MACRO_STEPS_MAX  512  // key presses one macro may send
+#define MACRO_STEPS_MAX  2048 // key presses one macro may send (ble_keyboard_send's limit)
+#define MACRO_WAIT_MAX   30000 // longest {Wait N}, in milliseconds
 
 // A pause step: mod = KEY_WAIT_MOD, usage = 10 ms units.
 #define KEY_WAIT_MOD 0xFF

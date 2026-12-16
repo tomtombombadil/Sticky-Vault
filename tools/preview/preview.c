@@ -289,8 +289,10 @@ int main(int argc, char **argv)
                             "Try Again", on_button, "Master Password", on_button);
     shot(dir, "device_needed");
 
-    static const char *const macros[] = {"Copy", "Paste", "Cut", "Undo", "Redo", "Select All", "Save", "Find",
-                                         "Lock PC", "Desktop", "Task Manager", "Screenshot", "Sign Email"};
+    static const char *const macros[] = {"Sign Off", "Out of Office", "Home Address", "Meeting Link",
+                                         "Dated Notes", "Command Prompt", "Wi-Fi Details", "Network Check",
+                                         "Bluetooth Settings", "Open a Website", "Screen to Paint",
+                                         "Mute and Lock", "A Long Label for a Key!"};
     ui_macro_screen_show(macros, 12, on_select, on_button, "Default macros");
     shot(dir, "macros");
     ui_macro_screen_show(macros, 13, on_select, on_button, "Line 7: Unknown key");

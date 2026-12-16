@@ -141,19 +141,35 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
   types the digits only (no Enter).
 
-## Macro Pad (v0.11.0)
+## Macro Pad (v0.11.0; editor v0.15.0)
+- Tom, 2026-12-16: simple shortcuts (copy, paste, volume) are NOT what a
+  macro pad is for - keys must be easy to define and do real work: long
+  text, multi-step sequences. Samples must show that.
 - Keys from `vault/macros.txt` (read each time the page opens,
-  `vault_read_text`), else `macro_defaults` in `components/ble/macro.c`
-  (the flasher page's sample download must match it). Format in `macro.h`:
-  `Label = "text"{Ctrl+C}{Wait 500}`; host-tested in `test_macro.c`.
-  Shortcut letters press the key that types that letter on the chosen layout
-  (Ctrl+Z on German = the Y key position).
+  `vault_read_text`, up to 64 KB), else `macro_defaults` in
+  `components/ble/macro.c`. Format in `macro.h`:
+  `Label = "text"{Ctrl+C}{Wait 500}`; `{Wait N}` up to 30000 ms (split
+  into 2550 ms steps); up to `MACRO_STEPS_MAX` 2048 presses a key
+  (= `ble_keyboard_send`'s limit, ~1,000 characters); host-tested in
+  `test_macro.c`. Shortcut letters press the key that types that letter on
+  the chosen layout (Ctrl+Z on German = the Y key position).
+- The web page's **Macro Pad keys** is a visual editor (no hand-written
+  file): keys on 4 x 3 pages like the Sticky, each a list of steps - Type
+  Text (multi-line: line breaks become {Enter}), Open a Program or Website
+  ({Win+R}{Wait}"target"{Enter}), Press Keys, Wait, Media Key, or "As
+  written" for anything it can't show. Load From / Send to the Sticky over
+  USB (the file manager's put/get, `putFile` / `getFile`), Open a File /
+  Save a Copy, drafts kept in localStorage. It reads files back into the
+  same steps (round trip of the samples is exact - check after changing
+  either side). `tools/make_site.py` fills the page's samples from
+  `macro_defaults`, so they never drift.
 - Media keys (v0.12.0): a consumer-control report (ID 2) after the keyboard
   report in the HID map; `{Mute}` etc. compile to `KEY_MEDIA_MOD` steps.
   Changing the report map later means computers must pair again.
 - `macro_compile` -> keystrokes -> `ble_keyboard_send` (text typing goes the
   same way). 4 x 3 keys a page (landscape), < > for more, up to 48. Errors
   ("Line 7: Unknown key") go in the title bar.
+- Later (planned): editing the keys over Bluetooth, without the cable.
 
 ## New Password (v0.13.0)
 - Home tile "New Password" (`main/app_generator.c`): 16 / 20 / 24 / 32
