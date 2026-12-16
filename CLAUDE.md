@@ -11,7 +11,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   file or `docs/SPEC.md`.
 - He is new to git words (PR, merge): explain plainly. He granted full
   access to this repo (2026-12-16: push, releases, whatever the work
-  needs); a merge still gets his one-tap yes on a decision card.
+  needs) and said "Please stop asking me for permission every time":
+  merge a PR once its build passes, then tell him what landed. Don't ask.
 - The license is MIT. Copy only MIT/BSD/Apache/zlib/public-domain code and
   list it in `THIRD_PARTY_NOTICES.md`.
 
