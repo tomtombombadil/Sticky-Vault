@@ -29,8 +29,11 @@ typedef enum {
 
 // The Sticky has 8 MB of PSRAM; KeePassXC's default Argon2 memory is 64 MB,
 // so the file's Argon2 memory must be set lower (Database Settings ->
-// Security -> Encryption Settings -> Memory usage).
-#define KDBX_MAX_ARGON2_MEMORY (4u * 1024u * 1024u)
+// Security -> Encryption Settings -> Memory usage). 6 MB leaves ~2 MB for
+// the screen buffers, the file and Bluetooth. Make up for the smaller
+// memory with more transform rounds: the Sticky runs the KDF only once
+// after each change to the file (vault.c keeps the result).
+#define KDBX_MAX_ARGON2_MEMORY (6u * 1024u * 1024u)
 
 typedef enum { KDBX_KDF_AES = 0, KDBX_KDF_ARGON2D, KDBX_KDF_ARGON2ID } kdbx_kdf_t;
 

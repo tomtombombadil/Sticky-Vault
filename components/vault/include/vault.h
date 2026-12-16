@@ -15,6 +15,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 #include "kdbx.h"
@@ -59,6 +60,10 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
 
 // Erases the PIN record: the next unlock needs the master password.
 void vault_forget_pin(void);
+
+// How long the last unlock's key derivation took, in ms; 0 if it was
+// skipped (the file's settings unchanged since the PIN was set).
+uint32_t vault_last_kdf_ms(void);
 
 void vault_lock(void);  // Zeroes and frees everything that was decrypted.
 bool vault_is_unlocked(void);

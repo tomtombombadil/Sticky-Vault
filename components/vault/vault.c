@@ -50,6 +50,7 @@ static uint8_t s_pending_composite[32];  // Between a password unlock and vault_
 static uint8_t s_pending_fingerprint[32];
 static uint8_t s_pending_transformed[32];
 static bool s_pending;
+static uint32_t s_kdf_ms;  // How long the last key derivation took (0 = reused).
 
 static void take(void) { xSemaphoreTakeRecursive(s_mux, portMAX_DELAY); }
 static void give(void) { xSemaphoreGiveRecursive(s_mux); }
@@ -152,10 +153,14 @@ static kdbx_status_t open_file(const uint8_t composite[32], uint8_t fingerprint[
     kdbx_header_t header;
     status = kdbx_parse_header(file, len, &header);
     *changed = false;
+    s_kdf_ms = 0;
     if (status == KDBX_OK && memcmp(header.kdf_fingerprint, fingerprint, 32) != 0) {
         int64_t t0 = esp_timer_get_time();
         status = kdbx_transform_key(&header, composite, transformed);
-        ESP_LOGI(TAG, "Key derivation took %lld ms", (long long)((esp_timer_get_time() - t0) / 1000));
+        s_kdf_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+        ESP_LOGI(TAG, "Key derivation (%s, %u KB, %llu rounds) took %u ms",
+                 header.kdf == KDBX_KDF_AES ? "AES-KDF" : "Argon2", (unsigned)(header.argon2_memory / 1024),
+                 (unsigned long long)header.kdf_rounds, (unsigned)s_kdf_ms);
         memcpy(fingerprint, header.kdf_fingerprint, 32);
         *changed = true;
     }
@@ -372,6 +377,11 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
     }
     kdbx_wipe(secret, sizeof secret);
     return *status == KDBX_OK ? VAULT_PIN_OK : VAULT_PIN_FILE_ERROR;
+}
+
+uint32_t vault_last_kdf_ms(void)
+{
+    return s_kdf_ms;
 }
 
 bool vault_is_unlocked(void)

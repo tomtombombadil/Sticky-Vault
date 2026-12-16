@@ -81,6 +81,8 @@ static struct {
 } s_job;
 
 static void job_done(void);
+static bool s_show_kdf_time;
+static void kdf_time_text(char *out, size_t size);
 
 static void unlock_task(void *arg)
 {
@@ -159,9 +161,26 @@ static void on_new_pin(const char *pin, size_t length)
     ui_pin_screen_show("Enter the PIN again", on_confirm_pin);
 }
 
+// "Opened in 12 s": so the KeePass settings can be tuned (Tom wants strong
+// settings; the Sticky's speed decides how strong is still practical).
+static void kdf_time_text(char *out, size_t size)
+{
+    const uint32_t ms = vault_last_kdf_ms();
+    if (ms >= 1000) {
+        snprintf(out, size, "Opened in %u s.", (unsigned)((ms + 500) / 1000));
+    } else if (ms > 0) {
+        snprintf(out, size, "Opened in under 1 s.");
+    } else {
+        out[0] = 0;
+    }
+}
+
 static void show_choose_pin(void)
 {
+    char note[48];
+    kdf_time_text(note, sizeof(note));
     ui_pin_screen_show("Choose a PIN", on_new_pin);
+    ui_pin_screen_set_note(note);
 }
 
 // ------------------------------------------------------------ PIN entry ---
@@ -198,6 +217,7 @@ static void job_done(void)
     char note[48];
     switch (s_job.pin_result) {
     case VAULT_PIN_OK:
+        s_show_kdf_time = vault_last_kdf_ms() > 0;  // The file had changed.
         show_home();
         break;
     case VAULT_PIN_WRONG:
@@ -345,7 +365,16 @@ static void show_home(void)
         .lock = lock_now,
     };
     char status[80];
-    int len = snprintf(status, sizeof(status), "%u passwords", (unsigned)vault_entry_count());
+    int len;
+    if (s_show_kdf_time) {  // Once, right after an unlock that ran the key derivation.
+        s_show_kdf_time = false;
+        kdf_time_text(status, sizeof(status));
+        len = (int)strlen(status);
+        len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  ");
+    } else {
+        len = 0;
+    }
+    len += snprintf(status + len, sizeof(status) - (size_t)len, "%u passwords", (unsigned)vault_entry_count());
     bsp_battery_t battery;
     if (bsp_battery_read(&battery) == ESP_OK) {
         len += snprintf(status + len, sizeof(status) - (size_t)len, "  -  Battery %u%%", battery.percent);

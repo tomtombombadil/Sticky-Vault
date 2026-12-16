@@ -40,10 +40,10 @@ const char *kdbx_status_text(kdbx_status_t status)
     case KDBX_ERR_VERSION: return "Old KeePass format: save it as KDBX 4";
     case KDBX_ERR_CIPHER: return "Unsupported cipher: use AES-256 or ChaCha20";
     case KDBX_ERR_KDF: return "Unsupported key derivation";
-    case KDBX_ERR_KDF_MEMORY: return "Argon2 memory too high: set 4 MB or less";
+    case KDBX_ERR_KDF_MEMORY: return "Argon2 memory too high: set 6 MB or less in KeePassXC";
     case KDBX_ERR_KEY: return "Wrong master password";
     case KDBX_ERR_CORRUPT: return "The vault file is damaged";
-    case KDBX_ERR_NOMEM: return "Not enough memory";
+    case KDBX_ERR_NOMEM: return "Not enough memory: lower the Argon2 memory in KeePassXC";
     }
     return "Unknown error";
 }

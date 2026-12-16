@@ -88,8 +88,9 @@
   <h2>Before you flash: get your KeePass file ready</h2>
   <ol class="list">
     <li>In <strong>KeePassXC</strong> on your computer, open your database (or make a new one).</li>
-    <li>Database &rarr; Database Settings &rarr; Security &rarr; Encryption Settings: Format <strong>KDBX 4</strong>, Encryption <strong>AES 256</strong> or <strong>ChaCha20</strong>, Key derivation <strong>Argon2d</strong> or <strong>Argon2id</strong>, <strong>Memory usage 4 MB</strong> (the Sticky has 8 MB in all; KeePassXC's default 64 MB won't fit), <strong>Parallelism 1</strong>, <strong>Transform rounds 10</strong>. Save.</li>
-    <li>Use a master password only (no key file).</li>
+    <li>Database &rarr; Database Settings &rarr; Security &rarr; Encryption Settings (Advanced Settings): Format <strong>KDBX 4</strong>, Encryption <strong>AES 256</strong> or <strong>ChaCha20</strong>, Key derivation <strong>Argon2id</strong>, <strong>Memory usage 6 MB</strong> (the most the Sticky can spare: it has 8 MB in all, and KeePassXC's default 64 MB won't fit), <strong>Parallelism 1</strong>, <strong>Transform rounds 20</strong> to start. Save.</li>
+    <li>The smaller memory is made up for with <strong>more rounds</strong>. The Sticky only does this slow step once after you change the file (after that the PIN is instant), so a long wait then is fine. After the first unlock it shows "Opened in N s": raise the rounds until that is as long as you're happy to wait after each edit (for example, if 20 rounds took 10 s, 100 rounds takes about 50 s).</li>
+    <li>Use a <strong>long master password</strong>, such as 5 or 6 random words. That matters more than any setting: it makes guessing a stolen copy of the file hopeless. Master password only (no key file).</li>
     <li>Copy the <code>.kdbx</code> file to the top folder of the microSD card as <code>vault.kdbx</code> and put the card in the Sticky.</li>
   </ol>
 
