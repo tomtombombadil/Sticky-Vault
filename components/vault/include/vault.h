@@ -1,34 +1,72 @@
-// Sticky Vault - the password vault.
-// Planned interface; implementation comes in a later step.
+// Sticky Vault - the password vault (Tom, 2026-12-16: a KeePass file + PIN
+// quick unlock).
 //
-// The vault file lives on the microSD card (KeePass .kdbx 4, or an AES-256-GCM
-// JSON file). It is only decrypted after the PIN is entered, only into PSRAM,
-// and vault_lock() zeroes every decrypted byte. vault_lock() is registered as
-// a board wipe hook, so sleep, power off and auto-lock always clear it.
+// The vault is a KeePass KDBX 4 file on the microSD card (VAULT_FILE, or the
+// first *.kdbx in the card's top folder), kept and edited in KeePassXC on a
+// computer. The master password is typed on the Sticky once; then the
+// stretched key is stored on the Sticky (internal flash, NVS) encrypted with
+// a key made from the PIN and a random device key, so later unlocks take
+// only the PIN. VAULT_PIN_TRIES wrong PINs in a row erase that record and the
+// master password is needed again.
+//
+// Decrypted data lives only in RAM (PSRAM) while unlocked. vault_lock() is a
+// board wipe hook, so sleep, power off and auto-lock always clear it.
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 
 #include "esp_err.h"
+#include "kdbx.h"
+#include "kp_db.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct {
-    const char *title;
-    const char *username;
-    const char *password;
-    const char *url;
-    bool has_totp;
-} vault_entry_t;
+#define VAULT_FILE "vault.kdbx"
+#define VAULT_PIN_TRIES 5
 
-esp_err_t vault_unlock(const char *path, const char *pin_or_password);
+typedef enum {
+    VAULT_NO_CARD,        // No microSD card.
+    VAULT_NO_FILE,        // Card, but no .kdbx file on it.
+    VAULT_NEEDS_PASSWORD, // File found, no PIN set up yet (or it was erased).
+    VAULT_HAS_PIN,        // PIN quick unlock is set up.
+} vault_state_t;
+
+typedef enum {
+    VAULT_PIN_OK,
+    VAULT_PIN_WRONG,      // *tries_left more tries.
+    VAULT_PIN_ERASED,     // Out of tries: the master password is needed.
+    VAULT_PIN_FILE_ERROR, // PIN right, but the file couldn't be opened (see status).
+} vault_pin_result_t;
+
+// Once at start (after bsp_init): NVS, the wipe hook.
+esp_err_t vault_init(void);
+
+vault_state_t vault_probe(void);
+
+// Opens the file with the master password (slow: the file's key derivation
+// runs). On success the vault is unlocked and vault_set_pin() may follow.
+kdbx_status_t vault_unlock_password(const char *password);
+
+// Stores PIN quick unlock for the master password just used. Only right
+// after vault_unlock_password() succeeded.
+esp_err_t vault_set_pin(const char *pin);
+
+// Unlocks with the PIN. *status = why the file failed (VAULT_PIN_FILE_ERROR).
+vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_status_t *status);
+
+// Erases the PIN record: the next unlock needs the master password.
+void vault_forget_pin(void);
+
 void vault_lock(void);  // Zeroes and frees everything that was decrypted.
 bool vault_is_unlocked(void);
+
+// Valid while unlocked. Entries are in file order.
 size_t vault_entry_count(void);
-esp_err_t vault_entry(size_t index, vault_entry_t *out);
+const kp_entry_t *vault_entry(size_t index);
+const char *vault_name(void);
 
 #ifdef __cplusplus
 }

@@ -58,6 +58,39 @@ typedef bool (*ui_clock_cb_t)(int64_t *now);
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
                          ui_button_cb_t on_back);
 
+// ---- Vault screens (ui_vault_screens.c) ----
+
+// Called with the typed text when the keyboard's OK key is tapped. `text`
+// is wiped as soon as the callback returns: copy what you need.
+typedef void (*ui_text_submit_cb_t)(const char *text);
+
+// A text box and an on-screen keyboard (letters, digits, symbols).
+// `secret` = shown as dots, with a Show / Hide key. `on_cancel` NULL = no
+// Back key.
+void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_text_submit_cb_t on_submit,
+                        ui_button_cb_t on_cancel);
+void ui_text_entry_set_note(const char *note);
+
+// A page with no keys while something slow runs.
+void ui_busy_screen_show(const char *title, const char *body);
+
+// A paged list of big rows (title + a smaller second line).
+typedef void (*ui_list_item_cb_t)(size_t index, const char **title, const char **detail);
+typedef void (*ui_list_select_cb_t)(size_t index);
+// Opens on the page holding `show_index`.
+void ui_list_screen_show(const char *title, size_t count, size_t show_index, ui_list_item_cb_t item,
+                         ui_list_select_cb_t on_select, ui_button_cb_t on_back, const char *empty_text);
+
+// One password entry: the password stays hidden until "Show Password".
+typedef struct {
+    const char *title;
+    const char *username;
+    const char *password;
+    const char *url;
+    const char *group;
+} ui_entry_view_t;
+void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back);
+
 // Register the wipe hook and the lock screen with the board. Call once.
 void ui_screens_init(void);
 

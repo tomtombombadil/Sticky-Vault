@@ -21,3 +21,19 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$HERE" -I"$MBED/inc
    "$HERE/test_totp.c" "$ROOT/components/totp/totp.c" \
    "$OUT/libmbedcrypto.a" -o "$OUT/test_totp"
 "$OUT/test_totp"
+
+V="$ROOT/components/vault"
+A="$V/argon2"
+# Argon2 reference code (vendored), without sanitizers: it is third-party
+# and its 1 MB passes would be very slow under them.
+mkdir -p "$OUT/argon2"
+for f in argon2.c core.c encoding.c ref.c thread.c blake2/blake2b.c; do
+  cc -c -O2 -DARGON2_NO_THREADS -I"$A/include" -I"$A/src" "$A/src/$f" -o "$OUT/argon2/$(basename "$f" .c).o"
+done
+ar rcs "$OUT/argon2.a" "$OUT"/argon2/*.o
+cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DARGON2_NO_THREADS \
+   -I"$HERE" -I"$MBED/include" -I"$L" -I"$ROOT/components/totp/include" -I"$V" -I"$V/include" \
+   -I"$A/include" -I"$A/src" \
+   "$HERE/test_vault.c" "$V/kdbx.c" "$V/kp_db.c" "$V/inflate.c" "$ROOT/components/totp/totp.c" \
+   "$OUT/argon2.a" "$OUT/libmbedcrypto.a" -o "$OUT/test_vault"
+"$OUT/test_vault" "$HERE/kdbx"

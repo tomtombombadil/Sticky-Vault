@@ -10,6 +10,7 @@
 #include "bsp_sticky.h"
 #include "lvgl.h"
 #include "ui_display.h"
+#include "ui_internal.h"
 #include "ui_theme.h"
 
 #define PIN_MIN 4
@@ -25,7 +26,7 @@ static ui_button_cb_t s_on_button;
 #define KEY_CLICK_HZ 3000
 #define KEY_CLICK_MS 6
 
-static void secure_zero(void *p, size_t n)
+void ui_secure_zero(void *p, size_t n)
 {
     volatile uint8_t *v = (volatile uint8_t *)p;
     while (n--) {
@@ -35,7 +36,7 @@ static void secure_zero(void *p, size_t n)
 
 void ui_pin_wipe(void)
 {
-    secure_zero(s_pin, sizeof(s_pin));
+    ui_secure_zero(s_pin, sizeof(s_pin));
     s_pin_len = 0;
 }
 
@@ -50,7 +51,7 @@ void ui_screens_init(void)
 }
 
 // A new screen: white, no scrolling, with a black title bar of white text.
-static lv_obj_t *new_screen(const char *title, lv_coord_t *body_top)
+lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top)
 {
     lv_obj_t *scr = lv_obj_create(NULL);
     lv_obj_set_scrollbar_mode(scr, LV_SCROLLBAR_MODE_OFF);
@@ -73,7 +74,7 @@ static lv_obj_t *new_screen(const char *title, lv_coord_t *body_top)
     return scr;
 }
 
-static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font)
+lv_obj_t *ui_text(lv_obj_t *parent, const char *s, const lv_font_t *font)
 {
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, s);
@@ -82,7 +83,7 @@ static lv_obj_t *text(lv_obj_t *parent, const char *s, const lv_font_t *font)
     return label;
 }
 
-static void show(lv_obj_t *scr)
+void ui_show(lv_obj_t *scr)
 {
     lv_obj_t *old = lv_screen_active();
     lv_screen_load(scr);
@@ -90,6 +91,36 @@ static void show(lv_obj_t *scr)
         lv_obj_delete(old);
     }
     ui_display_request_full_refresh();  // a new page clears any ghosting
+}
+
+// Key grid look: outlined white keys with black text; pressed and "checked"
+// keys inverted (black key, white text). Used by the PIN pad and keyboard.
+void ui_style_keys(lv_obj_t *keys, const lv_font_t *font, lv_coord_t pad, lv_coord_t radius)
+{
+    lv_obj_set_style_bg_opa(keys, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(keys, 0, 0);
+    lv_obj_set_style_pad_all(keys, pad, 0);
+    lv_obj_set_style_pad_gap(keys, pad, 0);
+    lv_obj_set_style_text_font(keys, font, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS);
+    lv_obj_set_style_bg_opa(keys, LV_OPA_COVER, LV_PART_ITEMS);
+    lv_obj_set_style_border_width(keys, 3, LV_PART_ITEMS);
+    lv_obj_set_style_border_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS);
+    lv_obj_set_style_radius(keys, radius, LV_PART_ITEMS);
+    lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);
+    // Pressed and the OK key: inverted (black key, white symbol).
+    lv_obj_set_style_bg_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
+}
+
+void ui_key_click(void)
+{
+    // A tiny click per key: the e-paper takes a moment, the ear doesn't.
+    bsp_buzzer_tone(KEY_CLICK_HZ, KEY_CLICK_MS);
 }
 
 // ------------------------------------------------------------- PIN pad -----
@@ -116,8 +147,7 @@ static void keypad_event(lv_event_t *e)
         return;
     }
     const char *key = lv_buttonmatrix_get_button_text(pad, id);
-    // A tiny click per key: the e-paper takes a moment, the ear doesn't.
-    bsp_buzzer_tone(KEY_CLICK_HZ, KEY_CLICK_MS);
+    ui_key_click();
     ui_pin_screen_set_note("");
     if (strcmp(key, LV_SYMBOL_BACKSPACE) == 0) {
         if (s_pin_len > 0) {
@@ -152,12 +182,12 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     ui_pin_wipe();
     s_on_submit = on_submit;
     lv_coord_t top;
-    lv_obj_t *scr = new_screen("Sticky Vault", &top);
+    lv_obj_t *scr = ui_new_screen("Sticky Vault", &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
     const lv_coord_t pad = 16;
 
-    lv_obj_t *label = text(scr, prompt, &lv_font_montserrat_28);
+    lv_obj_t *label = ui_text(scr, prompt, &lv_font_montserrat_28);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, top + 24);
 
     // PIN boxes: one outlined square per digit slot, filled black when typed.
@@ -176,7 +206,7 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
         s_dots[i] = d;
     }
 
-    s_note = text(scr, "", &lv_font_montserrat_20);
+    s_note = ui_text(scr, "", &lv_font_montserrat_20);
     lv_obj_align(s_note, LV_ALIGN_TOP_MID, 0, row_y + box + 14);
 
     // Dark grey band: separates the entry area from the keypad (accent only).
@@ -193,28 +223,11 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     lv_buttonmatrix_set_button_ctrl(keys, 11, LV_BUTTONMATRIX_CTRL_CHECKED);  // OK key: black
     lv_obj_set_pos(keys, 0, band_y + 12);
     lv_obj_set_size(keys, w, h - band_y - 12);
-    lv_obj_set_style_bg_opa(keys, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(keys, 0, 0);
-    lv_obj_set_style_pad_all(keys, pad, 0);
-    lv_obj_set_style_pad_gap(keys, pad, 0);
-    lv_obj_set_style_text_font(keys, &lv_font_montserrat_48, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS);
-    lv_obj_set_style_bg_opa(keys, LV_OPA_COVER, LV_PART_ITEMS);
-    lv_obj_set_style_border_width(keys, 3, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS);
-    lv_obj_set_style_radius(keys, 14, LV_PART_ITEMS);
-    lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);
-    // Pressed and the OK key: inverted (black key, white symbol).
-    lv_obj_set_style_bg_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_bg_color(keys, ui_grey(UI_BLACK), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(keys, ui_grey(UI_WHITE), LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
+    ui_style_keys(keys, &lv_font_montserrat_48, pad, 14);
     lv_obj_add_event_cb(keys, keypad_event, LV_EVENT_VALUE_CHANGED, NULL);
 
     update_dots();
-    show(scr);
+    ui_show(scr);
 }
 
 // -------------------------------------------------------- message page -----
@@ -233,10 +246,10 @@ void ui_message_screen_show(const char *title, const char *body, const char *but
     s_on_button = on_button;
     s_note = NULL;
     lv_coord_t top;
-    lv_obj_t *scr = new_screen(title, &top);
+    lv_obj_t *scr = ui_new_screen(title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
 
-    lv_obj_t *label = text(scr, body, &lv_font_montserrat_28);
+    lv_obj_t *label = ui_text(scr, body, &lv_font_montserrat_28);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(label, w - 48);
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, 24, top + 32);
@@ -255,13 +268,13 @@ void ui_message_screen_show(const char *title, const char *body, const char *but
     lv_obj_center(btn_label);
     lv_obj_add_event_cb(btn, message_button_event, LV_EVENT_CLICKED, NULL);
 
-    show(scr);
+    ui_show(scr);
 }
 
 // ------------------------------------------------------------ helpers -----
 
 // A big outlined tile button with a label; `filled` = black with white text.
-static lv_obj_t *tile(lv_obj_t *parent, const char *label, const lv_font_t *font, bool filled,
+lv_obj_t *ui_tile(lv_obj_t *parent, const char *label, const lv_font_t *font, bool filled,
                       lv_event_cb_t cb, void *user)
 {
     lv_obj_t *btn = lv_button_create(parent);
@@ -281,7 +294,7 @@ static lv_obj_t *tile(lv_obj_t *parent, const char *label, const lv_font_t *font
     return btn;
 }
 
-static void call_user_cb(lv_event_t *e)
+void ui_call_user_cb(lv_event_t *e)
 {
     ui_button_cb_t cb = (ui_button_cb_t)lv_event_get_user_data(e);
     if (cb != NULL) {
@@ -295,12 +308,12 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
 {
     s_note = NULL;
     lv_coord_t top;
-    lv_obj_t *scr = new_screen("Sticky Vault", &top);
+    lv_obj_t *scr = ui_new_screen("Sticky Vault", &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
     const lv_coord_t pad = 20;
 
-    lv_obj_t *line = text(scr, status != NULL ? status : "", &lv_font_montserrat_20);
+    lv_obj_t *line = ui_text(scr, status != NULL ? status : "", &lv_font_montserrat_20);
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 14);
 
     // 2 x 2 tiles for the parts, a full-width Lock key at the bottom.
@@ -319,62 +332,77 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
         {LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth", actions->bluetooth},
     };
     for (int i = 0; i < 4; i++) {
-        lv_obj_t *t = tile(scr, tiles[i].label, &lv_font_montserrat_28, false, call_user_cb,
+        lv_obj_t *t = ui_tile(scr, tiles[i].label, &lv_font_montserrat_28, false, ui_call_user_cb,
                            (void *)tiles[i].cb);
         lv_obj_set_size(t, tw, th);
         lv_obj_set_pos(t, pad + (i % 2) * (tw + pad), grid_top + (i / 2) * (th + pad));
     }
 
-    lv_obj_t *lock = tile(scr, "Lock", &lv_font_montserrat_28, true, call_user_cb,
+    lv_obj_t *lock = ui_tile(scr, "Lock", &lv_font_montserrat_28, true, ui_call_user_cb,
                           (void *)actions->lock);
     lv_obj_set_size(lock, w - 2 * pad, lock_h);
     lv_obj_align(lock, LV_ALIGN_BOTTOM_MID, 0, -pad);
 
-    show(scr);
+    ui_show(scr);
 }
 
 // ------------------------------------------------------------ 2FA page -----
+// Three accounts a page; < and > keys page through more (no scrolling on
+// e-paper).
 
-#define TOTP_MAX 4
+#define TOTP_PER_PAGE 3
 
 static struct {
     const ui_totp_entry_t *entries;
     size_t count;
+    size_t page;
     ui_clock_cb_t clock;
-    lv_obj_t *code[TOTP_MAX];
-    lv_obj_t *bar[TOTP_MAX];
+    ui_button_cb_t on_back;
+    lv_obj_t *code[TOTP_PER_PAGE];
+    lv_obj_t *bar[TOTP_PER_PAGE];
     lv_obj_t *note;
     lv_timer_t *timer;
 } s_totp;
+
+static size_t totp_pages(void)
+{
+    return s_totp.count == 0 ? 1 : (s_totp.count + TOTP_PER_PAGE - 1) / TOTP_PER_PAGE;
+}
 
 static void totp_update(lv_timer_t *timer)
 {
     (void)timer;
     int64_t now = 0;
     const bool clock_ok = s_totp.clock != NULL && s_totp.clock(&now);
-    lv_label_set_text(s_totp.note, clock_ok ? ""
-                                            : "The clock is not set, so these codes are wrong.\n"
-                                              "Set it from the web flasher page.");
-    for (size_t i = 0; i < s_totp.count; i++) {
+    if (!clock_ok) {
+        lv_label_set_text(s_totp.note, "The clock is not set, so these codes are wrong. "
+                                       "Set it from the web flasher page.");
+    }
+    for (size_t k = 0; k < TOTP_PER_PAGE; k++) {
+        const size_t i = s_totp.page * TOTP_PER_PAGE + k;
+        if (i >= s_totp.count) {
+            break;
+        }
         uint32_t code = 0;
         uint16_t left = 0;
-        char digits[12] = "------";
+        char digits[12] = "--------";
         char shown[16];
         const totp_params_t *p = &s_totp.entries[i].params;
         if (clock_ok && totp_generate(p, now, &code, &left) == ESP_OK) {
             totp_format(code, p->digits, digits, sizeof(digits));
         }
+        digits[p->digits] = 0;
         // "123 456" / "1234 5678": easier to read and type.
         const int half = p->digits / 2;
         snprintf(shown, sizeof(shown), "%.*s %s", half, digits, digits + half);
-        if (strcmp(lv_label_get_text(s_totp.code[i]), shown) != 0) {
-            lv_label_set_text(s_totp.code[i], shown);
+        if (strcmp(lv_label_get_text(s_totp.code[k]), shown) != 0) {
+            lv_label_set_text(s_totp.code[k], shown);
         }
         // Time left in 5-second steps: the screen changes only every 5 s.
         const int32_t steps = (left + 4) / 5;
-        if (lv_bar_get_value(s_totp.bar[i]) != steps) {
-            lv_bar_set_range(s_totp.bar[i], 0, (p->period_s + 4) / 5);
-            lv_bar_set_value(s_totp.bar[i], steps, LV_ANIM_OFF);
+        if (lv_bar_get_value(s_totp.bar[k]) != steps) {
+            lv_bar_set_range(s_totp.bar[k], 0, (p->period_s + 4) / 5);
+            lv_bar_set_value(s_totp.bar[k], steps, LV_ANIM_OFF);
         }
     }
 }
@@ -388,27 +416,64 @@ static void totp_deleted(lv_event_t *e)
     }
 }
 
-void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_button_cb_t on_back)
+static void totp_build(void);
+
+static void totp_page_event(lv_event_t *e)
 {
-    s_note = NULL;
-    if (count > TOTP_MAX) {
-        count = TOTP_MAX;
+    const int step = (int)(intptr_t)lv_event_get_user_data(e);
+    const size_t pages = totp_pages();
+    s_totp.page = (s_totp.page + pages + (size_t)(step + (int)pages)) % pages;
+    totp_build();
+}
+
+// The bottom row: [<] [Home] [>] when there are pages, else just [Home].
+void ui_bottom_row(lv_obj_t *scr, const char *label, ui_button_cb_t on_button, lv_event_cb_t page_cb,
+                   bool paged)
+{
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const lv_coord_t pad = 24, key_h = 96, arrow_w = 110;
+    lv_obj_t *mid = ui_tile(scr, label, &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_button);
+    if (!paged) {
+        lv_obj_set_size(mid, w - 2 * pad, key_h);
+        lv_obj_align(mid, LV_ALIGN_BOTTOM_MID, 0, -pad);
+        return;
+    }
+    lv_obj_set_size(mid, w - 4 * pad - 2 * arrow_w, key_h);
+    lv_obj_align(mid, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    lv_obj_t *prev = ui_tile(scr, LV_SYMBOL_LEFT, &lv_font_montserrat_28, false, page_cb, (void *)(intptr_t)-1);
+    lv_obj_set_size(prev, arrow_w, key_h);
+    lv_obj_align(prev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
+    lv_obj_t *next = ui_tile(scr, LV_SYMBOL_RIGHT, &lv_font_montserrat_28, false, page_cb, (void *)(intptr_t)1);
+    lv_obj_set_size(next, arrow_w, key_h);
+    lv_obj_align(next, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
+}
+
+static void totp_build(void)
+{
+    char title[32];
+    const size_t pages = totp_pages();
+    if (pages > 1) {
+        snprintf(title, sizeof(title), "2FA Codes  %u/%u", (unsigned)(s_totp.page + 1), (unsigned)pages);
+    } else {
+        snprintf(title, sizeof(title), "2FA Codes");
     }
     lv_coord_t top;
-    lv_obj_t *scr = new_screen("2FA Codes", &top);
+    lv_obj_t *scr = ui_new_screen(title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t pad = 24;
-    s_totp.entries = entries;
-    s_totp.count = count;
-    s_totp.clock = clock;
 
     lv_coord_t y = top + 20;
-    for (size_t i = 0; i < count; i++) {
-        lv_obj_t *name = text(scr, entries[i].name, &lv_font_montserrat_28);
+    for (size_t k = 0; k < TOTP_PER_PAGE; k++) {
+        const size_t i = s_totp.page * TOTP_PER_PAGE + k;
+        if (i >= s_totp.count) {
+            break;
+        }
+        lv_obj_t *name = ui_text(scr, s_totp.entries[i].name, &lv_font_montserrat_28);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_size(name, w - 2 * pad, 34);
         lv_obj_set_pos(name, pad, y);
-        s_totp.code[i] = text(scr, "", &lv_font_montserrat_48);
-        lv_obj_set_pos(s_totp.code[i], pad, y + 38);
+        s_totp.code[k] = ui_text(scr, "", &lv_font_montserrat_48);
+        lv_obj_set_pos(s_totp.code[k], pad, y + 38);
 
         // Time left: an outlined bar filled black (no text on it).
         lv_obj_t *bar = lv_bar_create(scr);
@@ -424,40 +489,55 @@ void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_
         lv_obj_set_style_radius(bar, 0, LV_PART_INDICATOR);
         lv_obj_set_style_anim_duration(bar, 0, LV_PART_MAIN);
         lv_bar_set_value(bar, -1, LV_ANIM_OFF);
-        s_totp.bar[i] = bar;
+        s_totp.bar[k] = bar;
 
         y += 150;
-        if (i + 1 < count) {
+        if (k + 1 < TOTP_PER_PAGE && i + 1 < s_totp.count) {
             // Light grey band between entries (separation only).
-            lv_obj_t *band = lv_obj_create(scr);
-            lv_obj_remove_style_all(band);
-            lv_obj_set_size(band, w, 8);
-            lv_obj_set_pos(band, 0, y - 18);
-            lv_obj_set_style_bg_color(band, ui_grey(UI_LIGHT_GREY), 0);
-            lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
+            ui_box(scr, 0, y - 18, w, 8, UI_LIGHT_GREY, 0);
         }
     }
 
-    s_totp.note = text(scr, "", &lv_font_montserrat_20);
+    s_totp.note = ui_text(scr, "", &lv_font_montserrat_20);
     lv_obj_set_width(s_totp.note, w - 2 * pad);
     lv_label_set_long_mode(s_totp.note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_pos(s_totp.note, pad, y);
+    if (s_totp.count == 0) {
+        lv_label_set_text(s_totp.note, "No 2FA codes in the vault yet.\n\n"
+                                       "In KeePassXC: open an entry, then Entry -> TOTP -> Set up TOTP, "
+                                       "and copy the vault to the card again.");
+        lv_obj_set_style_text_font(s_totp.note, &lv_font_montserrat_28, 0);
+    }
 
-    lv_obj_t *back = tile(scr, "Home", &lv_font_montserrat_28, true, call_user_cb, (void *)on_back);
-    lv_obj_set_size(back, w - 2 * pad, 96);
-    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    ui_bottom_row(scr, "Home", s_totp.on_back, totp_page_event, pages > 1);
 
+    if (s_totp.timer != NULL) {
+        lv_timer_delete(s_totp.timer);
+        s_totp.timer = NULL;
+    }
     totp_update(NULL);
     s_totp.timer = lv_timer_create(totp_update, 1000, NULL);
     lv_obj_add_event_cb(scr, totp_deleted, LV_EVENT_DELETE, NULL);
-    show(scr);
+    ui_show(scr);
+}
+
+void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
+                         ui_button_cb_t on_back)
+{
+    s_note = NULL;
+    s_totp.entries = entries;
+    s_totp.count = count;
+    s_totp.clock = clock;
+    s_totp.on_back = on_back;
+    s_totp.page = 0;
+    totp_build();
 }
 
 // --------------------------------------------------------- lock screen -----
 // Shown with a full refresh before sleep: nothing secret, just whose device
 // this is and how to wake it.
 
-static lv_obj_t *box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h,
+lv_obj_t *ui_box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h,
                      uint8_t grey, lv_coord_t radius)
 {
     lv_obj_t *o = lv_obj_create(parent);
@@ -479,10 +559,6 @@ static void build_lock_screen(void)
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
 
-    // Accent bands top and bottom (dark grey, no text on them).
-    box(scr, 0, 0, w, 24, UI_DARK_GREY, 0);
-    box(scr, 0, h - 24, w, 24, UI_DARK_GREY, 0);
-
     // A padlock: shackle (thick black arc) over a black body with a white keyhole.
     const lv_coord_t cx = w / 2, body_w = 200, body_h = 160, body_y = h / 2 - 140;
     lv_obj_t *shackle = lv_arc_create(scr);
@@ -499,17 +575,17 @@ static void build_lock_screen(void)
     lv_obj_set_style_arc_color(shackle, ui_grey(UI_BLACK), LV_PART_MAIN);
     lv_obj_set_style_arc_rounded(shackle, false, LV_PART_MAIN);
     lv_obj_set_style_arc_opa(shackle, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    box(scr, cx - 75, body_y - 15, 26, 30, UI_BLACK, 0);  // shackle legs
-    box(scr, cx + 49, body_y - 15, 26, 30, UI_BLACK, 0);
-    box(scr, cx - body_w / 2, body_y, body_w, body_h, UI_BLACK, 18);
-    box(scr, cx - 18, body_y + 44, 36, 36, UI_WHITE, LV_RADIUS_CIRCLE);
-    box(scr, cx - 8, body_y + 70, 16, 44, UI_WHITE, 4);
+    ui_box(scr, cx - 75, body_y - 15, 26, 30, UI_BLACK, 0);  // shackle legs
+    ui_box(scr, cx + 49, body_y - 15, 26, 30, UI_BLACK, 0);
+    ui_box(scr, cx - body_w / 2, body_y, body_w, body_h, UI_BLACK, 18);
+    ui_box(scr, cx - 18, body_y + 44, 36, 36, UI_WHITE, LV_RADIUS_CIRCLE);
+    ui_box(scr, cx - 8, body_y + 70, 16, 44, UI_WHITE, 4);
 
-    lv_obj_t *title = text(scr, "Sticky Vault", &lv_font_montserrat_48);
+    lv_obj_t *title = ui_text(scr, "Sticky Vault", &lv_font_montserrat_48);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, body_y + body_h + 40);
-    lv_obj_t *locked = text(scr, "Locked", &lv_font_montserrat_28);
+    lv_obj_t *locked = ui_text(scr, "Locked", &lv_font_montserrat_28);
     lv_obj_align_to(locked, title, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
-    lv_obj_t *hint = text(scr, "Press the AI button to wake", &lv_font_montserrat_20);
+    lv_obj_t *hint = ui_text(scr, "Press the AI button to wake", &lv_font_montserrat_20);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -60);
 
     lv_obj_t *old = lv_screen_active();

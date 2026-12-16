@@ -11,6 +11,28 @@ follow that repository's `examples/esp-idf/peripherals` code.
 License: [components/drivers/LICENSE.seeed](components/drivers/LICENSE.seeed)
 (MIT, Copyright (c) 2026 Seeed Studio).
 
+## Argon2 reference implementation (CC0 1.0 or Apache 2.0)
+
+`components/vault/argon2` is copied unchanged from
+[P-H-C/phc-winner-argon2](https://github.com/P-H-C/phc-winner-argon2)
+(commit f57e61e1, 2021-06-25): `include/argon2.h`, `src/argon2.c`, `core.*`,
+`encoding.*`, `ref.c`, `thread.*` and `src/blake2/` (minus the SSE files).
+Copyright 2015 Daniel Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson and
+Samuel Neves. Used under CC0 1.0; license text in
+[components/vault/argon2/LICENSE](components/vault/argon2/LICENSE).
+
+## DEFLATE decoder (MIT)
+
+`components/vault/inflate.c` is a C port of Tom's own decoder from
+[CYD Classic Games](https://github.com/tomtombombadil/CYD-Classic-Games)
+(`src/games/common/inflate.cpp`, MIT).
+
+## Test files
+
+`tools/host_tests/kdbx/*.kdbx` were made with pykeepass (GPL-3.0) by
+`make_fixtures.py`; they are data files, and no pykeepass code is in this
+repository.
+
 ## LVGL (MIT)
 
 Fetched at build time by the ESP-IDF component manager from
