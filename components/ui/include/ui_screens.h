@@ -104,11 +104,21 @@ typedef struct {
     ui_button_cb_t type_login;     // user name, Tab, password, Enter
     ui_button_cb_t type_username;
     ui_button_cb_t type_password;
+    ui_button_cb_t show_qr;        // the Emergency QR page (NULL hides it)
     ui_button_cb_t on_back;
 } ui_entry_actions_t;
 void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t *actions);
 // A short line in the title bar, e.g. "Typed" ("" clears it).
 void ui_entry_screen_set_note(const char *note);
+
+// ---- Emergency QR (ui_vault_screens.c) ----
+// A big QR code of `payload` (a password, or a Wi-Fi join string) with
+// `title` and `caption` beside it. The page closes by itself after
+// UI_QR_SECONDS (calls on_close), or on its Close key. Only the QR's pixels
+// are kept, zeroed when the page goes; wipe your own copy of `payload`.
+// Returns false (nothing shown) when the payload doesn't fit a QR code.
+#define UI_QR_SECONDS 15
+bool ui_qr_screen_show(const char *title, const char *caption, const char *payload, ui_button_cb_t on_close);
 
 // ---- New password generator (ui_vault_screens.c) ----
 

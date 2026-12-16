@@ -262,12 +262,17 @@ int main(int argc, char **argv)
     shot(dir, "passwords_empty");
 
     const ui_entry_view_t view = {"Bank & <Co>", "tom", "p@ss word!", "https://bank.example/login", "Finance"};
-    const ui_entry_actions_t entry_actions = {on_button, on_button, on_button, on_button};
+    const ui_entry_actions_t entry_actions = {on_button, on_button, on_button, on_button, on_button};
     ui_entry_screen_show(&view, &entry_actions);
     shot(dir, "entry");
     lv_obj_send_event(find_button(lv_screen_active(), "Show\nPassword"), LV_EVENT_CLICKED, NULL);
     ui_entry_screen_set_note("No computer connected");
     shot(dir, "entry_shown");
+    ui_qr_screen_show("Bank & <Co>", "The password, for a phone's camera to read.", "p@ss word!", on_button);
+    shot(dir, "qr_password");
+    ui_qr_screen_show("Home Wi-Fi", "Point a phone's camera at it to join the Wi-Fi \"Bombadil House\".",
+                      "WIFI:T:WPA;S:Bombadil House;P:correct horse battery staple 9!;;", on_button);
+    shot(dir, "qr_wifi");
 
     static const ui_bluetooth_actions_t bt = {bt_view, on_button, on_select, on_button, on_button, on_button,
                                               on_button};

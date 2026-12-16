@@ -162,6 +162,15 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   types. Shown big, typed with Type It. Nothing saved (the vault is read
   only); wiped on leaving and by the wipe hook.
 
+## Emergency QR (v0.14.0)
+- "QR Code" key on a password's page (`show_qr` in `main/app.c`,
+  `ui_qr_screen_show`): the password as a QR code, or a Wi-Fi join code
+  (`WIFI:T:WPA;S:..;P:..;;`, `\ ; , : "` escaped) when the entry's URL is
+  `wifi:<network name>`. Closes itself after `UI_QR_SECONDS` (15) so it
+  doesn't stay on the e-paper. Encoded with LVGL's bundled qrcodegen into
+  our own L8 canvas (not `lv_qrcode`, which keeps an unzeroed copy of the
+  data); stack buffers and pixels are zeroed. Up to QR version 10.
+
 ## Clock
 - 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`
   over USB serial (`main/console.c`, answer `time ok`). BLE time sync and

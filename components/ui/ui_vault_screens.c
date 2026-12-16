@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "src/libs/qrcode/qrcodegen.h"
 #include "ui_internal.h"
 #include "ui_screens.h"
 #include "ui_theme.h"
@@ -505,19 +506,22 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
     if (!entry->password[0]) s_view.password = NULL;
 
     // Keys, one row in landscape: [Type Login] [Type User Name]
-    // [Type Password] [Show Password] [Back]. Portrait: the Type keys in a
-    // row above [Show Password] and [Back].
-    entry_key_t keys[5];
+    // [Type Password] [Show Password] [QR Code] [Back]. Portrait: the Type
+    // keys in a row above [Show Password] [QR Code] [Back].
+    entry_key_t keys[6];
     size_t n = 0, n_type = 0;
     if (actions->type_login) keys[n++] = (entry_key_t){"Type\nLogin", ui_call_user_cb, (void *)actions->type_login, false};
     if (actions->type_username && entry->username[0]) {
-        keys[n++] = (entry_key_t){"Type\nUser Name", ui_call_user_cb, (void *)actions->type_username, false};
+        keys[n++] = (entry_key_t){"Type\nUser", ui_call_user_cb, (void *)actions->type_username, false};
     }
     if (actions->type_password && entry->password[0]) {
         keys[n++] = (entry_key_t){"Type\nPassword", ui_call_user_cb, (void *)actions->type_password, false};
     }
     n_type = n;
     if (entry->password[0]) keys[n++] = (entry_key_t){"Show\nPassword", view_show_event, NULL, false};
+    if (actions->show_qr && entry->password[0]) {
+        keys[n++] = (entry_key_t){"QR\nCode", ui_call_user_cb, (void *)actions->show_qr, false};
+    }
     keys[n++] = (entry_key_t){"Back", ui_call_user_cb, (void *)actions->on_back, true};
 
     const lv_coord_t key_h = wide ? 72 : 88, gap = 12;
@@ -638,4 +642,122 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
     s_gen.note = ui_bar_note(scr);
     lv_obj_add_event_cb(scr, gen_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);
+}
+
+// ------------------------------------------------------ emergency QR -------
+// The QR code is drawn into our own L8 canvas buffer (never LVGL's
+// lv_qrcode, which keeps a plain copy of the data and frees it unzeroed);
+// the encoder's buffers are on the stack and zeroed. The page closes itself
+// after UI_QR_SECONDS so the code doesn't stay on the e-paper.
+
+#define QR_MAX_VERSION 10  // 57 modules: up to ~210 characters at ECC M.
+
+static struct {
+    lv_obj_t *screen;
+    lv_obj_t *canvas;
+    uint8_t *pixels;
+    size_t pixels_len;
+    lv_timer_t *timer;
+    ui_button_cb_t on_close;
+} s_qr;
+
+static void qr_deleted(lv_event_t *e)
+{
+    if (lv_event_get_current_target(e) != s_qr.screen) return;
+    s_qr.screen = NULL;
+    if (s_qr.timer != NULL) {
+        lv_timer_delete(s_qr.timer);
+        s_qr.timer = NULL;
+    }
+    if (s_qr.pixels != NULL) {
+        ui_secure_zero(s_qr.pixels, s_qr.pixels_len);
+        lv_free(s_qr.pixels);
+        s_qr.pixels = NULL;
+    }
+    s_qr.canvas = NULL;
+}
+
+static void qr_timeout(lv_timer_t *t)
+{
+    // Delete the one-shot timer first: on_close replaces this page, whose
+    // delete handler would otherwise delete it again.
+    lv_timer_delete(t);
+    s_qr.timer = NULL;
+    if (s_qr.on_close) s_qr.on_close();
+}
+
+bool ui_qr_screen_show(const char *title, const char *caption, const char *payload, ui_button_cb_t on_close)
+{
+    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_MAX_VERSION)];
+    uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(QR_MAX_VERSION)];
+    const bool ok = qrcodegen_encodeText(payload, temp, qr, qrcodegen_Ecc_MEDIUM, 1, QR_MAX_VERSION,
+                                         qrcodegen_Mask_AUTO, true);
+    ui_secure_zero(temp, sizeof(temp));
+    if (!ok) {
+        ui_secure_zero(qr, sizeof(qr));
+        return false;
+    }
+
+    lv_coord_t top;
+    lv_obj_t *scr = ui_new_screen("QR Code", &top);
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
+    const bool wide = ui_landscape();
+    const lv_coord_t pad = 16, key_h = wide ? 72 : 88;
+
+    // Landscape: the code as big as fits on the left, text and Close on
+    // the right. Portrait: the code on top, text and Close below.
+    const lv_coord_t room = wide ? h - top - 2 * pad : w - 2 * pad;
+    const int modules = qrcodegen_getSize(qr) + 8;  // 4-module quiet zone each side
+    const int scale = room / modules;
+    const lv_coord_t side = (lv_coord_t)(scale * modules);
+    s_qr.pixels_len = (size_t)side * (size_t)side;
+    s_qr.pixels = lv_malloc(s_qr.pixels_len);
+    if (s_qr.pixels == NULL || scale < 2) {
+        if (s_qr.pixels != NULL) lv_free(s_qr.pixels);
+        s_qr.pixels = NULL;
+        ui_secure_zero(qr, sizeof(qr));
+        lv_obj_delete(scr);
+        return false;
+    }
+    for (lv_coord_t y = 0; y < side; y++) {
+        const int my = y / scale - 4;
+        for (lv_coord_t x = 0; x < side; x++) {
+            const int mx = x / scale - 4;
+            s_qr.pixels[(size_t)y * (size_t)side + (size_t)x] = qrcodegen_getModule(qr, mx, my) ? 0x00 : 0xFF;
+        }
+    }
+    ui_secure_zero(qr, sizeof(qr));
+
+    s_qr.canvas = lv_canvas_create(scr);
+    lv_canvas_set_buffer(s_qr.canvas, s_qr.pixels, side, side, LV_COLOR_FORMAT_L8);
+    const lv_coord_t qr_x = wide ? pad : (w - side) / 2, qr_y = top + pad;
+    lv_obj_set_pos(s_qr.canvas, qr_x, qr_y);
+
+    const lv_coord_t text_x = wide ? qr_x + side + 2 * pad : pad;
+    const lv_coord_t text_w = w - text_x - pad;
+    lv_coord_t y = wide ? top + pad + 8 : qr_y + side + pad;
+    lv_obj_t *heading = ui_text(scr, title, &lv_font_montserrat_28);
+    lv_label_set_long_mode(heading, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(heading, text_w);
+    lv_obj_set_pos(heading, text_x, y);
+    lv_obj_update_layout(heading);
+    y += lv_obj_get_height(heading) + 12;
+    char closes[224];
+    snprintf(closes, sizeof(closes), "%s\n\nCloses by itself in %d seconds.", caption, UI_QR_SECONDS);
+    lv_obj_t *body = ui_text(scr, closes, &lv_font_montserrat_20);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(body, text_w);
+    lv_obj_set_pos(body, text_x, y);
+
+    lv_obj_t *key = ui_tile(scr, "Close", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_close);
+    lv_obj_set_size(key, wide ? text_w : w - 2 * pad, key_h);
+    lv_obj_set_pos(key, text_x, h - pad - key_h);
+
+    s_qr.on_close = on_close;
+    s_qr.screen = scr;
+    s_qr.timer = lv_timer_create(qr_timeout, UI_QR_SECONDS * 1000, NULL);
+    lv_obj_add_event_cb(scr, qr_deleted, LV_EVENT_DELETE, NULL);
+    ui_show(scr);
+    return true;
 }

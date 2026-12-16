@@ -13,11 +13,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "bsp_sticky.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "kdbx.h"
 #include "totp.h"
 #include "ui_display.h"
 #include "ui_screens.h"
@@ -385,6 +387,61 @@ static void type_password(void)
     if (e != NULL) ui_entry_screen_set_note(app_type(e->password, NULL, NULL, NULL));
 }
 
+static void show_entry_again(void);
+
+// Escapes \ ; , : " for a Wi-Fi QR field. False if it doesn't fit.
+static bool wifi_escape(char *out, size_t out_len, size_t *pos, const char *in)
+{
+    for (; *in; in++) {
+        const bool special = strchr("\\;,:\"", *in) != NULL;
+        if (*pos + (special ? 2 : 1) >= out_len) return false;
+        if (special) out[(*pos)++] = '\\';
+        out[(*pos)++] = *in;
+    }
+    out[*pos] = '\0';
+    return true;
+}
+
+// Emergency QR: the entry's password as a QR code for a phone's camera, or,
+// when the entry's URL is "wifi:<network name>", a Wi-Fi code the phone
+// joins with. The page closes itself after UI_QR_SECONDS.
+static void show_qr(void)
+{
+    const kp_entry_t *e = vault_entry(s_list_index);
+    if (e == NULL || !e->password[0]) return;
+    char payload[256];
+    char caption[96];
+    bool fits = true;
+    const bool wifi = strncasecmp(e->url, "wifi:", 5) == 0 && e->url[5] != '\0';
+    if (wifi) {
+        size_t pos = 0;
+        strcpy(payload, "WIFI:T:WPA;S:");
+        pos = strlen(payload);
+        fits = wifi_escape(payload, sizeof(payload), &pos, e->url + 5);
+        if (fits && pos + 3 < sizeof(payload)) {
+            strcpy(payload + pos, ";P:");
+            pos += 3;
+            fits = wifi_escape(payload, sizeof(payload), &pos, e->password);
+        } else {
+            fits = false;
+        }
+        if (fits && pos + 2 < sizeof(payload)) {
+            strcpy(payload + pos, ";;");
+        } else {
+            fits = false;
+        }
+        snprintf(caption, sizeof(caption), "Point a phone's camera at it to join the Wi-Fi \"%.40s\".", e->url + 5);
+    } else {
+        fits = strlen(e->password) < sizeof(payload);
+        if (fits) strcpy(payload, e->password);
+        snprintf(caption, sizeof(caption), "The password, for a phone's camera to read.");
+    }
+    const bool shown = fits && ui_qr_screen_show(e->title[0] ? e->title : "(no title)", caption, payload,
+                                                 show_entry_again);
+    kdbx_wipe(payload, sizeof(payload));
+    if (!shown) ui_entry_screen_set_note("Too long for a QR code");
+}
+
 static void show_entry(size_t index)
 {
     const kp_entry_t *e = vault_entry(index);
@@ -397,9 +454,15 @@ static void show_entry(size_t index)
         .type_login = type_login,
         .type_username = type_username,
         .type_password = type_password,
+        .show_qr = show_qr,
         .on_back = show_passwords,
     };
     ui_entry_screen_show(&view, &actions);
+}
+
+static void show_entry_again(void)
+{
+    show_entry(s_list_index);
 }
 
 static void show_passwords(void)
