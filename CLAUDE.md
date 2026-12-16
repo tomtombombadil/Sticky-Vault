@@ -13,6 +13,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   access to this repo (2026-12-16: push, releases, whatever the work
   needs) and said "Please stop asking me for permission every time":
   merge a PR once its build passes, then tell him what landed. Don't ask.
+- Don't wait on builds, the flasher or his hardware tests (Tom,
+  2026-12-16: "Continue development while we're waiting"): start the next
+  roadmap item at once and merge each finished piece when green. Stop only
+  for choices that are his.
 - The license is MIT. Copy only MIT/BSD/Apache/zlib/public-domain code and
   list it in `THIRD_PARTY_NOTICES.md`.
 
@@ -103,6 +107,24 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.
+
+## Bluetooth keyboard (v0.8.0)
+- `components/ble`: `ble_keyboard.c` (NimBLE + esp_hid, HID report ID 1,
+  8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
+  `tools/host_tests/test_keymap.c`: every printable ASCII types on every
+  layout). Adding a layout = a table there plus a test.
+- Security: LE Secure Connections, display-only passkey (MITM), bonding.
+  Pairing is refused unless the Bluetooth page's 2-minute window is open
+  (`ble_keyboard_pair`); leaving the page closes it. Text is typed only over a
+  bonded + encrypted + authenticated link; an unsecured link is dropped
+  after 20 s. Max 3 computers (oldest dropped). The typed copy is wiped after
+  typing and by the wipe hook; never log what is typed.
+- The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
+  fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
+  when they differ. Type notes ("Typed", "No computer connected") go in the
+  title bar (`ui_bar_note`).
+- Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
+  types the digits only (no Enter).
 
 ## Clock
 - 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`

@@ -31,6 +31,13 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 
 - NimBLE as a BLE HID keyboard + consumer control, LE Secure Connections with
   passkey (MITM) bonding, up to 3 saved computers, switched from the status bar.
+- Built (v0.8.0): keyboard only (no consumer control yet). Pairing only while
+  the Bluetooth page's 2-minute window is open, the Sticky shows a 6-digit
+  passkey (display only, MITM); up to 3 bonds, the oldest dropped; text is
+  typed only over a bonded, encrypted, authenticated link; a link that isn't
+  secure within 20 s is dropped. One computer connected at a time (the one
+  that reconnects first). Layouts US, UK, German, French (dead keys typed as
+  dead key + Space); Normal (15 ms) or Slow (60 ms) key timing.
 - Keyboard layouts US-ANSI, UK-ISO, DE-QWERTZ (FR-AZERTY suggested too), and
   a settable delay between keys for slow remote sessions.
 - One-tap auto-type (`Username` Tab `Password` Enter), live TOTP typing,

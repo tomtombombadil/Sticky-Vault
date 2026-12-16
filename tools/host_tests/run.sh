@@ -45,3 +45,8 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
    "$HERE/test_files.c" "$ROOT/main/files.c" "$V/kdbx.c" "$V/inflate.c" \
    "$OUT/argon2.a" "$OUT/libmbedcrypto.a" -o "$OUT/test_files"
 "$OUT/test_files" "$HERE/kdbx"
+
+# Keyboard layouts (components/ble/keymap.c).
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/ble/include" \
+   "$HERE/test_keymap.c" "$ROOT/components/ble/keymap.c" -o "$OUT/test_keymap"
+"$OUT/test_keymap"

@@ -31,6 +31,8 @@ void ui_key_click(void);
 void ui_secure_zero(void *p, size_t n);
 // The bottom row: a black key (`label`), with < > page keys when `paged`
 // (page_cb gets -1 / +1 as user data).
+// A label at the right end of the title bar (white text), initially empty.
+lv_obj_t *ui_bar_note(lv_obj_t *scr);
 void ui_bottom_row(lv_obj_t *scr, const char *label, ui_button_cb_t on_button, lv_event_cb_t page_cb,
                    bool paged);
 

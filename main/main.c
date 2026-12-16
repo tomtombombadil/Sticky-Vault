@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <time.h>
 
+#include "ble_keyboard.h"
 #include "bsp_sticky.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -78,6 +79,9 @@ void app_main(void)
         ui_unlock();
     } else {
         ESP_LOGE(TAG, "screen did not start");
+    }
+    if (ble_keyboard_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }
     bsp_buzzer_tone(2000, 40);
 

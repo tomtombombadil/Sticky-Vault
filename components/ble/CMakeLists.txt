@@ -1,3 +1,4 @@
-# NimBLE HID keyboard + consumer control, bonding, and time sync.
-# Interface only so far.
-idf_component_register(INCLUDE_DIRS "include" REQUIRES bt)
+# NimBLE HID keyboard (pairing with a passkey, bonding) and keymaps.
+idf_component_register(SRCS "keymap.c" "ble_keyboard.c"
+                       INCLUDE_DIRS "include"
+                       REQUIRES bt esp_hid nvs_flash esp_timer board)

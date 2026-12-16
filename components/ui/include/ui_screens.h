@@ -55,8 +55,12 @@ typedef struct {
 // Fills *now (UTC seconds) and returns true if the clock is set.
 typedef bool (*ui_clock_cb_t)(int64_t *now);
 
+// `on_type` (may be NULL): a tap on an account's row; its index is passed.
+typedef void (*ui_index_cb_t)(size_t index);
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_button_cb_t on_back);
+                         ui_index_cb_t on_type, ui_button_cb_t on_back);
+// A short line in the title bar, e.g. "Typed GitHub" ("" clears it).
+void ui_totp_screen_set_note(const char *note);
 
 // ---- Vault screens (ui_vault_screens.c) ----
 
@@ -89,7 +93,44 @@ typedef struct {
     const char *url;
     const char *group;
 } ui_entry_view_t;
-void ui_entry_screen_show(const ui_entry_view_t *entry, ui_button_cb_t on_back);
+// The Type keys send the entry to the paired computer (the app does the
+// typing; NULL hides a key). on_back is the black Back key.
+typedef struct {
+    ui_button_cb_t type_login;     // user name, Tab, password, Enter
+    ui_button_cb_t type_username;
+    ui_button_cb_t type_password;
+    ui_button_cb_t on_back;
+} ui_entry_actions_t;
+void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t *actions);
+// A short line in the title bar, e.g. "Typed" ("" clears it).
+void ui_entry_screen_set_note(const char *note);
+
+// ---- Bluetooth page (ui_bluetooth_screen.c) ----
+
+#define UI_BT_MAX_HOSTS 3
+
+// What the page shows. Strings must stay valid until the next view call.
+typedef struct {
+    const char *status;   // a sentence or two about the link
+    const char *passkey;  // "123 456" in big digits while pairing, or NULL
+    size_t host_count;    // saved computers
+    const char *host[UI_BT_MAX_HOSTS];  // a line or two each
+    bool host_connected[UI_BT_MAX_HOSTS];
+    bool pairing;         // the pair key reads "Stop Pairing"
+    const char *layout;   // keyboard layout name, e.g. "US English"
+    bool slow;            // slower typing
+} ui_bluetooth_view_t;
+
+typedef struct {
+    void (*view)(ui_bluetooth_view_t *out);  // polled twice a second
+    ui_button_cb_t pair;                     // start / stop pairing
+    ui_index_cb_t forget;                    // forget saved computer i
+    ui_button_cb_t next_layout;
+    ui_button_cb_t toggle_speed;
+    ui_button_cb_t on_back;
+} ui_bluetooth_actions_t;
+
+void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
 
 // Register the wipe hook and the lock screen with the board. Call once.
 void ui_screens_init(void);
