@@ -228,6 +228,13 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
 - Web flasher (Tom, 2026-12-16: "like the other CYD projects"):
   https://tomtombombadil.github.io/Sticky-Vault/ - `web/index.html` +
   `tools/make_site.py`, deployed by CI's `pages` job on every push to main
-  with the merged factory image (ESP Web Tools, chipFamily ESP32-S3).
+  (ESP Web Tools, chipFamily ESP32-S3) with the SEPARATE pieces from
+  `flash_args` (bootloader, partition table, OTA data, app) and no erase
+  offer - never the merged factory image: merge_bin fills the gap at 0x9000
+  (NVS) with 0xFF, which wiped the PIN set-up, device key, pairings and
+  settings on every update (fixed v0.15.1; Tom, 2026-12-16: a reflash must
+  keep the PIN - asking for the old one is right, a new one is not).
+  `make_site.py` refuses a piece that overlaps NVS. A new PIN always needs
+  the master password (`vault_set_pin` only after `vault_unlock_password`).
   Keep its "What this build does" list current with each change.
 - Bump `VERSION` (semantic versioning) with every firmware change on main.

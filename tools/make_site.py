@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """Assemble the web flasher site (GitHub Pages) from web/ and a built firmware.
 
-Usage: make_site.py --bin <sticky-vault-factory.bin> --version <x.y.z> --out <dir>
+Usage: make_site.py --bin <sticky-vault-factory.bin> --flash-args <build/flash_args>
+                    --version <x.y.z> --out <dir>
+
+The flasher writes the separate pieces from flash_args (bootloader, partition
+table, OTA data, app), never the merged factory image: merge_bin fills the
+gaps between pieces with 0xFF, and the gap at 0x9000 is the NVS partition, so
+flashing the merged image would wipe the PIN set-up, the device key,
+Bluetooth pairings and settings on every update (Tom, 2026-12-16: a reflash
+must keep the PIN).
 """
 import argparse
 import json
@@ -24,6 +32,7 @@ def macro_defaults():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", required=True)
+    ap.add_argument("--flash-args", required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -34,6 +43,25 @@ def main():
     (out / "firmware").mkdir(parents=True)
     shutil.copy(args.bin, out / "firmware" / "sticky-vault-factory.bin")
 
+    # "0x20000 sticky_vault.bin" lines, paths relative to flash_args.
+    fa = Path(args.flash_args)
+    parts = []
+    for line in fa.read_text(encoding="utf-8").splitlines():
+        bits = line.split()
+        if len(bits) == 2 and bits[0].startswith("0x"):
+            src = fa.parent / bits[1]
+            name = Path(bits[1]).name
+            shutil.copy(src, out / "firmware" / name)
+            parts.append({"path": "firmware/" + name, "offset": int(bits[0], 16)})
+    parts.sort(key=lambda p: p["offset"])
+    nvs_start, nvs_end = 0x9000, 0x1A000  # nvs + nvs_keys + phy_init (partitions.csv)
+    for p in parts:
+        size = (out / p["path"]).stat().st_size
+        if p["offset"] < nvs_end and p["offset"] + size > nvs_start:
+            raise SystemExit(f"{p['path']} would overwrite NVS")
+    if not any(p["offset"] == 0 for p in parts) or len(parts) < 3:
+        raise SystemExit("flash_args is missing pieces")
+
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     (out / "index.html").write_text(html.replace("__VERSION__", args.version)
                                        .replace("__SAMPLE_MACROS__", macro_defaults()), encoding="utf-8")
@@ -41,10 +69,11 @@ def main():
     manifest = {
         "name": "Sticky Vault",
         "version": args.version,
-        "new_install_prompt_erase": True,
+        # No "erase" offer: an update keeps NVS (PIN set-up, pairings, settings).
+        "new_install_prompt_erase": False,
         "builds": [{
             "chipFamily": "ESP32-S3",
-            "parts": [{"path": "firmware/sticky-vault-factory.bin", "offset": 0}],
+            "parts": parts,
         }],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
