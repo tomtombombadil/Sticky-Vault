@@ -8,6 +8,7 @@
 // and nothing secret is ever printed.
 #include "console.h"
 #include "files.h"
+#include "owner.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,7 @@ static void handle_line(char *line)
         ESP_LOGI(TAG, "clock set over USB");
         return;
     }
+    if (owner_handle(line)) return;
     files_handle(line);
 }
 

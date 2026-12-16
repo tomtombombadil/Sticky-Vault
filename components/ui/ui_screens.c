@@ -637,6 +637,15 @@ lv_obj_t *ui_box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_
     return o;
 }
 
+static char s_owner_name[64];
+static char s_owner_contact[64];
+
+void ui_set_owner(const char *name, const char *contact)
+{
+    snprintf(s_owner_name, sizeof s_owner_name, "%s", name != NULL ? name : "");
+    snprintf(s_owner_contact, sizeof s_owner_contact, "%s", contact != NULL ? contact : "");
+}
+
 static void build_lock_screen(void)
 {
     lv_obj_t *scr = lv_obj_create(NULL);
@@ -649,9 +658,11 @@ static void build_lock_screen(void)
     // A padlock: shackle (thick black arc) over a black body with a white
     // keyhole. Landscape: the padlock on the left, the words on the right.
     const bool wide = w > h;
+    const bool owner = s_owner_name[0] || s_owner_contact[0];
+    const lv_coord_t lift = owner ? (wide ? 60 : 80) : 0;  // room for the owner lines
     const lv_coord_t body_w = 200, body_h = 160;
     const lv_coord_t cx = wide ? w / 4 + 20 : w / 2;
-    const lv_coord_t body_y = wide ? (h - body_h) / 2 + 40 : h / 2 - 140;
+    const lv_coord_t body_y = (wide ? (h - body_h) / 2 + 40 : h / 2 - 140) - lift;
     lv_obj_t *shackle = lv_arc_create(scr);
     lv_obj_remove_style(shackle, NULL, LV_PART_KNOB);
     lv_obj_set_style_bg_opa(shackle, LV_OPA_TRANSP, 0);
@@ -677,13 +688,46 @@ static void build_lock_screen(void)
     lv_obj_t *hint = ui_text(scr, "Tap the AI button to wake", &lv_font_montserrat_20);
     if (wide) {
         const lv_coord_t tx = w / 2 + 10;
-        lv_obj_set_pos(title, tx, h / 2 - 80);
-        lv_obj_set_pos(locked, tx, h / 2 - 10);
-        lv_obj_set_pos(hint, tx, h / 2 + 50);
+        lv_obj_set_pos(title, tx, h / 2 - 80 - lift);
+        lv_obj_set_pos(locked, tx, h / 2 - 10 - lift);
+        lv_obj_set_pos(hint, tx, h / 2 + 50 - lift);
     } else {
         lv_obj_align(title, LV_ALIGN_TOP_MID, 0, body_y + body_h + 40);
         lv_obj_align_to(locked, title, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
-        lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -60);
+        lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -60 - 2 * lift);
+    }
+
+    // Whose it is, along the bottom: a black rule, then up to three lines
+    // ("Property of <name>." / "Please contact if found:" / <contact>).
+    if (owner) {
+        char name_line[96];
+        snprintf(name_line, sizeof name_line, "Property of %s.", s_owner_name);
+        const char *lines[3];
+        const lv_font_t *fonts[3];
+        int n = 0;
+        if (s_owner_name[0]) {
+            lines[n] = name_line;
+            fonts[n++] = &lv_font_montserrat_28;
+        }
+        if (s_owner_contact[0]) {
+            lines[n] = "Please contact if found:";
+            fonts[n++] = &lv_font_montserrat_20;
+            lines[n] = s_owner_contact;
+            fonts[n++] = &lv_font_montserrat_28;
+        }
+        const lv_coord_t pad = 24;
+        lv_coord_t total = 0;
+        for (int k = 0; k < n; k++) total += lv_font_get_line_height(fonts[k]) + 4;
+        lv_coord_t y = h - 16 - total;
+        ui_box(scr, pad, y - 16, w - 2 * pad, 4, UI_BLACK, 0);
+        for (int k = 0; k < n; k++) {
+            lv_obj_t *t = ui_text(scr, lines[k], fonts[k]);
+            lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_size(t, w - 2 * pad, lv_font_get_line_height(fonts[k]));
+            lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_pos(t, pad, y);
+            y += lv_font_get_line_height(fonts[k]) + 4;
+        }
     }
 
     lv_obj_t *old = lv_screen_active();

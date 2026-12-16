@@ -68,8 +68,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   (fingerprint) are the same, so the slow KDF runs only after the file
   changed. Until flash encryption is on, someone with the device and
   tools can read NVS - tell Tom before calling it production-ready.
-- Owner details on the lock screen and Bluetooth presence as a second
-  factor are planned (docs/SPEC.md "Planned").
+- Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
+  `owner`, set over USB from the flasher page; `ui_set_owner()`. Bluetooth
+  presence as a second factor is planned (docs/SPEC.md "Planned").
 
 ## Screen design (Tom, 2026-12-16)
 - Mostly **black and white**. Light / dark grey only as accents, highlights
