@@ -84,7 +84,7 @@ static void host_name(int index, const uint8_t addr[6], char *out, size_t len)
 
 #define PRESENCE_NS "unlock"
 #define NEARBY_SEEN_S 30     // phones advertise every few seconds; some less in a pocket
-#define PRESENCE_GONE_S 60   // auto lock after this long without them
+#define PRESENCE_GONE_S 15   // auto lock after this long without them (Tom: lock soon after he walks away)
 static int8_t s_presence = -1;  // -1 = not read yet
 static int64_t s_notice_until;  // a short notice replaces the status until then
 static const char *s_notice;
@@ -376,7 +376,7 @@ static void fill_nearby(ui_bluetooth_view_t *v)
         snprintf(s_near_status, sizeof s_near_status, "%s The master password always works.",
                  mode == 1 ? "The PIN works only while a trusted device is nearby."
                            : "The PIN works only while a trusted device is nearby, and the Sticky locks itself "
-                             "a minute after they are all gone.");
+                             "15 seconds after they are all gone.");
     }
     if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
         snprintf(s_near_status, sizeof s_near_status, "%s", s_notice);
@@ -411,7 +411,7 @@ static void toggle_presence(void)
     set_presence(next);
     notice(next == 0   ? "The PIN now unlocks the Sticky anywhere."
            : next == 1 ? "The PIN now unlocks only while a trusted device is nearby. The master password always works."
-                       : "Also locks itself a minute after your trusted devices are all gone.");
+                       : "Also locks itself 15 seconds after your trusted devices are all gone.");
 }
 
 static void found_item(size_t i, const char **title, const char **detail)
