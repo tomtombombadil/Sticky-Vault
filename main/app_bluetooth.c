@@ -125,8 +125,9 @@ static void set_presence(int mode)
 
 void app_presence_tick(void)
 {
-    // Listen only while it matters: unlock needs it, or the page shows it.
-    ble_nearby_want_scan(app_presence_required() || s_nearby_open);
+    // Listen only while it matters: unlock needs a listened-for device, or
+    // the page shows them. Connect Phones need no scan: their link says.
+    ble_nearby_want_scan((app_presence_required() && ble_nearby_needs_scan()) || s_nearby_open);
     if (presence_mode() != 2 || !app_presence_required() || !vault_is_unlocked()) return;
     if (!ble_nearby_any_seen(PRESENCE_GONE_S)) {
         ESP_LOGI("presence", "no trusted device for %d s: locking", PRESENCE_GONE_S);
@@ -339,8 +340,9 @@ static void ago(int32_t s, char *out, size_t len)
         snprintf(out, len, "Not heard yet");
     } else if (s <= NEARBY_SEEN_S) {
         snprintf(out, len, "Near now");
-    } else if (s < 120) {
-        snprintf(out, len, "Heard %d s ago", (int)s);
+    } else if (s < 60) {
+        // Not to the second: each change would be an e-paper refresh.
+        snprintf(out, len, "Heard under a minute ago");
     } else if (s < 2 * 3600) {
         snprintf(out, len, "Heard %d min ago", (int)(s / 60));
     } else {

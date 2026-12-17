@@ -340,7 +340,11 @@ esp_err_t touch_start()
         return ESP_FAIL;
     }
     ESP_LOGI(kTag, "GT911 ready at 0x%02X", s_touch.address());
-    return xTaskCreatePinnedToCore(touch_task, "touch", 4096, nullptr, 6, nullptr, 0) == pdPASS
+    // Core 1 (v0.18.6): core 0 runs Bluetooth (radio + NimBLE host at high
+    // priority), and a busy radio there could hold off the 10 ms touch poll
+    // long enough to miss a quick tap (Tom, v0.18.4: taps "often
+    // unresponsive"). Above LVGL (3) on core 1, so a long redraw can't either.
+    return xTaskCreatePinnedToCore(touch_task, "touch", 4096, nullptr, 6, nullptr, 1) == pdPASS
                ? ESP_OK
                : ESP_ERR_NO_MEM;
 }

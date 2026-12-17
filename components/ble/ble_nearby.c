@@ -47,6 +47,8 @@ static int8_t s_rssi[BLE_NEARBY_MAX];
 static bool s_linked_now[BLE_NEARBY_MAX];  // a connected phone's link is up
 static found_t s_found[BLE_NEARBY_FOUND_MAX];
 static bool s_ready, s_want, s_scanning;
+#define SCAN_SESSION_US (5LL * 1000000)
+static int64_t s_scan_started;  // the scan session's start (duplicate filter)
 
 static void save(void)
 {
@@ -348,6 +350,17 @@ static void scan_update(void)
 {
     if (!s_ready) return;
     const bool want = s_want && !s_paused;
+    const int64_t now = esp_timer_get_time();
+    // v0.18.6: the radio reports each device once per scan session (its
+    // duplicate filter), and the session restarts every 5 s, so a device is
+    // still heard every 5 s. v0.16-v0.18.5 passed every advertisement up
+    // (filter off): in a busy room hundreds a second, each checked with AES
+    // against every phone's key on the Bluetooth core - the same core the
+    // touch screen was read on (Tom, v0.18.4: taps "often unresponsive").
+    if (want && s_scanning && now - s_scan_started > SCAN_SESSION_US) {
+        ble_gap_disc_cancel();
+        s_scanning = false;
+    }
     if (want && !s_scanning) {
         // Passive and light: listen 30 ms of every 100 ms.
         const struct ble_gap_disc_params params = {
@@ -356,11 +369,12 @@ static void scan_update(void)
             .filter_policy = 0,
             .limited = 0,
             .passive = 1,
-            .filter_duplicates = 0,
+            .filter_duplicates = 1,
         };
         const int rc = ble_gap_disc(BLE_OWN_ADDR_PUBLIC, BLE_HS_FOREVER, &params, disc_event, NULL);
         if (rc == 0 || rc == BLE_HS_EALREADY) {
             s_scanning = true;
+            s_scan_started = now;
         } else {
             ESP_LOGW(TAG, "scan did not start (%d)", rc);
         }
@@ -368,6 +382,15 @@ static void scan_update(void)
         ble_gap_disc_cancel();
         s_scanning = false;
     }
+}
+
+bool ble_nearby_needs_scan(void)
+{
+    bool any = false;
+    portENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_count; i++) any = any || !s_list[i].linked;
+    portEXIT_CRITICAL(&s_lock);
+    return any;
 }
 
 void ble_nearby_want_scan(bool on)
