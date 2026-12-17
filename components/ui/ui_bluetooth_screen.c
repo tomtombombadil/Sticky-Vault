@@ -21,6 +21,7 @@ static struct {
     lv_obj_t *host_text[UI_BT_MAX_HOSTS];
     lv_obj_t *host_dot[UI_BT_MAX_HOSTS];
     lv_obj_t *key_label[UI_BT_KEYS];
+    lv_obj_t *key_tile[UI_BT_KEYS];
     lv_timer_t *timer;
 } s_bt;
 
@@ -53,7 +54,10 @@ static void bt_update(lv_timer_t *timer)
         set_text(s_bt.host_text[i], v.host[i] != NULL ? v.host[i] : "");
         set_hidden(s_bt.host_dot[i], !v.host_connected[i]);
     }
-    for (size_t k = 0; k < UI_BT_KEYS; k++) set_text(s_bt.key_label[k], v.key[k] != NULL ? v.key[k] : "");
+    for (size_t k = 0; k < UI_BT_KEYS; k++) {
+        set_hidden(s_bt.key_tile[k], v.key[k] == NULL);  // a NULL label = no key there
+        set_text(s_bt.key_label[k], v.key[k] != NULL ? v.key[k] : "");
+    }
 }
 
 static void bt_deleted(lv_event_t *e)
@@ -106,7 +110,10 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
                                 (void *)(back ? actions->on_back : actions->key[k]));
         lv_obj_set_size(key, key_w, key_h);
         lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
-        if (!back) s_bt.key_label[k] = lv_obj_get_child(key, 0);
+        if (!back) {
+            s_bt.key_tile[k] = key;
+            s_bt.key_label[k] = lv_obj_get_child(key, 0);
+        }
     }
 
     // Left (portrait: top): what is going on, and the passkey while pairing.

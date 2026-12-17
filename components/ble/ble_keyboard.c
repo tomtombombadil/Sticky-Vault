@@ -70,6 +70,7 @@ static SemaphoreHandle_t s_mux;
 static volatile bool s_started;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static int64_t s_conn_since;
+static int64_t s_secure_since;  // when the link last became secure
 static bool s_pairing;
 static bool s_pair_nearby;     // the window adds a trusted nearby device, not a computer
 static bool s_nearby_added;    // ...and one was added
@@ -249,6 +250,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                 s_passkey = 0;
                 s_passkey_shown = false;
             }
+            s_secure_since = esp_timer_get_time();
             unlock();
             if (nearby) {
                 if (new_pairing) nearby_capture(&desc);
@@ -479,16 +481,49 @@ esp_err_t ble_keyboard_forget(int index)
 
 // --------------------------------------------------------------- typing ----
 
+// Tom's first hardware test (v0.15): the first Type sent a key press whose
+// release was lost - the computer auto-repeated the last letter ~100 times
+// and the keyboard hung for a while. Reports were sent every 15 ms whatever
+// the connection's pace; when NimBLE ran out of buffers the release failed
+// and typing just stopped. Now each report waits at least one connection
+// interval, a failed report is retried (a release is never given up while
+// the link lasts), every job starts and ends with "all keys up", and typing
+// waits until a fresh secure link has settled.
+
+#define SETTLE_US      (1500LL * 1000)  // after a link becomes secure
+#define RETRY_FOR_US   (3000LL * 1000)  // keep retrying a report this long
+
+// The connection interval in ms (at least 8): reports go no faster.
+static uint32_t conn_interval_ms(void)
+{
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(s_conn, &desc) != 0) return 15;
+    const uint32_t ms = (uint32_t)desc.conn_itvl * 5 / 4;  // 1.25 ms units
+    return ms < 8 ? 8 : ms;
+}
+
+// One report, retried while the link lasts (NimBLE out of buffers).
+static bool send_report(uint8_t id, uint8_t *data, size_t len)
+{
+    const int64_t give_up = esp_timer_get_time() + RETRY_FOR_US;
+    while (true) {
+        if (!link_secure(s_conn)) return false;
+        if (esp_hidd_dev_input_set(s_dev, 0, id, data, len) == ESP_OK) return true;
+        if (esp_timer_get_time() > give_up) return false;
+        vTaskDelay(pdMS_TO_TICKS(conn_interval_ms() + 10));
+    }
+}
+
 static bool send_keys(uint8_t mod, uint8_t usage)
 {
     uint8_t report[8] = {mod, 0, usage, 0, 0, 0, 0, 0};
-    return esp_hidd_dev_input_set(s_dev, 0, REPORT_ID_KEYBOARD, report, sizeof report) == ESP_OK;
+    return send_report(REPORT_ID_KEYBOARD, report, sizeof report);
 }
 
 static bool send_consumer(uint16_t usage)
 {
     uint8_t report[2] = {(uint8_t)usage, (uint8_t)(usage >> 8)};
-    return esp_hidd_dev_input_set(s_dev, 0, REPORT_ID_CONSUMER, report, sizeof report) == ESP_OK;
+    return send_report(REPORT_ID_CONSUMER, report, sizeof report);
 }
 
 static void type_task(void *arg)
@@ -496,8 +531,17 @@ static void type_task(void *arg)
     (void)arg;
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        const TickType_t pause = pdMS_TO_TICKS(s_slow ? 60 : 15);
-        bool ok = true;
+        // A link that just became secure: let the computer finish setting
+        // up (subscribing to the keyboard) before the first key.
+        lock();
+        const int64_t settle = s_secure_since + SETTLE_US - esp_timer_get_time();
+        unlock();
+        if (settle > 0) vTaskDelay(pdMS_TO_TICKS((uint32_t)(settle / 1000) + 1));
+        const uint32_t user_ms = s_slow ? 60 : 15;
+        const uint32_t itvl = conn_interval_ms();
+        const TickType_t pause = pdMS_TO_TICKS(user_ms > itvl ? user_ms : itvl);
+        bool ok = send_keys(0, 0);  // start from all keys up
+        vTaskDelay(pause);
         for (size_t i = 0; ok && !s_cancel && s_keys != NULL && i < s_nkeys; i++) {
             const keystroke_t ks = s_keys[i];
             if (ks.mod == KEY_WAIT_MOD) {
@@ -505,12 +549,18 @@ static void type_task(void *arg)
                 continue;
             }
             const bool media = ks.mod == KEY_MEDIA_MOD;
-            ok = link_secure(s_conn) && (media ? send_consumer(ks.usage) : send_keys(ks.mod, ks.usage));
+            ok = media ? send_consumer(ks.usage) : send_keys(ks.mod, ks.usage);
             vTaskDelay(pause);
-            ok = (media ? send_consumer(0) : send_keys(0, 0)) && ok;  // always let go
+            // Always let go, even after a failed press.
+            const bool up = media ? send_consumer(0) : send_keys(0, 0);
+            ok = ok && up;
             vTaskDelay(pause);
         }
-        if (!ok) ESP_LOGW(TAG, "typing stopped: the link went away");
+        if (!ok) {
+            ESP_LOGW(TAG, "typing stopped: the link went away");
+            send_keys(0, 0);  // one more try at "all up"
+            send_consumer(0);
+        }
         lock();
         wipe_keys();
         s_cancel = false;

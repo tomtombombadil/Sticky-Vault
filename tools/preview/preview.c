@@ -109,7 +109,11 @@ static int s_bt_case;
 
 static void bt_view(ui_bluetooth_view_t *v)
 {
-    v->layout = "US";
+    v->key[0] = "Pair a\nComputer";
+    v->key[1] = "Keyboard\nUS";
+    v->key[2] = "Typing\nNormal";
+    v->key[3] = "Nearby\nDevices";
+    v->list_heading = "No saved computers";
     switch (s_bt_case) {
     case 0:
         v->status = "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.";
@@ -117,22 +121,54 @@ static void bt_view(ui_bluetooth_view_t *v)
     case 1:
         v->status = "On the computer, open Bluetooth settings and add a device: \"Sticky Vault\". "
                     "Open for 120 more seconds.";
-        v->pairing = true;
+        v->key[0] = "Stop\nPairing";
         break;
     case 2:
         v->status = "On the computer, type this code (then Enter if it asks):";
         v->passkey = "482 913";
-        v->pairing = true;
+        v->key[0] = "Stop\nPairing";
         break;
-    default:
-        v->status = "Connected to a saved device. Ready to type.";
+    case 3:
+        v->status = "Connected to Work PC. Ready to type.";
+        v->list_heading = "Saved computers: tap one to name it";
         v->host_count = 2;
         v->host[0] = "Work PC";
         v->host[1] = "Device 2\n(...09:7E)";
-        v->host_connected[1] = true;
-        v->layout = "German";
-        v->slow = true;
-        v->presence = 2;
+        v->host_connected[0] = true;
+        v->key[1] = "Keyboard\nGerman";
+        v->key[2] = "Typing\nSlow";
+        break;
+    // The Nearby Devices page.
+    case 4:
+        v->status = "Add your phone, then the PIN can unlock the Sticky only while the phone is nearby: "
+                    "in your pocket, on the desk.";
+        v->list_heading = "No trusted devices yet";
+        v->key[0] = "Add a\nPhone";
+        v->key[1] = "Add From\nScan";
+        v->key[2] = "PIN Unlock\nAnywhere";
+        v->key[3] = NULL;
+        break;
+    case 5:
+        v->status = "On the phone, type this code:";
+        v->passkey = "107 664";
+        v->list_heading = "No trusted devices yet";
+        v->key[0] = "Stop\nAdding";
+        v->key[1] = "Add From\nScan";
+        v->key[2] = "PIN Unlock\nAnywhere";
+        v->key[3] = NULL;
+        break;
+    default:
+        v->status = "The PIN works only while a trusted device is nearby, and the Sticky locks itself a minute "
+                    "after they are all gone. The master password always works.";
+        v->list_heading = "Trusted devices: tap one to name it";
+        v->host_count = 2;
+        v->host[0] = "My Phone\nNear now";
+        v->host_connected[0] = true;
+        v->host[1] = "My Watch\nHeard 12 min ago";
+        v->key[0] = "Add a\nPhone";
+        v->key[1] = "Add From\nScan";
+        v->key[2] = "Near Device\n+ Auto Lock";
+        v->key[3] = NULL;
         break;
     }
 }
@@ -274,18 +310,23 @@ int main(int argc, char **argv)
                       "WIFI:T:WPA;S:Bombadil House;P:correct horse battery staple 9!;;", on_button);
     shot(dir, "qr_wifi");
 
-    static const ui_bluetooth_actions_t bt = {bt_view, on_button, on_select, on_button, on_button, on_button,
-                                              on_button};
-    for (s_bt_case = 0; s_bt_case < 4; s_bt_case++) {
-        static const char *names[] = {"bluetooth_new", "bluetooth_pairing", "bluetooth_passkey", "bluetooth_hosts"};
-        ui_bluetooth_screen_show(&bt);
+    static const ui_bluetooth_actions_t bt = {
+        .title = "Bluetooth", .view = bt_view, .key = {on_button, on_button, on_button, on_button},
+        .forget = on_select, .rename = on_select, .back_label = "Home", .on_back = on_button};
+    static const ui_bluetooth_actions_t near = {
+        .title = "Nearby Devices", .view = bt_view, .key = {on_button, on_button, on_button, NULL},
+        .forget = on_select, .rename = on_select, .back_label = "Back", .on_back = on_button};
+    for (s_bt_case = 0; s_bt_case < 7; s_bt_case++) {
+        static const char *names[] = {"bluetooth_new", "bluetooth_pairing", "bluetooth_passkey", "bluetooth_hosts",
+                                      "nearby_new", "nearby_passkey", "nearby_devices"};
+        ui_bluetooth_screen_show(s_bt_case < 4 ? &bt : &near);
         shot(dir, names[s_bt_case]);
     }
 
     ui_message_screen_show2("Device Needed",
-                            "The PIN unlocks the Sticky only while one of your saved devices is connected, "
-                            "and none is.\n\nTurn on Bluetooth on your computer or phone, wait a moment, "
-                            "then try again.",
+                            "The PIN unlocks the Sticky only while one of your trusted devices is nearby, "
+                            "and none is heard.\n\nBring your phone close, check its Bluetooth is on, wait "
+                            "a moment, then try again.",
                             "Try Again", on_button, "Master Password", on_button);
     shot(dir, "device_needed");
 

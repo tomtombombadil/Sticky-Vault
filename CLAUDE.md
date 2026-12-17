@@ -70,15 +70,26 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
-- Bluetooth presence (v0.10.0): the Bluetooth page's "PIN Unlock Near
-  Device" (NVS `unlock`/`presence`, `app_presence_required()`): the PIN opens
-  the vault only while a saved (bonded) device is connected over a secure
-  link - checked before the PIN, so no try is counted. The master password
-  always works (the way back in if the device is lost) and is offered on the
-  "Device Needed" page. Needs a saved device to turn on; forgetting the last
-  one turns it off. v0.12.0 adds a third mode on the same key, "Near Device
-  + Auto Lock": unlocked and no saved device connected for 30 s ->
-  `bsp_secure_sleep()` (`app_presence_tick()` from the main loop).
+- Nearby Devices (v0.16.0; Tom, 2026-12-16: "a user can be paired with
+  their PC, and detect their phone in their pocket as a second factor" -
+  replaces v0.10's "a paired computer must be connected"): a page from the
+  Bluetooth page's "Nearby Devices" key. Up to 3 trusted devices
+  (`components/ble/ble_nearby.c`, NVS `nearby`), heard by a passive scan
+  (observer role, 30 ms of every 100 ms, only while unlock needs it or the
+  page is open). A phone changes its address, so "Add a Phone" opens a
+  pairing window (`ble_keyboard_pair_nearby`; a connected computer steps
+  aside): the phone pairs with the passkey like a computer, the Sticky keeps
+  its identity address + IRK, deletes the bond and disconnects; the page
+  then tells the owner to Forget "Sticky Vault" on the phone. Its rotating
+  addresses are resolved with `ble_rpa.c` (Core spec ah(), host-tested
+  against the spec's sample data). "Add From Scan" lists fixed-address
+  devices (watches, tags) heard in the last 30 s. Modes (NVS
+  `unlock`/`presence`): 0 anywhere, 1 PIN only while one was heard in the
+  last 30 s (checked before the PIN, no try counted), 2 + `bsp_secure_sleep`
+  after 60 s unheard while unlocked. No trusted device = not required (no
+  lock-out); the master password always works. Limits to tell Tom: iPhones
+  advertise all the time; some Android phones / watches only now and then,
+  so they may not count as nearby.
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
@@ -142,7 +153,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   device's row to name it (our key grid, 20 characters, printable ASCII).
   NVS namespace `btnames`, key = the address as 12 hex digits; removed on
   Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
-- Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
+- Reliable typing (v0.15.3, Tom's first test: the first Type repeated the
+  last letter ~100 times - a lost key release - and hung): reports go no
+  faster than the connection interval, a failed report is retried (never
+  skip a release while the link lasts), each job starts and ends with "all
+  keys up", typing waits 1.5 s after a link becomes secure, and NimBLE has
+  24 msys-1 buffers.
+- Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
+  (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
+  no "Type" in the names.
+- Typing: Login = user name, Tab, password, Enter; a tapped 2FA row
   types the digits only (no Enter).
 
 ## Macro Pad (v0.11.0; editor v0.15.0)
