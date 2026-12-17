@@ -86,10 +86,17 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   devices (watches, tags) heard in the last 30 s. Modes (NVS
   `unlock`/`presence`): 0 anywhere, 1 PIN only while one was heard in the
   last 30 s (checked before the PIN, no try counted), 2 + `bsp_secure_sleep`
-  after 60 s unheard while unlocked. No trusted device = not required (no
+  after 15 s unheard while unlocked (was 60; Tom, 2026-12-17: lock soon after the phone leaves). No trusted device = not required (no
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
+  Staying connected to the phone instead (Tom, 2026-12-17): NOT as a
+  keyboard host or headphones - the phone then hides its own on-screen
+  keyboard (Tom: inconvenient). Without a phone app, phones keep a
+  link only for keyboards / audio / Apple's notification service (ANCS);
+  options put to Tom: faster listening (done, 15 s), a companion app
+  (also sets the clock), an iPhone ANCS link (also gives the time via
+  Current Time Service).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
