@@ -124,3 +124,10 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 | Wake on GPIO4 and GT911 INT (GPIO21) | Touch is powered off in sleep, so it can't wake the board. Seeed wakes on the buttons. | Wake on the AI button (GPIO4) only. |
 | Screen 800x480 | Native layout is landscape 800x480; the earlier Classic Games port ran it portrait (480x800). | Landscape, USB port on the right (Tom, 2026-12-16). Auto-rotation is a planned feature. |
 | (not mentioned) | USB power detect GPIO9, charger enable GPIO39 (low = on), charge state GPIO40, microphone 19/20/38. | In `bsp_pins.h`; microphone kept off. |
+
+## Clock over Wi-Fi (v0.18.0)
+
+The Sticky sets its clock from a time server at most once a day, using the
+Wi-Fi networks stored in the vault (entries whose URL is `wifi:<network
+name>`), so no Wi-Fi password is kept outside the encrypted vault. Wi-Fi is
+on only for the seconds a sync takes.
