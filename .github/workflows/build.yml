@@ -51,6 +51,7 @@ jobs:
             build/sticky_vault.elf
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
             build/flash_args
 
   # Web flasher on GitHub Pages: every push to main (Tom flashes test builds from it).
@@ -65,7 +66,7 @@ jobs:
           name: sticky-vault-firmware
           path: fw
       - name: Assemble site
-        run: python3 tools/make_site.py --bin fw/sticky-vault-factory.bin --version "$(cat VERSION)" --out _site
+        run: python3 tools/make_site.py --bin fw/sticky-vault-factory.bin --flash-args fw/flash_args --version "$(cat VERSION)" --out _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
