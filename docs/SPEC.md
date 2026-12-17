@@ -92,6 +92,11 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   pair with a keyboard) must be connected over a secure link for the PIN to
   work. The master password still unlocks without it. v0.12.0: a third mode
   also locks (sleeps) 30 s after no saved device is connected.
+  v0.16.0 (Tom: the second factor is e.g. the phone in his pocket, not the
+  computer being typed into): a separate Nearby Devices page with trusted
+  devices that are only listened for, never connected - a phone added by
+  pairing once (its Identity Resolving Key recognises its changing
+  addresses), or a fixed-address device picked from a scan.
 
 ## Design rules (Tom)
 

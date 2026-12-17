@@ -208,9 +208,9 @@ static void on_pin(const char *pin, size_t length)
     // Second factor: checked before the PIN, so no try is counted.
     if (app_presence_required() && !app_presence_ok()) {
         ui_message_screen_show2("Device Needed",
-                                "The PIN unlocks the Sticky only while one of your saved devices is connected, "
-                                "and none is.\n\nTurn on Bluetooth on your computer or phone, wait a moment, "
-                                "then try again.",
+                                "The PIN unlocks the Sticky only while one of your trusted devices is nearby, "
+                                "and none is heard.\n\nBring your phone close, check its Bluetooth is on, wait "
+                                "a moment, then try again.",
                                 "Try Again", show_pin_retry, "Master Password", use_master_password);
         return;
     }
@@ -221,7 +221,7 @@ static void show_pin_entry(const char *note)
 {
     ui_pin_screen_show("Enter your PIN", on_pin);
     if (note == NULL && app_presence_required() && !app_presence_ok()) {
-        note = "Waiting for a saved Bluetooth device...";
+        note = "Listening for your trusted device...";
     }
     if (note != NULL) {
         ui_pin_screen_set_note(note);

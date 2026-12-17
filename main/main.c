@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "ble_keyboard.h"
+#include "ble_nearby.h"
 #include "bsp_sticky.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -85,6 +86,7 @@ void app_main(void)
     } else {
         ESP_LOGE(TAG, "screen did not start");
     }
+    ble_nearby_init();
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }

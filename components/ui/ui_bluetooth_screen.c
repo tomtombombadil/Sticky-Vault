@@ -1,5 +1,5 @@
-// Sticky Vault - the Bluetooth page: pairing (with the passkey in big
-// digits), the saved computers, the keyboard layout and typing speed.
+// Sticky Vault - the device pages (Bluetooth, Nearby Devices): pairing
+// (with the passkey in big digits), the saved devices, four keys.
 // It knows nothing about Bluetooth itself: the app fills a view twice a
 // second and the page changes only the labels that differ, so a still page
 // is never refreshed.
@@ -20,10 +20,8 @@ static struct {
     lv_obj_t *host_row[UI_BT_MAX_HOSTS];
     lv_obj_t *host_text[UI_BT_MAX_HOSTS];
     lv_obj_t *host_dot[UI_BT_MAX_HOSTS];
-    lv_obj_t *pair_label;
-    lv_obj_t *layout_label;
-    lv_obj_t *speed_label;
-    lv_obj_t *presence_label;
+    lv_obj_t *key_label[UI_BT_KEYS];
+    lv_obj_t *key_tile[UI_BT_KEYS];
     lv_timer_t *timer;
 } s_bt;
 
@@ -48,7 +46,7 @@ static void bt_update(lv_timer_t *timer)
     set_hidden(s_bt.passkey_box, v.passkey == NULL);
     if (v.passkey != NULL) set_text(s_bt.passkey, v.passkey);
 
-    set_text(s_bt.hosts_heading, v.host_count == 0 ? "No saved devices" : "Saved devices: tap one to name it");
+    set_text(s_bt.hosts_heading, v.list_heading != NULL ? v.list_heading : "");
     for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
         const bool shown = i < v.host_count;
         set_hidden(s_bt.host_row[i], !shown);
@@ -56,14 +54,10 @@ static void bt_update(lv_timer_t *timer)
         set_text(s_bt.host_text[i], v.host[i] != NULL ? v.host[i] : "");
         set_hidden(s_bt.host_dot[i], !v.host_connected[i]);
     }
-    set_text(s_bt.pair_label, v.pairing ? "Stop\nPairing" : "Pair a\nComputer");
-    char line[48];
-    snprintf(line, sizeof line, "Keyboard\n%s", v.layout != NULL ? v.layout : "");
-    set_text(s_bt.layout_label, line);
-    set_text(s_bt.speed_label, v.slow ? "Typing\nSlow" : "Typing\nNormal");
-    static const char *const presence[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device",
-                                           "Near Device\n+ Auto Lock"};
-    set_text(s_bt.presence_label, presence[v.presence <= 2 ? v.presence : 0]);
+    for (size_t k = 0; k < UI_BT_KEYS; k++) {
+        set_hidden(s_bt.key_tile[k], v.key[k] == NULL);  // a NULL label = no key there
+        set_text(s_bt.key_label[k], v.key[k] != NULL ? v.key[k] : "");
+    }
 }
 
 static void bt_deleted(lv_event_t *e)
@@ -99,35 +93,27 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
 {
     s_bt.actions = *actions;
     lv_coord_t top;
-    lv_obj_t *scr = ui_new_screen("Bluetooth", &top);
+    lv_obj_t *scr = ui_new_screen(actions->title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
     const bool wide = ui_landscape();
     const lv_coord_t pad = 16, gap = 12, key_h = wide ? 72 : 88;
 
-    // Keys along the bottom: [Pair] [Keyboard] [Typing] [PIN Unlock] [Home];
-    // portrait in two rows.
+    // Four keys and Home / Back along the bottom; portrait in two rows.
     const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? 5 : 3;
     const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
     const lv_coord_t keys_top = h - pad - rows * key_h - (rows - 1) * gap;
-    struct {
-        ui_button_cb_t cb;
-        lv_obj_t **label;
-        bool filled;
-    } keys[5] = {
-        {actions->pair, &s_bt.pair_label, false},
-        {actions->next_layout, &s_bt.layout_label, false},
-        {actions->toggle_speed, &s_bt.speed_label, false},
-        {actions->toggle_presence, &s_bt.presence_label, false},
-        {actions->on_back, NULL, true},
-    };
-    for (lv_coord_t k = 0; k < 5; k++) {
-        lv_obj_t *key = ui_tile(scr, keys[k].filled ? "Home" : "", keys[k].filled ? &lv_font_montserrat_28
-                                                                                  : &lv_font_montserrat_20,
-                                keys[k].filled, action_event, (void *)keys[k].cb);
+    for (lv_coord_t k = 0; k <= UI_BT_KEYS; k++) {
+        const bool back = k == UI_BT_KEYS;
+        lv_obj_t *key = ui_tile(scr, back ? actions->back_label : "",
+                                back ? &lv_font_montserrat_28 : &lv_font_montserrat_20, back, action_event,
+                                (void *)(back ? actions->on_back : actions->key[k]));
         lv_obj_set_size(key, key_w, key_h);
         lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
-        if (keys[k].label != NULL) *keys[k].label = lv_obj_get_child(key, 0);
+        if (!back) {
+            s_bt.key_tile[k] = key;
+            s_bt.key_label[k] = lv_obj_get_child(key, 0);
+        }
     }
 
     // Left (portrait: top): what is going on, and the passkey while pairing.

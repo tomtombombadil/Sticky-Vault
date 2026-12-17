@@ -143,31 +143,34 @@ void ui_macro_screen_show(const char *const *labels, size_t count, ui_index_cb_t
                           const char *note);
 void ui_macro_screen_set_note(const char *note);
 
-// ---- Bluetooth page (ui_bluetooth_screen.c) ----
+// ---- Device pages (ui_bluetooth_screen.c) ----
+// One layout for the Bluetooth page and the Nearby Devices page: a status
+// (and a passkey in big digits while pairing) on the left, up to
+// UI_BT_MAX_HOSTS devices on the right (a tap on one names it, Forget
+// removes it, a black dot marks the one connected / near now), four keys
+// and Home / Back along the bottom.
 
 #define UI_BT_MAX_HOSTS 3
+#define UI_BT_KEYS      4
 
 // What the page shows. Strings must stay valid until the next view call.
 typedef struct {
-    const char *status;   // a sentence or two about the link
+    const char *status;   // a sentence or two
     const char *passkey;  // "123 456" in big digits while pairing, or NULL
-    size_t host_count;    // saved computers
+    const char *list_heading;
+    size_t host_count;
     const char *host[UI_BT_MAX_HOSTS];  // a line or two each
     bool host_connected[UI_BT_MAX_HOSTS];
-    bool pairing;         // the pair key reads "Stop Pairing"
-    const char *layout;   // keyboard layout name, e.g. "US English"
-    bool slow;            // slower typing
-    uint8_t presence;     // PIN unlock: 0 anywhere, 1 near a saved device, 2 + auto lock
+    const char *key[UI_BT_KEYS];        // the four keys' labels
 } ui_bluetooth_view_t;
 
 typedef struct {
+    const char *title;                       // "Bluetooth"
     void (*view)(ui_bluetooth_view_t *out);  // polled twice a second
-    ui_button_cb_t pair;                     // start / stop pairing
-    ui_index_cb_t forget;                    // forget saved computer i
-    ui_index_cb_t rename;                    // name saved computer i (a tap on its row)
-    ui_button_cb_t next_layout;
-    ui_button_cb_t toggle_speed;
-    ui_button_cb_t toggle_presence;
+    ui_button_cb_t key[UI_BT_KEYS];
+    ui_index_cb_t forget;                    // forget device i
+    ui_index_cb_t rename;                    // name device i (a tap on its row)
+    const char *back_label;                  // "Home" / "Back"
     ui_button_cb_t on_back;
 } ui_bluetooth_actions_t;
 
