@@ -111,6 +111,7 @@ static bool s_adv_fast;        // the advertising running is the quick kind
 static bool s_adv_disc;        // ...and discoverable (a pairing window)
 static bool s_adv_sparse;      // ...or the slow kind, beside a connected computer
 static bool s_just_paired;
+static int64_t s_nocode_until;  // a pairing without a code was just refused
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
@@ -550,7 +551,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                    ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
             // Encrypted without a passkey (a "Just Works" pairing from a
             // computer with no keyboard or screen): never keep that bond.
-            ESP_LOGW(TAG, "unauthenticated pairing: forgetting it and disconnecting");
+            ESP_LOGW(TAG, "unauthenticated pairing (no code): forgetting it and disconnecting");
+            lock();
+            s_nocode_until = esp_timer_get_time() + 60 * 1000000LL;
+            unlock();
             ble_store_util_delete_peer(&desc.peer_id_addr);
             ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
         } else {
@@ -788,6 +792,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->nearby_added = s_nearby_added;
     out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
+    out->refused_no_code = esp_timer_get_time() < s_nocode_until;
     unlock();
     out->secure = link_secure(conn);
 }
@@ -799,11 +804,14 @@ esp_err_t ble_keyboard_pair(bool open)
     s_pairing = open;
     s_pair_nearby = false;
     s_confirm = false;
-    // A computer types the Sticky's code (passkey entry, display only): what
-    // Windows expects - with Display + Yes/No it showed the code and offered
-    // only Connect, and Tom expected to type it (v0.18.4). NimBLE reads the
-    // IO capability when a pairing starts, so it can differ per window.
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    // Computers compare codes too (numeric comparison, Display + Yes/No),
+    // as in v0.18.2-v0.18.4, where Tom's Windows PC got as far as showing
+    // the same code as the Sticky. v0.18.5 tried display only (the owner
+    // types the code on the PC): Windows then failed at once ("Try again",
+    // no code) - it offers Display + Yes/No, which with a display-only
+    // Sticky means a pairing without any code (Just Works), refused here.
+    // The screens now say plainly that there is nothing to type.
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;

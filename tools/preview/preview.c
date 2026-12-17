@@ -124,8 +124,8 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->key[0] = "Stop\nPairing";
         break;
     case 2:
-        v->status = "The computer shows a code too. If it is this one, tap Codes Match below AND click Connect (or Yes) "
-                    "on the computer, both within 30 seconds.";
+        v->status = "Nothing to type. If the computer shows this same code, click Connect (or Yes) on it, then tap "
+                    "Codes Match here. Both within 30 seconds.";
         v->passkey = "482 913";
         v->key[0] = "Codes\nMatch";
         v->key[1] = "Codes\nDiffer";

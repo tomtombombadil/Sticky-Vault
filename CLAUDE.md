@@ -167,6 +167,32 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `ble_hs_cfg.sm_io_cap` when each pairing starts. Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
   phones + 1 spare; the Bluetooth page lists computers only. A phone app
   (always-on link + clock) was offered and declined (Tom: no app).
+- v0.18.6 (Tom, v0.18.5: Windows said "Try again" at once, no code):
+  computers are back to Display + Yes/No (numeric comparison) - Windows
+  offers Display + Yes/No, so a display-only Sticky got a code-less (Just
+  Works) pairing, which is refused. Never Display Only for computers again.
+  The screen says "Nothing to type", Connect on the PC + Codes Match here;
+  a refused code-less pairing is explained on the Bluetooth page. Every link
+  event is logged in words (disconnect reasons, security outcome + SM
+  error, connection parameters). Load off core 0 (Bluetooth): the nearby
+  scan uses the radio's duplicate filter, restarted every 5 s (it passed
+  every advertisement up, each AES-checked), and runs only for listened-for
+  devices (not Connect Phones); the touch task runs on core 1; advertising
+  beside a connected computer is 500-700 ms. PC link asks 11.25-15 ms, 5 s
+  timeout; 2 / 4 / 6 keys per interval.
+- Every tap clicks (Tom, 2026-12-17: "Every tap needs to provide
+  feedback"): the touch task calls `ui_key_click()` the moment a tap is
+  queued; screens never click themselves (only `ui_page_step` for Up /
+  Down).
+- The Sticky's own log (Tom, 2026-12-17: "We need a better way for you to
+  see what's going on"; he had no log of a failed pairing and declined
+  remote access to his work PC): `main/log_ring.c` keeps the last 32 KB of
+  everything logged in PSRAM that survives restarts
+  (`EXT_RAM_NOINIT_ATTR`), copied to the card as `vault/log.txt` each
+  minute and by a wipe hook before sleep / restart, put back in front after
+  power off. USB command `logdump`; the flasher's "Get the Sticky's log"
+  reads it in one click (+ Copy / Download). Ask Tom for it after any
+  hardware problem. Logs never hold secrets, so neither does the card copy.
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
