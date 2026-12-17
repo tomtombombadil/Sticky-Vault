@@ -31,7 +31,8 @@ typedef struct {
     bool pairing;        // the pairing window is open
     uint32_t passkey;    // to type on the computer (valid while pairing)
     bool passkey_shown;  // the computer asked for it
-    bool confirm;        // ...to compare: waiting for ble_keyboard_confirm()
+    bool confirm;
+    bool refused_no_code;  // a pairing without a code was refused in the last minute        // ...to compare: waiting for ble_keyboard_confirm()
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
     bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)

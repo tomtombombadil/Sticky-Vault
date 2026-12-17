@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 #include "gt911.h"
 #include "lvgl.h"
+#include "ui_internal.h"
 #include "ui_theme.h"
 
 namespace {
@@ -277,6 +278,12 @@ void touch_task(void *)
             int lx = 0, ly = 0;
             touch_to_logical(point.x, point.y, lx, ly);
             if (!s_touch_down) {
+                // Every tap clicks, the moment the finger lands (Tom,
+                // 2026-12-17: "Every tap needs to provide feedback" - the
+                // password page's keys made no sound). Here, not in each
+                // screen's handler, so no key can miss it and a busy redraw
+                // can't delay it.
+                ui_key_click();
                 // A new tap: queue it where the finger landed.
                 portENTER_CRITICAL(&s_touch_mux);
                 if (s_tap_count < kTapQueueLen) {
@@ -340,7 +347,11 @@ esp_err_t touch_start()
         return ESP_FAIL;
     }
     ESP_LOGI(kTag, "GT911 ready at 0x%02X", s_touch.address());
-    return xTaskCreatePinnedToCore(touch_task, "touch", 4096, nullptr, 6, nullptr, 0) == pdPASS
+    // Core 1 (v0.18.6): core 0 runs Bluetooth (radio + NimBLE host at high
+    // priority), and a busy radio there could hold off the 10 ms touch poll
+    // long enough to miss a quick tap (Tom, v0.18.4: taps "often
+    // unresponsive"). Above LVGL (3) on core 1, so a long redraw can't either.
+    return xTaskCreatePinnedToCore(touch_task, "touch", 4096, nullptr, 6, nullptr, 1) == pdPASS
                ? ESP_OK
                : ESP_ERR_NO_MEM;
 }

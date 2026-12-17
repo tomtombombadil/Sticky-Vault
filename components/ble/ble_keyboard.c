@@ -109,7 +109,9 @@ static uint16_t s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link the code is shown for
 static bool s_adv_fast;        // the advertising running is the quick kind
 static bool s_adv_disc;        // ...and discoverable (a pairing window)
+static bool s_adv_sparse;      // ...or the slow kind, beside a connected computer
 static bool s_just_paired;
+static int64_t s_nocode_until;  // a pairing without a code was just refused
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
@@ -282,10 +284,14 @@ static void advertise(void)
     // connected phone reconnect by address. Quick (20-30 ms) while pairing
     // and for 30 s after start or a disconnect, so reconnecting is fast.
     const bool disc = s_pairing;
-    const bool fast = s_pairing || esp_timer_get_time() < s_fast_adv_until;
+    const bool pc_up = s_conn != BLE_HS_CONN_HANDLE_NONE;
+    const bool fast = s_pairing || (!pc_up && esp_timer_get_time() < s_fast_adv_until);
+    // With the computer connected (only a Connect Phone is called back),
+    // advertise sparingly: the radio's time goes to the computer's link.
+    const bool sparse = !s_pairing && pc_up;
     unlock();
     if (ble_gap_adv_active()) {
-        if (want && fast == s_adv_fast && disc == s_adv_disc) return;
+        if (want && fast == s_adv_fast && disc == s_adv_disc && sparse == s_adv_sparse) return;
         ble_gap_adv_stop();
     }
     if (!want) return;
@@ -308,12 +314,13 @@ static void advertise(void)
     struct ble_gap_adv_params params = {0};
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
     params.disc_mode = disc ? BLE_GAP_DISC_MODE_LTD : BLE_GAP_DISC_MODE_NON;
-    params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 20 : 100);
-    params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 30 : 150);
+    params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 20 : sparse ? 500 : 100);
+    params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 30 : sparse ? 700 : 150);
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
     if (rc == 0) {
         s_adv_fast = fast;
         s_adv_disc = disc;
+        s_adv_sparse = sparse;
     }
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "advertising: %d", rc);
 }
@@ -340,9 +347,9 @@ static void tune_link(link_t *l, int64_t now)
         return;
     }
     const struct ble_gap_upd_params pc_params = {
-        .itvl_min = 6, .itvl_max = 12,   // 7.5-15 ms
+        .itvl_min = 9, .itvl_max = 12,   // 11.25-15 ms (Apple's HID minimum; Windows takes it)
         .latency = 0,
-        .supervision_timeout = 400,      // 4 s
+        .supervision_timeout = 500,      // 5 s
     };
     const struct ble_gap_upd_params phone_params = {
         .itvl_min = 24, .itvl_max = 40,  // 30-50 ms
@@ -353,7 +360,7 @@ static void tune_link(link_t *l, int64_t now)
     l->tune_tries++;
     l->tune_at = now + 5 * 1000000LL;
     ESP_LOGI(TAG, "%s link: interval %u ms, asking for %s (%d)", pc ? "computer" : "phone",
-             (unsigned)(desc.conn_itvl * 5 / 4), pc ? "7.5-15 ms" : "a 2 s timeout", rc);
+             (unsigned)(desc.conn_itvl * 5 / 4), pc ? "11.25-15 ms" : "a 2 s timeout", rc);
 }
 
 // A phone (or other device) paired in the nearby window: keep its address
@@ -377,6 +384,23 @@ static void nearby_capture(const struct ble_gap_conn_desc *desc, bool keep)
     s_nearby_full = err == ESP_ERR_NO_MEM;
     unlock();
     ESP_LOGI(TAG, "nearby device %s (%s key)", err == ESP_OK ? "added" : "not added", irk ? "with" : "no");
+}
+
+// Why a link ended, in words for the log (HCI reasons + 0x200).
+static const char *reason_text(int reason)
+{
+    switch (reason) {
+    case BLE_HS_ERR_HCI_BASE + 0x05: return "authentication failed";
+    case BLE_HS_ERR_HCI_BASE + 0x06: return "the other side has no key (an old pairing)";
+    case BLE_HS_ERR_HCI_BASE + 0x08: return "signal lost (supervision timeout)";
+    case BLE_HS_ERR_HCI_BASE + 0x13: return "the other device closed it";
+    case BLE_HS_ERR_HCI_BASE + 0x16: return "the Sticky closed it";
+    case BLE_HS_ERR_HCI_BASE + 0x22: return "no answer to a link request (LMP/LL timeout)";
+    case BLE_HS_ERR_HCI_BASE + 0x3B: return "unacceptable link parameters";
+    case BLE_HS_ERR_HCI_BASE + 0x3D: return "encryption check failed (MIC)";
+    case BLE_HS_ERR_HCI_BASE + 0x3E: return "link never got going";
+    default: return "other";
+    }
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
@@ -426,14 +450,40 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         unlock();
         if (phone) ble_nearby_link(event->disconnect.conn.peer_id_addr.val, false, 0);
-        ESP_LOGI(TAG, "%s disconnected (%d)", phone ? "trusted phone" : "link", event->disconnect.reason);
+        ESP_LOGI(TAG, "%s disconnected (%d: %s)", phone ? "trusted phone" : "link", event->disconnect.reason,
+                 reason_text(event->disconnect.reason));
         advertise();
         return 0;
     }
     case BLE_GAP_EVENT_ADV_COMPLETE:
         advertise();
         return 0;
+    case BLE_GAP_EVENT_CONN_UPDATE:
+        if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0) {
+            ESP_LOGI(TAG, "link %u: interval %u.%02u ms, latency %u, timeout %u ms (%d)",
+                     (unsigned)event->conn_update.conn_handle, (unsigned)(desc.conn_itvl * 125 / 100),
+                     (unsigned)(desc.conn_itvl * 125 % 100), (unsigned)desc.conn_latency,
+                     (unsigned)desc.supervision_timeout * 10, event->conn_update.status);
+        }
+        return 0;
     case BLE_GAP_EVENT_ENC_CHANGE:
+        // Every outcome in the log (v0.18.6): what the pairing / reconnect
+        // ended as, so a failure on Tom's PC can be read from the flasher's
+        // log. SM errors: 0x500 + ours, 0x600 + the other side's.
+        if (ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
+            const int st = event->enc_change.status;
+            ESP_LOGI(TAG, "link %u security: status %d%s%s, encrypted %d, code-checked %d, saved %d, key %u",
+                     (unsigned)event->enc_change.conn_handle, st,
+                     st >= 0x500 && st < 0x600 ? " (refused by the Sticky, SM error " :
+                     st >= 0x600 && st < 0x700 ? " (refused by the other side, SM error " : "",
+                     st >= 0x500 && st < 0x700 ? (st & 0xFF) == 3 ? "3: needs a code)" :
+                                                 (st & 0xFF) == 4 ? "4: codes didn't match)" :
+                                                 (st & 0xFF) == 5 ? "5: pairing not supported)" :
+                                                 (st & 0xFF) == 8 ? "8: unspecified)" :
+                                                 (st & 0xFF) == 12 ? "12: key not accepted)" : "other)" : "",
+                     desc.sec_state.encrypted, desc.sec_state.authenticated, desc.sec_state.bonded,
+                     (unsigned)desc.sec_state.key_size);
+        }
         if (event->enc_change.status == 0 && ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0 &&
             desc.sec_state.bonded && desc.sec_state.authenticated) {
             const uint16_t h = event->enc_change.conn_handle;
@@ -501,7 +551,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                    ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
             // Encrypted without a passkey (a "Just Works" pairing from a
             // computer with no keyboard or screen): never keep that bond.
-            ESP_LOGW(TAG, "unauthenticated pairing: forgetting it and disconnecting");
+            ESP_LOGW(TAG, "unauthenticated pairing (no code): forgetting it and disconnecting");
+            lock();
+            s_nocode_until = esp_timer_get_time() + 60 * 1000000LL;
+            unlock();
             ble_store_util_delete_peer(&desc.peer_id_addr);
             ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
         } else {
@@ -739,6 +792,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->nearby_added = s_nearby_added;
     out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
+    out->refused_no_code = esp_timer_get_time() < s_nocode_until;
     unlock();
     out->secure = link_secure(conn);
 }
@@ -750,11 +804,14 @@ esp_err_t ble_keyboard_pair(bool open)
     s_pairing = open;
     s_pair_nearby = false;
     s_confirm = false;
-    // A computer types the Sticky's code (passkey entry, display only): what
-    // Windows expects - with Display + Yes/No it showed the code and offered
-    // only Connect, and Tom expected to type it (v0.18.4). NimBLE reads the
-    // IO capability when a pairing starts, so it can differ per window.
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    // Computers compare codes too (numeric comparison, Display + Yes/No),
+    // as in v0.18.2-v0.18.4, where Tom's Windows PC got as far as showing
+    // the same code as the Sticky. v0.18.5 tried display only (the owner
+    // types the code on the PC): Windows then failed at once ("Try again",
+    // no code) - it offers Display + Yes/No, which with a display-only
+    // Sticky means a pairing without any code (Just Works), refused here.
+    // The screens now say plainly that there is nothing to type.
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;
@@ -961,7 +1018,10 @@ static void type_task(void *arg)
         // desktops and virtual machines.
         const uint32_t itvl = conn_interval_ms();
         const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
-        const size_t per_gap = s_slow ? 1 : itvl >= 32 ? 4 : itvl >= 16 ? 2 : 1;
+        // v0.18.6: two keys (4 reports) per interval even at 15 ms - the
+        // radio sends several reports per connection event; a report with
+        // no buffer free is retried, so nothing is lost by queueing more.
+        const size_t per_gap = s_slow ? 1 : itvl >= 32 ? 6 : itvl >= 16 ? 4 : 2;
         const int64_t t0 = esp_timer_get_time();
         size_t sent = 0;
         bool ok = send_keys(0, 0);  // start from all keys up

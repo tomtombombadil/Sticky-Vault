@@ -34,6 +34,13 @@ point says how sure it is:
 - [spec] Microsoft: accessories should support Secure Connections and never
   accept an encryption key under 8 octets; use the largest (16). NimBLE with
   `sm_sc_only = 1` does this.
+- [measured, Tom's Windows PC, 2026-12-17] DisplayOnly on the Sticky
+  (v0.18.5) did NOT give Windows' "type the code" box: Windows answered
+  "Try again" at once, with no code anywhere - it paired as Just Works
+  (Windows offered DisplayYesNo for this pairing), which the Sticky
+  refuses. So the table's DisplayOnly row is wrong for Windows' Settings
+  pairing: keep DisplayYesNo for computers too. Windows then shows the code
+  with a Connect button - nothing to type; the Sticky's screen must say so.
 - Never auto-accept the comparison on the Sticky. Beep and show clear text
   ("tap Codes Match here AND click Connect on the PC").
 

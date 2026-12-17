@@ -1,6 +1,7 @@
 // Sticky Vault - USB serial commands (115200 baud over the USB-C port).
 //
 //   time <unix seconds>   set the clock (UTC); answers "time ok <seconds>"
+//   logdump               print the log kept on the Sticky (log_ring.h)
 //   ls, put, data, end, cancel, rm, get   the vault folder's file manager
 //                                         (files.h)
 //
@@ -8,6 +9,7 @@
 // and nothing secret is ever printed.
 #include "console.h"
 #include "files.h"
+#include "log_ring.h"
 #include "owner.h"
 
 #include <stdio.h>
@@ -43,6 +45,10 @@ static void handle_line(char *line)
         printf(err == ESP_OK ? "time ok %lld\n" : "time failed %lld\n", t);
         fflush(stdout);
         ESP_LOGI(TAG, "clock set over USB");
+        return;
+    }
+    if (strcmp(line, "logdump") == 0) {
+        log_ring_dump();
         return;
     }
     if (owner_handle(line)) return;

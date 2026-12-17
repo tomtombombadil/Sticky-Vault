@@ -36,7 +36,6 @@ static void page_event(lv_event_t *e)
 
 static void key_event(lv_event_t *e)
 {
-    ui_key_click();
     if (s_mp.on_press != NULL) s_mp.on_press((size_t)(intptr_t)lv_event_get_user_data(e));
 }
 

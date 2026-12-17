@@ -23,6 +23,7 @@
 #include "clock_sync.h"
 #include "owner.h"
 #include "console.h"
+#include "log_ring.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ui_display.h"
@@ -78,6 +79,7 @@ void app_main(void)
 {
     // Must come first: without it the board turns off when the button is let go.
     ESP_ERROR_CHECK(bsp_power_latch());
+    log_ring_start();  // keep the log on the Sticky (USB command logdump)
     ESP_ERROR_CHECK(bsp_init());
     report_board();
     console_start();
@@ -85,6 +87,7 @@ void app_main(void)
         ESP_LOGE(TAG, "vault storage (NVS) did not start");
     }
     bsp_register_wipe_hook(app_wipe);
+    bsp_register_wipe_hook(log_ring_save);  // the log to the card before sleep / restart
 
     ui_screens_init();
     if (bsp_display_init() == ESP_OK && ui_display_start(UI_LANDSCAPE) == ESP_OK) {
@@ -95,6 +98,7 @@ void app_main(void)
     } else {
         ESP_LOGE(TAG, "screen did not start");
     }
+    log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
     ble_nearby_init();
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
@@ -148,6 +152,7 @@ void app_main(void)
         up_was = up;
         down_was = down;
         app_presence_tick();
+        log_ring_tick();
         clock_sync_tick();
 
         // Face-down panic lock (spec): turned screen-down while unlocked for

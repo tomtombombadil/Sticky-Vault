@@ -18,7 +18,7 @@
 #include "ui_screens.h"
 
 static ui_button_cb_t s_back;
-static char s_status[160];
+static char s_status[256];
 static char s_passkey[16];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
 static char s_layout_key[32];
@@ -125,8 +125,9 @@ static void set_presence(int mode)
 
 void app_presence_tick(void)
 {
-    // Listen only while it matters: unlock needs it, or the page shows it.
-    ble_nearby_want_scan(app_presence_required() || s_nearby_open);
+    // Listen only while it matters: unlock needs a listened-for device, or
+    // the page shows them. Connect Phones need no scan: their link says.
+    ble_nearby_want_scan((app_presence_required() && ble_nearby_needs_scan()) || s_nearby_open);
     if (presence_mode() != 2 || !app_presence_required() || !vault_is_unlocked()) return;
     if (!ble_nearby_any_seen(PRESENCE_GONE_S)) {
         ESP_LOGI("presence", "no trusted device for %d s: locking", PRESENCE_GONE_S);
@@ -164,11 +165,15 @@ static void fill_view(ui_bluetooth_view_t *v)
         snprintf(s_status, sizeof s_status, "Bluetooth did not start. Hold the AI button 3 seconds to restart.");
     } else if (st.pairing && st.confirm) {
         snprintf(s_status, sizeof s_status,
-                 "The computer shows a code too. If it is this one, tap Codes Match below AND click Connect (or Yes) "
-                 "on the computer, both within 30 seconds.");
+                 "Nothing to type. If the computer shows this same code, click Connect (or Yes) on it, then tap "
+                 "Codes Match here. Both within 30 seconds.");
         snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
                  (unsigned)(st.passkey % 1000));
         v->passkey = s_passkey;
+    } else if (st.refused_no_code && !st.secure) {
+        snprintf(s_status, sizeof s_status,
+                 "That computer tried to pair without a code, which isn't safe, so the Sticky refused. Remove "
+                 "Sticky Vault from its Bluetooth devices, tap Pair a Computer, and add it again.");
     } else if (st.pairing && st.passkey_shown) {
         snprintf(s_status, sizeof s_status, "On the computer, type this code (then Enter if it asks):");
         snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
@@ -339,8 +344,9 @@ static void ago(int32_t s, char *out, size_t len)
         snprintf(out, len, "Not heard yet");
     } else if (s <= NEARBY_SEEN_S) {
         snprintf(out, len, "Near now");
-    } else if (s < 120) {
-        snprintf(out, len, "Heard %d s ago", (int)s);
+    } else if (s < 60) {
+        // Not to the second: each change would be an e-paper refresh.
+        snprintf(out, len, "Heard under a minute ago");
     } else if (s < 2 * 3600) {
         snprintf(out, len, "Heard %d min ago", (int)(s / 60));
     } else {

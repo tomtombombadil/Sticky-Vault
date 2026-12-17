@@ -67,6 +67,10 @@ bool ble_nearby_any_seen(uint32_t seconds);
 
 // The scan runs while wanted (unlock needs it, or a page shows it).
 void ble_nearby_want_scan(bool on);
+
+// A trusted device that must be listened for (not a Connect Phone, whose
+// link tells when it is near): only then does unlock need the scan.
+bool ble_nearby_needs_scan(void);
 // Stops the scan for a while (typing, forgetting a device); the time paused
 // doesn't count as unheard.
 void ble_nearby_pause_scan(bool pause);
