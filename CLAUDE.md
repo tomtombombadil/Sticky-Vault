@@ -90,6 +90,27 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
+- **v0.20.0 - the keyboard rebuilt on ESP-IDF's esp_hid_device example**
+  (Tom, 2026-12-17: v0.19's password keys "click but do NOTHING"; told to
+  stop patching and follow a proven reference, as close to stock as
+  possible). ONE Bluetooth link (the computer's, or a phone while it is
+  being added); no advertising while connected; key reports through the
+  stock `esp_hidd_dev_input_set()`; the example's security settings plus
+  `sm_sc_only` and our own owner-confirmed pairing window (the example
+  auto-accepts: never). Cause of "nothing typed": v0.18.4-v0.19 waited for
+  BLE_GAP_EVENT_SUBSCRIBE, which a saved Windows computer never sends again
+  on reconnect (it remembers; NimBLE's CCCD restore didn't fire) - taps
+  waited 10 s and were dropped with no message. Never gate typing on the
+  subscribe event again: only right after a first pairing it waits for it
+  (up to 10 s). The title bar now reports how a job ended ("Typed", "Not
+  typed: no computer connected", `ble_keyboard_on_done` ->
+  `app_type_done`). Every key report is logged by number and result,
+  never its key. Connect Phone is PAUSED (Tom chose, 2026-12-17): linked
+  `nearby` entries become listened-for at start (`ble_nearby_unlink_all`,
+  bonds deleted); the Nearby page has Add a Phone / Add From Scan / mode.
+  During any pairing window a saved computer that reconnects is dropped
+  until the window closes; opening the computer window drops the
+  connected computer. The notes below about two links describe v0.17-v0.19.
 - Three kinds of trusted device (Tom, 2026-12-17: Android user, no phone
   app wanted, offer all three - "someone out there will refuse to pair
   this with their phone"): **Connect Phone** (v0.17.0) pairs like a

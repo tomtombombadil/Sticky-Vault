@@ -191,6 +191,22 @@ esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t
     return err;
 }
 
+int ble_nearby_unlink_all(void)
+{
+    int n = 0;
+    portENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_count; i++) {
+        if (s_list[i].linked) {
+            s_list[i].linked = 0;
+            s_linked_now[i] = false;
+            n++;
+        }
+    }
+    portEXIT_CRITICAL(&s_lock);
+    if (n > 0) save();
+    return n;
+}
+
 bool ble_nearby_is_linked(const uint8_t addr[6])
 {
     bool linked = false;

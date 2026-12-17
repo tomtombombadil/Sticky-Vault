@@ -58,6 +58,9 @@ esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t
 // For ble_keyboard.c: is this identity address a connected phone? Its link
 // came up / went down / is still up (called every second with the signal).
 bool ble_nearby_is_linked(const uint8_t addr[6]);
+// v0.20.0 (one Bluetooth link, the computer's): turns every connected phone
+// into a listened-for one (its address key is kept). Returns how many.
+int ble_nearby_unlink_all(void);
 void ble_nearby_link(const uint8_t addr[6], bool connected, int8_t rssi);
 
 // True if a trusted device was heard within `seconds`. A connected phone

@@ -24,3 +24,5 @@ void app_presence_tick(void);
 // computer, e.g. user name, "\t", password, "\n". Returns a short note for
 // the title bar ("Typed", "No computer connected"...).
 const char *app_type(const char *a, const char *b, const char *c, const char *d);
+// Shows how a typing job ended on the typing screen (ble_keyboard_on_done).
+void app_type_done(const char *note);
