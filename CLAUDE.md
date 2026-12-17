@@ -180,6 +180,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   Re-render and look after any screen change.
 
 ## Bluetooth keyboard (v0.8.0)
+- Read `docs/BLUETOOTH.md` (Windows / Android / NimBLE pitfalls, researched
+  2026-12-17) before changing any Bluetooth code, and keep it current.
 - `components/ble`: `ble_keyboard.c` (NimBLE + esp_hid, HID report ID 1,
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
