@@ -2,10 +2,10 @@
 //
 // The Sticky's USB-C port is a USB-UART bridge (CH343), so it cannot act as a
 // USB keyboard; all typing goes over BLE HID (HID over GATT, NimBLE + the
-// esp_hid component). Pairing uses LE Secure Connections with a code the
-// Sticky shows: the other device shows the same code and the owner confirms
-// on both (numeric comparison), or a device with only a keyboard types it
-// (passkey entry) - MITM protection either way. It is only
+// esp_hid component). Pairing: the computer (or phone) and the Sticky show
+// the same 6-digit code, the owner clicks Connect there and taps Yes, Pair
+// on the Sticky - no typing (LE Secure Connections, numeric comparison,
+// MITM protected; a keyboard-only device types the Sticky's code instead). It is only
 // accepted while the owner has opened the pairing window on the Sticky. Up to
 // 3 computers are remembered. Text is typed only to a bonded, encrypted and
 // authenticated connection.
@@ -24,15 +24,32 @@ extern "C" {
 #define BLE_KEYBOARD_MAX_HOSTS 3
 #define BLE_KEYBOARD_PAIR_SECONDS 120
 
+// How the last pairing window ended.
+typedef enum {
+    BLE_PAIR_NONE = 0,    // still open (or never opened)
+    BLE_PAIR_OK,          // paired
+    BLE_PAIR_WRONG_PIN,   // the codes differed (or No was tapped)
+    BLE_PAIR_TIMEOUT,     // nobody answered in time
+    BLE_PAIR_NO_CODE,     // the device tried to pair without a code (refused)
+    BLE_PAIR_STOPPED,     // the device gave up or the link dropped
+    BLE_PAIR_NOTHING,     // the window ran out without any device trying
+} ble_pair_result_t;
+
+typedef enum {
+    BLE_CODE_NONE = 0,
+    BLE_CODE_COMPARE,     // both show the code: the owner answers Yes / No on the Sticky
+    BLE_CODE_TYPE_THERE,  // the other device has only a keyboard: type the code there
+} ble_code_kind_t;
+
 typedef struct {
     bool started;
     bool connected;      // a computer is connected
     bool secure;         // ...over a bonded, authenticated, encrypted link
     bool pairing;        // the pairing window is open
-    uint32_t passkey;    // to type on the computer (valid while pairing)
-    bool passkey_shown;  // the computer asked for it
-    bool confirm;
-    bool refused_no_code;  // a pairing without a code was refused in the last minute        // ...to compare: waiting for ble_keyboard_confirm()
+    ble_code_kind_t code_kind;  // a pairing code is up
+    uint32_t code;              // ...this one (6 digits)
+    bool code_answered;         // ...answered Yes, the devices are finishing
+    ble_pair_result_t pair_result;
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
     bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)
@@ -49,9 +66,9 @@ void ble_keyboard_status(ble_keyboard_status_t *out);
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
 esp_err_t ble_keyboard_pair(bool open);
 
-// The owner's answer to a code comparison (status.confirm): the codes on
-// both screens match (pair) or not (refuse).
-void ble_keyboard_confirm(bool match);
+// The owner's answer to "Does your computer show this code?"
+// (status.code_kind == BLE_CODE_COMPARE).
+esp_err_t ble_keyboard_answer_code(bool yes);
 
 // Opens (or closes) the window for adding a trusted NEARBY phone: it pairs
 // like a computer. `keep`: a connected phone - the pairing stays, the phone

@@ -109,28 +109,16 @@ static int s_bt_case;
 
 static void bt_view(ui_bluetooth_view_t *v)
 {
-    v->key[0] = "Pair a\nComputer";
+    v->key[0] = "Pair New\nDevice";
     v->key[1] = "Keyboard\nUS";
     v->key[2] = "Typing\nNormal";
     v->key[3] = "Nearby\nDevices";
     v->list_heading = "No saved computers";
     switch (s_bt_case) {
     case 0:
-        v->status = "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.";
+        v->status = "Tap Pair New Device to use the Sticky as a keyboard: it types passwords and 2FA codes for you.";
         break;
     case 1:
-        v->status = "On the computer, open Bluetooth settings and add a device: \"Sticky Vault\". "
-                    "Open for 120 more seconds.";
-        v->key[0] = "Stop\nPairing";
-        break;
-    case 2:
-        v->status = "Nothing to type. If the computer shows this same code, click Connect (or Yes) on it, then tap "
-                    "Codes Match here. Both within 30 seconds.";
-        v->passkey = "482 913";
-        v->key[0] = "Codes\nMatch";
-        v->key[1] = "Codes\nDiffer";
-        break;
-    case 3:
         v->status = "Connected to Work PC. Ready to type.";
         v->list_heading = "Saved computers: tap one to name it";
         v->host_count = 2;
@@ -141,22 +129,12 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->key[2] = "Typing\nSlow";
         break;
     // The Nearby Devices page.
-    case 4:
+    case 2:
         v->status = "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby. "
                     "Connect Phone notices quickest when you leave.";
         v->list_heading = "No trusted devices yet";
         v->key[0] = "Connect\nPhone";
         v->key[1] = "Listen For\nPhone";
-        v->key[2] = "Add From\nScan";
-        v->key[3] = "PIN Unlock\nAnywhere";
-        break;
-    case 5:
-        v->status = "The phone shows a code too. If it is this one, tap Codes Match below AND tap Pair on the phone, "
-                    "both within 30 seconds.";
-        v->passkey = "107 664";
-        v->list_heading = "No trusted devices yet";
-        v->key[0] = "Codes\nMatch";
-        v->key[1] = "Codes\nDiffer";
         v->key[2] = "Add From\nScan";
         v->key[3] = "PIN Unlock\nAnywhere";
         break;
@@ -321,12 +299,33 @@ int main(int argc, char **argv)
     static const ui_bluetooth_actions_t near = {
         .title = "Nearby Devices", .view = bt_view, .key = {on_button, on_button, on_button, NULL},
         .forget = on_select, .rename = on_select, .back_label = "Back", .on_back = on_button};
-    for (s_bt_case = 0; s_bt_case < 7; s_bt_case++) {
-        static const char *names[] = {"bluetooth_new", "bluetooth_pairing", "bluetooth_passkey", "bluetooth_hosts",
-                                      "nearby_new", "nearby_passkey", "nearby_devices"};
-        ui_bluetooth_screen_show(s_bt_case < 4 ? &bt : &near);
+    for (s_bt_case = 0; s_bt_case < 4; s_bt_case++) {
+        static const char *names[] = {"bluetooth_new", "bluetooth_hosts", "nearby_new", "nearby_devices"};
+        ui_bluetooth_screen_show(s_bt_case < 2 ? &bt : &near);
         shot(dir, names[s_bt_case]);
     }
+
+    // The pairing pages (v0.19.0), each step its own page.
+    ui_pair_wait_show("Pair New Device", "Ready to pair",
+                      "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
+                      "Sticky Vault.\n\nPairing mode ends in 120 seconds.", "Cancel", on_button, NULL, NULL, NULL);
+    shot(dir, "pair_ready");
+    ui_pair_wait_show("Pair New Device", "482 913",
+                      "Does your computer show this same code?\n\nIf it does, tap Yes, Pair here and click Connect "
+                      "(or Pair) on the computer.", "Yes, Pair", on_button, "No", on_button, NULL);
+    shot(dir, "pair_code");
+    ui_pair_wait_show("Pair New Device", "Pairing...",
+                      "Finishing. If the computer still shows the code, click Connect (or Pair) on it.", "Cancel",
+                      on_button, NULL, NULL, NULL);
+    shot(dir, "pair_finishing");
+    ui_pair_wait_show("Pair New Device", "Paired",
+                      "The Sticky is now a keyboard for this computer, and connects to it by itself from now on. "
+                      "Open a password and tap Login to type it.", "Done", on_button, NULL, NULL, NULL);
+    shot(dir, "pair_done");
+    ui_pair_wait_show("Pair New Device", "Not paired",
+                      "The code was not confirmed on both the computer and the Sticky within 30 seconds.", "Done",
+                      on_button, "Try Again", on_button, NULL);
+    shot(dir, "pair_failed");
 
     ui_message_screen_show2("Device Needed",
                             "The PIN unlocks the Sticky only while one of your trusted devices is nearby, "

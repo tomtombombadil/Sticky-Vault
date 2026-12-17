@@ -19,7 +19,6 @@
 
 static ui_button_cb_t s_back;
 static char s_status[256];
-static char s_passkey[16];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
 static char s_layout_key[32];
 
@@ -163,44 +162,19 @@ static void fill_view(ui_bluetooth_view_t *v)
     v->passkey = NULL;
     if (!st.started) {
         snprintf(s_status, sizeof s_status, "Bluetooth did not start. Hold the AI button 3 seconds to restart.");
-    } else if (st.pairing && st.confirm) {
-        snprintf(s_status, sizeof s_status,
-                 "Nothing to type. If the computer shows this same code, click Connect (or Yes) on it, then tap "
-                 "Codes Match here. Both within 30 seconds.");
-        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
-                 (unsigned)(st.passkey % 1000));
-        v->passkey = s_passkey;
-    } else if (st.refused_no_code && !st.secure) {
-        snprintf(s_status, sizeof s_status,
-                 "That computer tried to pair without a code, which isn't safe, so the Sticky refused. Remove "
-                 "Sticky Vault from its Bluetooth devices, tap Pair a Computer, and add it again.");
-    } else if (st.pairing && st.passkey_shown) {
-        snprintf(s_status, sizeof s_status, "On the computer, type this code (then Enter if it asks):");
-        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
-                 (unsigned)(st.passkey % 1000));
-        v->passkey = s_passkey;
-    } else if (st.just_paired && st.secure) {
-        snprintf(s_status, sizeof s_status, "Paired. Passwords and codes can now be typed on this computer.");
-    } else if (st.pairing && st.connected) {
-        snprintf(s_status, sizeof s_status, "Connecting...");
-    } else if (st.pairing) {
-        snprintf(s_status, sizeof s_status,
-                 "On the computer, open Bluetooth settings and add a device: \"Sticky Vault\". "
-                 "Open for %u more seconds.",
-                 (unsigned)((st.pairing_left_s + 9) / 10 * 10));
     } else if (st.secure) {
         char name[HOST_NAME_MAX + 1] = "";
         if (connected_index >= 0) host_name(connected_index, addr[connected_index], name, sizeof name);
-        snprintf(s_status, sizeof s_status, "Connected to %s. Ready to type.", name[0] ? name : "a saved device");
+        snprintf(s_status, sizeof s_status, "Connected to %s. Ready to type.", name[0] ? name : "a saved computer");
     } else if (st.connected) {
         snprintf(s_status, sizeof s_status, "Connecting...");
     } else if (hosts > 0) {
         snprintf(s_status, sizeof s_status,
-                 "Not connected. Turn on Bluetooth on a saved computer. For a new one, tap Pair a Computer "
-                 "first, then add Sticky Vault on it.");
+                 "Not connected. A saved computer connects by itself when its Bluetooth is on. To add another, "
+                 "tap Pair New Device.");
     } else {
         snprintf(s_status, sizeof s_status,
-                 "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.");
+                 "Tap Pair New Device to use the Sticky as a keyboard: it types passwords and 2FA codes for you.");
     }
     if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
         snprintf(s_status, sizeof s_status, "%s", s_notice);
@@ -208,29 +182,206 @@ static void fill_view(ui_bluetooth_view_t *v)
     v->status = s_status;
     v->list_heading = hosts == 0 ? "No saved computers" : "Saved computers: tap one to name it";
     snprintf(s_layout_key, sizeof s_layout_key, "Keyboard\n%s", keymap_name(ble_keyboard_layout()));
-    v->key[0] = st.confirm ? "Codes\nMatch" : st.pairing ? "Stop\nPairing" : "Pair a\nComputer";
-    v->key[1] = st.confirm ? "Codes\nDiffer" : s_layout_key;
+    // Fixed keys: each always does the same thing (Tom, 2026-12-17).
+    v->key[0] = "Pair New\nDevice";
+    v->key[1] = s_layout_key;
     v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
     v->key[3] = "Nearby\nDevices";
 }
 
-// While codes are compared, the first two keys are Codes Match / Codes
-// Differ on both device pages.
-static bool answer_codes(bool match)
+// ------------------------------------------------------------ pairing ---
+// Each step is its own page with fixed keys (ui_pair_wait_show), driven by
+// the keyboard's state twice a second (v0.19.0; Tom, 2026-12-17: pairing
+// must work like every other Bluetooth device, no typing, keys that never
+// change meaning). Steps: Ready to pair -> the code (Yes, Pair / No) ->
+// Finishing -> Paired / Not paired.
+
+typedef enum { PAIR_COMPUTER, PAIR_PHONE_CONNECT, PAIR_PHONE_LISTEN } pair_kind_t;
+typedef enum { STEP_READY, STEP_CODE, STEP_TYPE_THERE, STEP_FINISHING, STEP_RESULT } pair_step_t;
+static pair_kind_t s_kind;
+static pair_step_t s_step;
+static char s_pair_heading[24];
+static char s_pair_body[400];
+static void pair_poll(void);
+static void show_nearby(void);
+
+static const char *other(void)
 {
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (!st.confirm) return false;
-    ble_keyboard_confirm(match);
-    return true;
+    return s_kind == PAIR_COMPUTER ? "computer" : "phone";
 }
 
-static void pair(void)
+static void pair_leave(void)
 {
-    if (answer_codes(true)) return;
+    if (s_kind == PAIR_COMPUTER) {
+        app_bluetooth_show(s_back);
+    } else {
+        show_nearby();
+    }
+}
+
+static void pair_cancel(void)
+{
     ble_keyboard_status_t st;
     ble_keyboard_status(&st);
-    ble_keyboard_pair(!st.pairing);
+    if (st.pairing) {
+        if (s_kind == PAIR_COMPUTER) {
+            ble_keyboard_pair(false);
+        } else {
+            ble_keyboard_pair_nearby(false, false);
+        }
+    }
+    pair_leave();
+}
+
+static void ready_body(unsigned left_s)
+{
+    if (s_kind == PAIR_COMPUTER) {
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
+                 "Sticky Vault.\n\nPairing mode ends in %u seconds.", left_s);
+    } else {
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "On your phone, open Bluetooth settings, tap Pair new device, and tap Sticky Vault.\n\n"
+                 "Pairing mode ends in %u seconds.", left_s);
+    }
+}
+
+static void start_pair(pair_kind_t kind)
+{
+    s_kind = kind;
+    s_step = STEP_READY;
+    if (kind != PAIR_COMPUTER && ble_nearby_count() >= BLE_NEARBY_MAX) {
+        notice("The list is full: forget a device first.");
+        show_nearby();
+        return;
+    }
+    const esp_err_t err = kind == PAIR_COMPUTER ? ble_keyboard_pair(true)
+                                                : ble_keyboard_pair_nearby(true, kind == PAIR_PHONE_CONNECT);
+    if (err != ESP_OK) {
+        ui_pair_wait_show("Pair New Device", "Bluetooth is off",
+                          "Bluetooth did not start. Hold the AI button 3 seconds to restart the Sticky.", "Done",
+                          pair_leave, NULL, NULL, NULL);
+        return;
+    }
+    ready_body(BLE_KEYBOARD_PAIR_SECONDS);
+    ui_pair_wait_show(kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", "Ready to pair", s_pair_body,
+                      "Cancel", pair_cancel, NULL, NULL, pair_poll);
+}
+
+static void pair_computer(void)
+{
+    start_pair(PAIR_COMPUTER);
+}
+
+static void try_again(void)
+{
+    start_pair(s_kind);
+}
+
+static void answer_yes(void)
+{
+    ble_keyboard_answer_code(true);
+    pair_poll();
+}
+
+static void answer_no(void)
+{
+    ble_keyboard_answer_code(false);
+    pair_poll();
+}
+
+static void show_result(const ble_keyboard_status_t *st)
+{
+    s_step = STEP_RESULT;
+    const char *heading = "Not paired";
+    bool ok = false;
+    switch (st->pair_result) {
+    case BLE_PAIR_OK:
+        ok = true;
+        if (s_kind == PAIR_COMPUTER) {
+            heading = "Paired";
+            snprintf(s_pair_body, sizeof s_pair_body,
+                     "The Sticky is now a keyboard for this computer, and connects to it by itself from now on. "
+                     "Open a password and tap Login to type it.");
+        } else if (st->nearby_full) {
+            ok = false;
+            snprintf(s_pair_body, sizeof s_pair_body, "The trusted list is full: forget a device first.");
+        } else if (s_kind == PAIR_PHONE_CONNECT) {
+            heading = "Phone added";
+            snprintf(s_pair_body, sizeof s_pair_body,
+                     "Your phone stays connected and is never typed to. If its own on-screen keyboard went away, "
+                     "turn on Settings > System > Keyboard > Physical keyboard > Use on-screen keyboard.");
+        } else {
+            heading = "Phone added";
+            snprintf(s_pair_body, sizeof s_pair_body,
+                     "Now on the phone, open Bluetooth settings and tap Forget for Sticky Vault. The Sticky only "
+                     "listens for your phone and never connects to it.");
+        }
+        break;
+    case BLE_PAIR_WRONG_PIN:
+        snprintf(s_pair_body, sizeof s_pair_body, "The codes were not the same, so nothing was paired.");
+        break;
+    case BLE_PAIR_TIMEOUT:
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "The code was not confirmed on both the %s and the Sticky within 30 seconds.", other());
+        break;
+    case BLE_PAIR_NO_CODE:
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "The %s tried to pair without a code, which isn't safe for passwords. Remove Sticky Vault from "
+                 "its Bluetooth devices if it is listed there, then try again.", other());
+        break;
+    case BLE_PAIR_NOTHING:
+        heading = "Pairing mode ended";
+        snprintf(s_pair_body, sizeof s_pair_body, "No %s tried to pair in %d seconds.", other(),
+                 BLE_KEYBOARD_PAIR_SECONDS);
+        break;
+    default:
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "The %s stopped the pairing. If it already lists Sticky Vault, remove it there, then try again.",
+                 other());
+        break;
+    }
+    snprintf(s_pair_heading, sizeof s_pair_heading, "%s", heading);
+    if (ok) {
+        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", s_pair_heading, s_pair_body,
+                          "Done", pair_leave, NULL, NULL, NULL);
+    } else {
+        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", s_pair_heading, s_pair_body,
+                          "Done", pair_leave, "Try Again", try_again, NULL);
+    }
+}
+
+static void pair_poll(void)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    const char *title = s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone";
+    if (s_step == STEP_RESULT) return;
+    if (st.pair_result != BLE_PAIR_NONE || !st.pairing) {
+        show_result(&st);
+    } else if (st.code_kind == BLE_CODE_COMPARE && !st.code_answered && s_step != STEP_CODE) {
+        s_step = STEP_CODE;
+        snprintf(s_pair_heading, sizeof s_pair_heading, "%03u %03u", (unsigned)(st.code / 1000),
+                 (unsigned)(st.code % 1000));
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "Does your %s show this same code?\n\nIf it does, tap Yes, Pair here and click Connect (or Pair) "
+                 "on the %s.", other(), other());
+        ui_pair_wait_show(title, s_pair_heading, s_pair_body, "Yes, Pair", answer_yes, "No", answer_no, pair_poll);
+    } else if (st.code_kind == BLE_CODE_TYPE_THERE && s_step != STEP_TYPE_THERE) {
+        s_step = STEP_TYPE_THERE;
+        snprintf(s_pair_heading, sizeof s_pair_heading, "%03u %03u", (unsigned)(st.code / 1000),
+                 (unsigned)(st.code % 1000));
+        snprintf(s_pair_body, sizeof s_pair_body, "On the %s, type this code and press Enter.", other());
+        ui_pair_wait_show(title, s_pair_heading, s_pair_body, "Cancel", pair_cancel, NULL, NULL, pair_poll);
+    } else if (st.code_answered && st.code_kind == BLE_CODE_COMPARE && s_step != STEP_FINISHING) {
+        s_step = STEP_FINISHING;
+        snprintf(s_pair_body, sizeof s_pair_body,
+                 "Finishing. If the %s still shows the code, click Connect (or Pair) on it.", other());
+        ui_pair_wait_show(title, "Pairing...", s_pair_body, "Cancel", pair_cancel, NULL, NULL, pair_poll);
+    } else if (s_step == STEP_READY) {
+        ready_body((st.pairing_left_s + 9) / 10 * 10);  // whole tens: a refresh every 10 s at most
+        ui_pair_wait_set(NULL, s_pair_body);
+    }
 }
 
 static uint8_t s_rename_addr[6];
@@ -265,10 +416,6 @@ static void rename_host(size_t index)
     if ((int)index >= ble_keyboard_hosts(addr, connected)) return;
     memcpy(s_rename_addr, addr[index], 6);
     s_renaming = true;
-    // Leaving the page closes an open pairing window, as Home does.
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (st.pairing) ble_keyboard_pair(false);
     char current[HOST_NAME_MAX + 1];
     host_name((int)index, addr[index], current, sizeof current);
     char prompt[96];
@@ -287,7 +434,6 @@ static void forget(size_t index)
 
 static void next_layout(void)
 {
-    if (answer_codes(false)) return;
     ble_keyboard_set_layout((keymap_t)((ble_keyboard_layout() + 1) % KEYMAP_COUNT));
 }
 
@@ -298,14 +444,8 @@ static void toggle_speed(void)
 
 static void back(void)
 {
-    // Leaving the page closes an open pairing window.
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (st.pairing) ble_keyboard_pair(false);
     if (s_back != NULL) s_back();
 }
-
-static void show_nearby(void);
 
 void app_bluetooth_show(ui_button_cb_t on_back)
 {
@@ -315,7 +455,7 @@ void app_bluetooth_show(ui_button_cb_t on_back)
     static const ui_bluetooth_actions_t actions = {
         .title = "Bluetooth",
         .view = fill_view,
-        .key = {pair, next_layout, toggle_speed, show_nearby},
+        .key = {pair_computer, next_layout, toggle_speed, show_nearby},
         .forget = forget,
         .rename = rename_host,
         .back_label = "Home",
@@ -335,8 +475,6 @@ static char s_found_detail[BLE_NEARBY_FOUND_MAX][40];
 static ble_nearby_found_t s_found[BLE_NEARBY_FOUND_MAX];
 static int s_found_count;
 static int s_near_rename = -1;
-static bool s_was_adding;
-static bool s_adding_keep;  // ...a connected phone
 
 static void ago(int32_t s, char *out, size_t len)
 {
@@ -376,44 +514,9 @@ static void fill_nearby(ui_bluetooth_view_t *v)
     v->host_count = (size_t)(n < UI_BT_MAX_HOSTS ? n : UI_BT_MAX_HOSTS);
     v->list_heading = n == 0 ? "No trusted devices yet" : "Trusted devices: tap one to name it";
 
-    // The adding window just closed: say how it went (once).
-    if (s_was_adding && !st.pairing_nearby) {
-        s_was_adding = false;
-        if (st.nearby_added && s_adding_keep) {
-            notice("Connected, and never typed to. If your phone's own keyboard went away, turn on "
-                   "Settings > System > Keyboard > Physical keyboard > Use on-screen keyboard (Android).");
-        } else if (st.nearby_added) {
-            notice("Added. Now on the phone, open Bluetooth settings and tap Forget This Device for "
-                   "\"Sticky Vault\": the Sticky only listens for the phone and never connects.");
-        } else if (st.nearby_full) {
-            notice("The list is full: forget a device first.");
-        }
-    }
-    if (st.pairing_nearby) {
-        s_was_adding = true;
-        s_adding_keep = st.pairing_keep;
-    }
-
     v->passkey = NULL;
     const int mode = presence_mode();
-    if (st.pairing_nearby && st.confirm) {
-        snprintf(s_near_status, sizeof s_near_status,
-                 "The phone shows a code too. If it is this one, tap Codes Match below AND tap Pair on the phone, "
-                 "both within 30 seconds.");
-        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
-                 (unsigned)(st.passkey % 1000));
-        v->passkey = s_passkey;
-    } else if (st.pairing_nearby && st.passkey_shown) {
-        snprintf(s_near_status, sizeof s_near_status, "On the phone, type this code:");
-        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
-                 (unsigned)(st.passkey % 1000));
-        v->passkey = s_passkey;
-    } else if (st.pairing_nearby) {
-        snprintf(s_near_status, sizeof s_near_status,
-                 "On your phone, open Bluetooth settings and pair \"Sticky Vault\" (it shows as a keyboard). "
-                 "Open for %u more seconds.",
-                 (unsigned)((st.pairing_left_s + 9) / 10 * 10));
-    } else if (mode == 0 || n == 0) {
+    if (mode == 0 || n == 0) {
         snprintf(s_near_status, sizeof s_near_status,
                  n == 0 ? "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby. "
                           "Connect Phone notices quickest when you leave."
@@ -429,39 +532,23 @@ static void fill_nearby(ui_bluetooth_view_t *v)
     }
     v->status = s_near_status;
     static const char *const modes[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device", "Near Device\n+ Auto Lock"};
-    v->key[0] = st.confirm ? "Codes\nMatch" : st.pairing_nearby && st.pairing_keep ? "Stop\nAdding" : "Connect\nPhone";
-    v->key[1] = st.confirm ? "Codes\nDiffer" : st.pairing_nearby && !st.pairing_keep ? "Stop\nAdding" : "Listen For\nPhone";
+    v->key[0] = "Connect\nPhone";
+    v->key[1] = "Listen For\nPhone";
     v->key[2] = "Add From\nScan";
     v->key[3] = modes[mode];
 }
 
 // Connect Phone (the phone stays connected, never typed to) or Listen For
 // Phone (pairs once for its key, then only its signal) - Tom, 2026-12-17:
-// offer both, plus tags from a scan.
-static void add_phone_as(bool keep)
-{
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (st.pairing_nearby) {
-        const bool same = st.pairing_keep == keep;
-        ble_keyboard_pair_nearby(false, false);
-        if (same) return;  // Stop Adding
-    }
-    if (ble_nearby_count() >= BLE_NEARBY_MAX) {
-        notice("The list is full: forget a device first.");
-        return;
-    }
-    s_notice = NULL;
-    ble_keyboard_pair_nearby(true, keep);
-}
-
+// offer both, plus tags from a scan. Both pair on the pairing pages.
 static void connect_phone(void)
 {
-    if (!answer_codes(true)) add_phone_as(true);
+    start_pair(PAIR_PHONE_CONNECT);
 }
+
 static void listen_phone(void)
 {
-    if (!answer_codes(false)) add_phone_as(false);
+    start_pair(PAIR_PHONE_LISTEN);
 }
 
 static void toggle_presence(void)
@@ -544,18 +631,11 @@ static void near_rename(size_t index)
 
 static void near_back(void)
 {
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (st.pairing_nearby) ble_keyboard_pair_nearby(false, false);
     app_bluetooth_show(s_back);
 }
 
 static void show_nearby(void)
 {
-    // Leaving the Bluetooth page closes its pairing window.
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    if (st.pairing && !st.pairing_nearby) ble_keyboard_pair(false);
     s_nearby_open = true;
     ble_nearby_want_scan(true);
     static const ui_bluetooth_actions_t actions = {

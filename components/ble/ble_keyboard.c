@@ -99,19 +99,20 @@ static bool s_pair_nearby;     // the window adds a trusted nearby device, not a
 static bool s_nearby_added;    // ...and one was added
 static bool s_nearby_full;     // ...or the list was full
 static int64_t s_pair_until;
-static uint32_t s_passkey;
-static bool s_passkey_shown;
-// Numeric comparison (v0.18.2): both sides show the same code; the owner
-// taps Codes Match on the Sticky (ble_keyboard_confirm) and Pair on the
-// other device.
-static bool s_confirm;
-static uint16_t s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
-static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link the code is shown for
+// Pairing (v0.19.0): the other device and the Sticky show the same 6-digit
+// code; the owner clicks Connect there and taps Yes, Pair here (numeric
+// comparison), each step its own page. s_pin_wanted: a code is up waiting
+// for the owner's answer (s_code_kind says which kind).
+static bool s_pin_wanted;
+static bool s_pin_entered;     // ...answered Yes (ble_keyboard_answer_code)
+static uint32_t s_code;
+static ble_code_kind_t s_code_kind;
+static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link being paired
+static ble_pair_result_t s_pair_result;
 static bool s_adv_fast;        // the advertising running is the quick kind
 static bool s_adv_disc;        // ...and discoverable (a pairing window)
 static bool s_adv_sparse;      // ...or the slow kind, beside a connected computer
 static bool s_just_paired;
-static int64_t s_nocode_until;  // a pairing without a code was just refused
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
@@ -325,11 +326,6 @@ static void advertise(void)
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "advertising: %d", rc);
 }
 
-static void restart_advertising(void)
-{
-    advertise();  // picks the quick or slow kind as the window needs
-}
-
 // Connection parameters, asked for once a link's role is known and retried
 // (the stack runs one request at a time, a host may refuse): the computer
 // gets a short interval so key reports go out at once and typing is quick
@@ -440,12 +436,14 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (l) *l = LINK_NONE;
         if (h == s_conn) s_conn = BLE_HS_CONN_HANDLE_NONE;
         s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
-        if (h == s_confirm_conn) {
-            s_confirm = false;
-            s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
-        }
         if (h == s_pair_conn) {
-            s_passkey_shown = false;  // a pairing that broke off
+            // A pairing that broke off before it finished.
+            if (s_pairing && s_pair_result == BLE_PAIR_NONE) {
+                s_pair_result = s_pin_entered ? BLE_PAIR_WRONG_PIN : BLE_PAIR_STOPPED;
+                s_pairing = false;
+            }
+            s_pin_wanted = false;
+            s_pin_entered = false;
             s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
         }
         unlock();
@@ -488,18 +486,18 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             desc.sec_state.bonded && desc.sec_state.authenticated) {
             const uint16_t h = event->enc_change.conn_handle;
             lock();
-            // Only the link the code was shown for: a saved computer coming
+            // Only the link the PIN was typed for: a saved computer coming
             // back meanwhile is not the new device.
-            const bool new_pairing = s_pairing && s_passkey_shown && s_pair_conn == h;
+            const bool new_pairing = s_pairing && s_pin_entered && s_pair_conn == h;
             const bool nearby = s_pairing && s_pair_nearby;
             const bool keep = s_pair_keep;
             if (new_pairing) {
                 s_just_paired = !nearby;
                 s_pairing = false;
-                s_passkey = 0;
-                s_passkey_shown = false;
-                s_confirm = false;
-                s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
+                s_pin_wanted = false;
+                s_pin_entered = false;
+                s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
+                s_pair_result = BLE_PAIR_OK;
             }
             unlock();
             if (nearby && new_pairing) {
@@ -553,7 +551,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             // computer with no keyboard or screen): never keep that bond.
             ESP_LOGW(TAG, "unauthenticated pairing (no code): forgetting it and disconnecting");
             lock();
-            s_nocode_until = esp_timer_get_time() + 60 * 1000000LL;
+            if (s_pairing && s_pair_result == BLE_PAIR_NONE) {
+                s_pair_result = BLE_PAIR_NO_CODE;
+                s_pairing = false;
+            }
             unlock();
             ble_store_util_delete_peer(&desc.peer_id_addr);
             ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
@@ -561,42 +562,58 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             // E.g. a phone added as a nearby device, whose pairing the
             // Sticky has forgotten: free the one connection at once.
             ESP_LOGW(TAG, "link not secured (%d)", event->enc_change.status);
+            lock();
+            if (s_pairing && s_pair_conn == event->enc_change.conn_handle && s_pair_result == BLE_PAIR_NONE) {
+                // SM error 4 (confirm value failed) = the codes differed or
+                // were typed wrong; 13 = nobody answered within 30 s.
+                const int st = event->enc_change.status & 0xFF;
+                s_pair_result = st == 4 ? BLE_PAIR_WRONG_PIN
+                              : st == 13             ? BLE_PAIR_TIMEOUT
+                                                     : BLE_PAIR_STOPPED;
+                s_pairing = false;
+            }
+            unlock();
             ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
         }
         return 0;
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
-        // A new computer wants to pair: only while the window is open, and
-        // only with a code the owner reads off the Sticky.
+        // A device pairs: only while the owner's pairing window is open, and
+        // only with a code (MITM protection): numeric comparison with
+        // Windows and Android (both show the code; nothing is typed), or -
+        // from a device that only has a keyboard - the Sticky shows a code
+        // to type there. Nothing is sent until the owner answers on the
+        // Sticky (never auto-accepted: that answer is what stops a stranger
+        // pairing in the window).
         struct ble_sm_io io = {0};
         lock();
         const bool open = s_pairing && esp_timer_get_time() < s_pair_until;
-        bool compare = false;
-        if (open && event->passkey.params.action == BLE_SM_IOACT_DISP) {
-            s_passkey = esp_random() % 1000000;
-            s_passkey_shown = true;
+        const uint8_t action = event->passkey.params.action;
+        const bool ok = open && (action == BLE_SM_IOACT_NUMCMP || action == BLE_SM_IOACT_DISP);
+        if (ok) {
+            s_pin_wanted = true;
+            s_pin_entered = false;
             s_pair_conn = event->passkey.conn_handle;
-            io.action = BLE_SM_IOACT_DISP;
-            io.passkey = s_passkey;
-        } else if (open && event->passkey.params.action == BLE_SM_IOACT_NUMCMP) {
-            // Both sides show this code; nothing is sent until the owner
-            // taps Codes Match (ble_keyboard_confirm).
-            s_passkey = event->passkey.params.numcmp % 1000000;
-            s_passkey_shown = true;
-            s_pair_conn = event->passkey.conn_handle;
-            s_confirm = true;
-            s_confirm_conn = event->passkey.conn_handle;
-            compare = true;
+            if (action == BLE_SM_IOACT_NUMCMP) {
+                s_code = event->passkey.params.numcmp % 1000000;
+                s_code_kind = BLE_CODE_COMPARE;
+            } else {
+                s_code = esp_random() % 1000000;
+                s_code_kind = BLE_CODE_TYPE_THERE;
+                s_pin_entered = true;  // nothing to answer here: the device checks it
+                io.action = BLE_SM_IOACT_DISP;
+                io.passkey = s_code;
+            }
         }
         unlock();
-        if (compare) {
-            ESP_LOGI(TAG, "pairing: comparing codes (waiting for Codes Match on the Sticky)");
-            bsp_buzzer_tone(2000, 120);  // look at the Sticky: it needs a tap too
+        if (!ok) {
+            ESP_LOGW(TAG, "pairing refused (%s, action %d)", open ? "no code" : "pairing mode off", action);
+            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
         } else if (io.action == BLE_SM_IOACT_DISP) {
-            ESP_LOGI(TAG, "pairing: showing the code");
+            ESP_LOGI(TAG, "pairing: showing a code to type on the other device");
             ble_sm_inject_io(event->passkey.conn_handle, &io);
         } else {
-            ESP_LOGW(TAG, "pairing refused (window closed, or a pairing with no code)");
-            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
+            ESP_LOGI(TAG, "pairing: both show a code, waiting for Yes, Pair on the Sticky");
+            bsp_buzzer_tone(2000, 120);
         }
         return 0;
     }
@@ -676,15 +693,14 @@ static void tick(void *arg)
     if (s_pairing && now >= s_pair_until) {
         s_pairing = false;
         s_pair_nearby = false;
-        s_passkey = 0;
-        s_passkey_shown = false;
-        if (s_confirm) refuse = s_confirm_conn;
-        s_confirm = false;
-        s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
+        if (s_pair_result == BLE_PAIR_NONE) s_pair_result = s_pin_wanted ? BLE_PAIR_TIMEOUT : BLE_PAIR_NOTHING;
+        if (s_pin_wanted) refuse = s_pair_conn;
+        s_pin_wanted = false;
+        s_pin_entered = false;
     }
     link_t links[LINKS_MAX];
     memcpy(links, s_links, sizeof links);
-    const bool showing = s_pairing && s_passkey_shown;
+    const bool showing = s_pairing && (s_pin_wanted || s_pin_entered);
     unlock();
     // Connection parameters for links whose role is known (outside our
     // lock: NimBLE takes its own).
@@ -739,13 +755,7 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "Bluetooth did not start: %s", esp_err_to_name(err));
         return err;
     }
-    // Display + Yes/No (v0.18.2; was display only): phones and Windows both
-    // show the same 6-digit code as the Sticky and the owner confirms on
-    // both (numeric comparison). With display only, Tom's Android phone
-    // showed a code of its own while the Sticky showed another, and pairing
-    // failed (SM error 4, confirm value failed). A device with a keyboard
-    // and no screen still types the Sticky's code (passkey entry).
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;  // see pairing_window()
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 1;
     ble_hs_cfg.sm_sc = 1;
@@ -781,9 +791,10 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->started = s_started;
     out->connected = conn != BLE_HS_CONN_HANDLE_NONE;
     out->pairing = s_pairing;
-    out->passkey = s_passkey;
-    out->passkey_shown = s_passkey_shown;
-    out->confirm = s_confirm;
+    out->code_kind = s_pairing && s_pin_wanted ? s_code_kind : BLE_CODE_NONE;
+    out->code = s_pairing && s_pin_wanted ? s_code : 0;
+    out->code_answered = s_pairing && s_pin_entered;
+    out->pair_result = s_pair_result;
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
@@ -792,84 +803,82 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->nearby_added = s_nearby_added;
     out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
-    out->refused_no_code = esp_timer_get_time() < s_nocode_until;
     unlock();
     out->secure = link_secure(conn);
 }
 
-esp_err_t ble_keyboard_pair(bool open)
+// Opens or closes a pairing window (for a computer, or a trusted nearby
+// phone). Closing it while a pairing is under way drops that link.
+static esp_err_t pairing_window(bool open, bool nearby, bool keep)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     lock();
+    const uint16_t pairing_conn = !open && s_pairing ? s_pair_conn : BLE_HS_CONN_HANDLE_NONE;
     s_pairing = open;
-    s_pair_nearby = false;
-    s_confirm = false;
-    // Computers compare codes too (numeric comparison, Display + Yes/No),
-    // as in v0.18.2-v0.18.4, where Tom's Windows PC got as far as showing
-    // the same code as the Sticky. v0.18.5 tried display only (the owner
-    // types the code on the PC): Windows then failed at once ("Try again",
-    // no code) - it offers Display + Yes/No, which with a display-only
-    // Sticky means a pairing without any code (Just Works), refused here.
-    // The screens now say plainly that there is nothing to type.
+    s_pair_nearby = open && nearby;
+    s_pair_keep = open && nearby && keep;
+    // Display + Yes/No: Windows and Android show the same code as the
+    // Sticky (numeric comparison) - no typing anywhere (Tom, 2026-12-17:
+    // "even better if there were no typing at all"; he refused typing on the
+    // Sticky). Display Only (v0.18.5) gave a code-less pairing with Windows,
+    // which is refused ("Try again" at once). NimBLE's method tables are in
+    // ble_sm_sc.c.
     ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
-    s_passkey = 0;
-    s_passkey_shown = false;
-    s_just_paired = false;
+    s_pin_wanted = false;
+    s_pin_entered = false;
+    s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
+    if (open) {
+        s_pair_result = BLE_PAIR_NONE;
+        s_just_paired = false;
+        s_nearby_added = false;
+        s_nearby_full = false;
+    }
+    const uint16_t conn = s_conn;
     const int used = links_used();
     unlock();
-    // Links already up are left alone; a new computer can pair over the
-    // free one (quicker advertising while the window is open).
-    if (used < LINKS_MAX) restart_advertising();
+    if (pairing_conn != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(pairing_conn, BLE_ERR_REM_USER_CONN_TERM);
+    // A phone with both links busy: the computer steps aside while it pairs
+    // (it reconnects once the window closes).
+    if (open && nearby && used >= LINKS_MAX && conn != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    }
+    advertise();  // discoverable and quick while open
     return ESP_OK;
 }
 
-void ble_keyboard_confirm(bool match)
+esp_err_t ble_keyboard_pair(bool open)
 {
-    if (s_mux == NULL) return;
-    lock();
-    const uint16_t conn = s_confirm ? s_confirm_conn : BLE_HS_CONN_HANDLE_NONE;
-    s_confirm = false;
-    s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
-    if (!match) s_passkey_shown = false;
-    unlock();
-    if (conn == BLE_HS_CONN_HANDLE_NONE) return;
-    struct ble_sm_io io = {0};
-    io.action = BLE_SM_IOACT_NUMCMP;
-    io.numcmp_accept = match ? 1 : 0;
-    const int rc = ble_sm_inject_io(conn, &io);
-    ESP_LOGI(TAG, "pairing: codes %s (%d)", match ? "match" : "differ", rc);
-    if (!match) ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
+    return pairing_window(open, false, false);
 }
 
 esp_err_t ble_keyboard_pair_nearby(bool open, bool keep)
 {
-    if (!s_started) return ESP_ERR_INVALID_STATE;
+    return pairing_window(open, true, keep);
+}
+
+esp_err_t ble_keyboard_answer_code(bool yes)
+{
+    if (s_mux == NULL) return ESP_ERR_INVALID_STATE;
     lock();
-    s_pairing = open;
-    s_pair_nearby = open;
-    s_confirm = false;
-    // A phone compares codes (numeric comparison): with display only, Tom's
-    // Android phone showed a code of its own and pairing failed (v0.18.1).
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
-    s_pair_keep = open && keep;
-    s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
-    s_passkey = 0;
-    s_passkey_shown = false;
-    s_just_paired = false;
-    s_nearby_added = false;
-    s_nearby_full = false;
-    const uint16_t conn = s_conn;
-    const int used = links_used();
-    unlock();
-    // Both links busy: the computer steps aside while the phone pairs (it
-    // reconnects once the window closes).
-    if (open && used >= LINKS_MAX && conn != BLE_HS_CONN_HANDLE_NONE) {
-        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
-    } else if (used < LINKS_MAX) {
-        restart_advertising();
+    const bool waiting = s_pairing && s_pin_wanted && !s_pin_entered && s_code_kind == BLE_CODE_COMPARE;
+    const uint16_t conn = waiting ? s_pair_conn : BLE_HS_CONN_HANDLE_NONE;
+    if (waiting) {
+        s_pin_entered = yes;
+        if (!yes) {
+            s_pair_result = BLE_PAIR_WRONG_PIN;
+            s_pairing = false;
+        }
     }
-    return ESP_OK;
+    unlock();
+    if (conn == BLE_HS_CONN_HANDLE_NONE) return ESP_ERR_INVALID_STATE;
+    struct ble_sm_io io = {0};
+    io.action = BLE_SM_IOACT_NUMCMP;
+    io.numcmp_accept = yes ? 1 : 0;
+    const int rc = ble_sm_inject_io(conn, &io);
+    ESP_LOGI(TAG, "pairing: owner answered %s (%d)", yes ? "Yes, Pair" : "No", rc);
+    if (!yes) ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
+    return rc == 0 ? ESP_OK : ESP_FAIL;
 }
 
 int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[BLE_KEYBOARD_MAX_HOSTS])
