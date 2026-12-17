@@ -143,9 +143,26 @@ void ui_macro_screen_show(const char *const *labels, size_t count, ui_index_cb_t
                           const char *note);
 void ui_macro_screen_set_note(const char *note);
 
+// ---- Pairing pages (ui_pair_screen.c) ----
+// Each step of a pairing is its own page with fixed keys; `poll` runs twice
+// a second while the page is up and may switch to another page.
+typedef void (*ui_poll_cb_t)(void);
+
+// A big heading, a paragraph, and one black key at the bottom right (or a
+// second, outlined, at the bottom left when key2 is not NULL).
+void ui_pair_wait_show(const char *title, const char *heading, const char *body, const char *key,
+                       ui_button_cb_t on_key, const char *key2, ui_button_cb_t on_key2, ui_poll_cb_t poll);
+// The pairing code page: the code very large and centred (Tom, 2026-12-17:
+// "show the code large and centered to draw the eye to it"), the question
+// under it, "No" outlined at the bottom left, "Yes" black at the bottom right.
+void ui_pair_code_show(const char *title, const char *code, const char *question, const char *yes,
+                       ui_button_cb_t on_yes, const char *no, ui_button_cb_t on_no, ui_poll_cb_t poll);
+// Changes the waiting page's heading / paragraph (NULL = keep; only redrawn if different).
+void ui_pair_wait_set(const char *heading, const char *body);
+
 // ---- Device pages (ui_bluetooth_screen.c) ----
 // One layout for the Bluetooth page and the Nearby Devices page: a status
-// (and a passkey in big digits while pairing) on the left, up to
+// on the left, up to
 // UI_BT_MAX_HOSTS devices on the right (a tap on one names it, Forget
 // removes it, a black dot marks the one connected / near now), four keys
 // and Home / Back along the bottom.

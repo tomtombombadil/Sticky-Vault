@@ -38,6 +38,14 @@ repository.
 Fetched at build time by the ESP-IDF component manager from
 https://github.com/lvgl/lvgl (tag v9.6.1). MIT license.
 
+## Montserrat font (SIL Open Font License 1.1)
+
+`components/ui/ui_font_code_120.c` (the pairing code's digits) is
+Montserrat SemiBold (https://github.com/JulietaUla/Montserrat, Copyright
+2011 The Montserrat Project Authors) converted with lv_font_conv. The
+font is under the SIL Open Font License 1.1; LVGL's built-in fonts are
+Montserrat too.
+
 ## ESP-IDF esp_hid_device example (Unlicense / CC0)
 
 `components/ble/ble_keyboard.c` follows the structure of ESP-IDF's
