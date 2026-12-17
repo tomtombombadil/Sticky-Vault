@@ -130,28 +130,27 @@ static void bt_view(ui_bluetooth_view_t *v)
         break;
     // The Nearby Devices page.
     case 2:
-        v->status = "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby. "
-                    "Connect Phone notices quickest when you leave.";
+        v->status = "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby.";
         v->list_heading = "No trusted devices yet";
-        v->key[0] = "Connect\nPhone";
-        v->key[1] = "Listen For\nPhone";
-        v->key[2] = "Add From\nScan";
-        v->key[3] = "PIN Unlock\nAnywhere";
+        v->key[0] = "Add a\nPhone";
+        v->key[1] = "Add From\nScan";
+        v->key[2] = "PIN Unlock\nAnywhere";
+        v->key[3] = NULL;
         break;
     default:
         v->status = "The PIN works only while a trusted device is nearby, and the Sticky locks itself "
                     "15 seconds after they are all gone. The master password always works.";
         v->list_heading = "Trusted devices: tap one to name it";
         v->host_count = 3;
-        v->host[0] = "My Phone\nConnected";
+        v->host[0] = "My Phone\nHeard under a minute ago";
         v->host_connected[0] = true;
         v->host[1] = "Key Tag\nNear now";
         v->host_connected[1] = true;
         v->host[2] = "My Watch\nHeard 12 min ago";
-        v->key[0] = "Connect\nPhone";
-        v->key[1] = "Listen For\nPhone";
-        v->key[2] = "Add From\nScan";
-        v->key[3] = "Near Device\n+ Auto Lock";
+        v->key[0] = "Add a\nPhone";
+        v->key[1] = "Add From\nScan";
+        v->key[2] = "Near Device\n+ Auto Lock";
+        v->key[3] = NULL;
         break;
     }
 }

@@ -97,6 +97,11 @@ esp_err_t ble_keyboard_type(const char *text);
 esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count);
 void ble_keyboard_cancel(void);  // stops typing and wipes the copy (a wipe hook)
 
+// Called from the typing task when a job ends: `note` says how, for the
+// screen ("Typed", "Not typed: no computer connected"...). Never the text.
+typedef void (*ble_keyboard_done_cb_t)(const char *note);
+void ble_keyboard_on_done(ble_keyboard_done_cb_t cb);
+
 keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);
 

@@ -100,6 +100,7 @@ void app_main(void)
     }
     log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
     ble_nearby_init();
+    ble_keyboard_on_done(app_type_done);
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }

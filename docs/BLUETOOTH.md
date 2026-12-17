@@ -285,3 +285,21 @@ Two cases, both look like "it won't connect":
 - [Nordic DevZone: Windows keeps an old HID report map](https://devzone.nordicsemi.com/f/nordic-q-a/124385/is-it-possible-to-change-hid-descriptor-dynamically-after-softreset-with-the-same-bonded-device/548906)
 - [CircuitPython issue 10739: ESP32-S3 HID won't reconnect until Windows forgets it](https://github.com/adafruit/circuitpython/issues/10739)
 - [morserino32-trainer: Windows drivers raise DTR and RTS on open](https://github.com/cdaller/morserino32-trainer)
+
+## v0.20.0: rebuilt on ESP-IDF's esp_hid_device example
+
+- Typing must not wait for BLE_GAP_EVENT_SUBSCRIBE. A bonded Windows host
+  writes the keyboard report's CCCD once, at the first pairing, and never
+  again on reconnects; NimBLE is supposed to restore it from its store
+  (reason RESTORE) but on Tom's PC it didn't (stored under the address the
+  PC used then - Windows uses changing private addresses), so v0.18.4 -
+  v0.19.0 dropped every tap after 10 s. `ble_gatts_notify_custom` /
+  `esp_hidd_dev_input_set` send whatever NimBLE's CCCD state is, and the
+  host accepts them. Only right after a first pairing does the Sticky wait
+  for the subscribe (Windows is still loading the keyboard driver).
+- One link, as the example: `esp_hidd_dev_input_set` notifies the link that
+  connected last, so a second link (Connect Phone) would steal the key
+  reports. Connect Phone is paused.
+- Logged: every connect / disconnect (reason in words), security outcome,
+  connection parameters, MTU, subscribe, each key report's number and
+  result (never the key), failed notifications (BLE_GAP_EVENT_NOTIFY_TX).

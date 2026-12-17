@@ -12,6 +12,7 @@
 #include "app_bluetooth.h"
 #include "ble_keyboard.h"
 #include "ble_nearby.h"
+#include "ui_display.h"
 #include "esp_timer.h"
 #include "kdbx.h"
 #include "nvs.h"
@@ -125,7 +126,7 @@ static void set_presence(int mode)
 void app_presence_tick(void)
 {
     // Listen only while it matters: unlock needs a listened-for device, or
-    // the page shows them. Connect Phones need no scan: their link says.
+    // the page shows them.
     ble_nearby_want_scan((app_presence_required() && ble_nearby_needs_scan()) || s_nearby_open);
     if (presence_mode() != 2 || !app_presence_required() || !vault_is_unlocked()) return;
     if (!ble_nearby_any_seen(PRESENCE_GONE_S)) {
@@ -516,34 +517,29 @@ static void fill_nearby(ui_bluetooth_view_t *v)
     const int mode = presence_mode();
     if (mode == 0 || n == 0) {
         snprintf(s_near_status, sizeof s_near_status,
-                 n == 0 ? "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby. "
-                          "Connect Phone notices quickest when you leave."
+                 n == 0 ? "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby."
                         : "The PIN unlocks the Sticky anywhere. Tap PIN Unlock to need a trusted device nearby.");
     } else {
         snprintf(s_near_status, sizeof s_near_status, "%s The master password always works.",
                  mode == 1 ? "The PIN works only while a trusted device is nearby."
                            : "The PIN works only while a trusted device is nearby. The Sticky locks itself "
-                             "when they are all gone: seconds after a connected phone, 15 s for the others.");
+                             "15 s after they all go quiet.");
     }
     if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
         snprintf(s_near_status, sizeof s_near_status, "%s", s_notice);
     }
     v->status = s_near_status;
     static const char *const modes[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device", "Near Device\n+ Auto Lock"};
-    v->key[0] = "Connect\nPhone";
-    v->key[1] = "Listen For\nPhone";
-    v->key[2] = "Add From\nScan";
-    v->key[3] = modes[mode];
+    // v0.20.0: one Bluetooth link (the computer's), so phones are listened
+    // for; Connect Phone (a second link) is paused.
+    v->key[0] = "Add a\nPhone";
+    v->key[1] = "Add From\nScan";
+    v->key[2] = modes[mode];
+    v->key[3] = NULL;
 }
 
-// Connect Phone (the phone stays connected, never typed to) or Listen For
-// Phone (pairs once for its key, then only its signal) - Tom, 2026-12-17:
-// offer both, plus tags from a scan. Both pair on the pairing pages.
-static void connect_phone(void)
-{
-    start_pair(PAIR_PHONE_CONNECT);
-}
-
+// Add a Phone: pairs once for its address key, then only its signal is
+// listened for (Connect Phone, a second link, is paused in v0.20.0).
 static void listen_phone(void)
 {
     start_pair(PAIR_PHONE_LISTEN);
@@ -559,8 +555,7 @@ static void toggle_presence(void)
     set_presence(next);
     notice(next == 0   ? "The PIN now unlocks the Sticky anywhere."
            : next == 1 ? "The PIN now unlocks only while a trusted device is nearby. The master password always works."
-                       : "Also locks itself once your trusted devices are all gone: seconds after a connected "
-                         "phone leaves, 15 s after the others go quiet.");
+                       : "Also locks itself 15 s after your trusted devices all go quiet.");
 }
 
 static void found_item(size_t i, const char **title, const char **detail)
@@ -589,7 +584,7 @@ static void add_from_scan(void)
     }
     ui_list_screen_show("Add From Scan", (size_t)s_found_count, 0, found_item, found_pick, show_nearby,
                         "Nothing with a fixed address heard yet. Watches, fitness bands and tags often have one; "
-                        "phones change theirs, so add a phone with Connect Phone or Listen For Phone. Wait a few seconds and try again.");
+                        "phones change theirs, so add a phone with Add a Phone. Wait a few seconds and try again.");
 }
 
 static void near_forget(size_t index)
@@ -639,7 +634,7 @@ static void show_nearby(void)
     static const ui_bluetooth_actions_t actions = {
         .title = "Nearby Devices",
         .view = fill_nearby,
-        .key = {connect_phone, listen_phone, add_from_scan, toggle_presence},
+        .key = {listen_phone, add_from_scan, toggle_presence, NULL},
         .forget = near_forget,
         .rename = near_rename,
         .back_label = "Back",
@@ -648,8 +643,21 @@ static void show_nearby(void)
     ui_bluetooth_screen_show(&actions);
 }
 
+// The typing task's result, on whichever typing screen is up (each setter
+// does nothing unless its screen exists).
+void app_type_done(const char *note)
+{
+    ui_lock();
+    ui_entry_screen_set_note(note);
+    ui_totp_screen_set_note(note);
+    ui_generator_screen_set_note(note);
+    ui_macro_screen_set_note(note);
+    ui_unlock();
+}
+
 const char *app_type(const char *a, const char *b, const char *c, const char *d)
 {
+
     const char *parts[4] = {a, b, c, d};
     size_t len = 0;
     for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;
@@ -667,7 +675,7 @@ const char *app_type(const char *a, const char *b, const char *c, const char *d)
     free(text);
     switch (err) {
     case ESP_OK:
-        return "Typed";
+        return "Typing...";
     case ESP_ERR_NOT_FINISHED:
         return "Types when the computer connects";
     case ESP_ERR_INVALID_STATE:

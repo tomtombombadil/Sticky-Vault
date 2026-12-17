@@ -105,6 +105,10 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   never typed to; Auto Lock within seconds of the link dropping. Android
   needs "Use on-screen keyboard" turned on once. Listen For Phone and Add
   From Scan stay.
+  v0.20.0: Connect Phone paused - the keyboard was rebuilt on ESP-IDF's
+  esp_hid_device example, which holds one connection (the computer's).
+  Phones are listened for ("Add a Phone"); a phone added with Connect
+  Phone becomes a listened-for one at the first start.
 
 ## Design rules (Tom)
 
