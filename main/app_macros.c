@@ -44,6 +44,7 @@ static void press(size_t index)
     const esp_err_t err = ble_keyboard_send(keys, (size_t)n);
     memset(keys, 0, sizeof keys);
     ui_macro_screen_set_note(err == ESP_OK                  ? "Sent"
+                             : err == ESP_ERR_NOT_FINISHED  ? "Sends when the computer connects"
                              : err == ESP_ERR_INVALID_STATE ? "No computer connected"
                              : err == ESP_ERR_INVALID_SIZE  ? "Still typing..."
                                                             : "Couldn't send it");

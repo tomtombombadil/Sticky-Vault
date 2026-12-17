@@ -41,6 +41,8 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static entry_t s_list[BLE_NEARBY_MAX];
 static int s_count;
 static int64_t s_seen[BLE_NEARBY_MAX];  // 0 = not heard
+static volatile bool s_paused;           // scan paused (typing, forgetting)
+static int64_t s_paused_at;
 static int8_t s_rssi[BLE_NEARBY_MAX];
 static bool s_linked_now[BLE_NEARBY_MAX];  // a connected phone's link is up
 static found_t s_found[BLE_NEARBY_FOUND_MAX];
@@ -214,7 +216,8 @@ void ble_nearby_link(const uint8_t addr[6], bool connected, int8_t rssi)
 bool ble_nearby_any_seen(uint32_t seconds)
 {
     const int64_t now = esp_timer_get_time();
-    const int64_t since = now - (int64_t)seconds * 1000000;
+    // While the scan is paused, listened-for devices count as of the pause.
+    const int64_t since = (s_paused ? s_paused_at : now) - (int64_t)seconds * 1000000;
     // A connected phone tells at once when it goes: only a short grace.
     const uint32_t grace = seconds < BLE_NEARBY_LINK_GRACE_S ? seconds : BLE_NEARBY_LINK_GRACE_S;
     const int64_t link_since = now - (int64_t)grace * 1000000;
@@ -277,6 +280,10 @@ static void heard(const struct ble_gap_disc_desc *d)
     const bool rpa = d->addr.type == BLE_ADDR_RANDOM && ble_rpa_is_resolvable(a);
     const bool fixed = d->addr.type == BLE_ADDR_PUBLIC ||
                        (d->addr.type == BLE_ADDR_RANDOM && (a[5] & 0xC0) == 0xC0);
+    // Types 2 / 3: the radio already resolved a private address with a key
+    // in its resolving list, and reports the identity address (a phone
+    // added with Listen For Phone, whose key stays there - docs/BLUETOOTH.md).
+    const bool resolved = d->addr.type == BLE_ADDR_PUBLIC_ID || d->addr.type == BLE_ADDR_RANDOM_ID;
     // The trusted list: copy the keys out, resolve without the lock (AES).
     entry_t list[BLE_NEARBY_MAX];
     portENTER_CRITICAL(&s_lock);
@@ -285,7 +292,7 @@ static void heard(const struct ble_gap_disc_desc *d)
     portEXIT_CRITICAL(&s_lock);
     int match = -1;
     for (int i = 0; i < n && match < 0; i++) {
-        if (memcmp(list[i].addr, a, 6) == 0 && (fixed || !list[i].has_irk)) {
+        if (memcmp(list[i].addr, a, 6) == 0 && (fixed || resolved || !list[i].has_irk)) {
             match = i;
         } else if (rpa && list[i].has_irk && ble_rpa_matches(list[i].irk, a)) {
             match = i;
@@ -340,7 +347,8 @@ static int disc_event(struct ble_gap_event *event, void *arg)
 static void scan_update(void)
 {
     if (!s_ready) return;
-    if (s_want && !s_scanning) {
+    const bool want = s_want && !s_paused;
+    if (want && !s_scanning) {
         // Passive and light: listen 30 ms of every 100 ms.
         const struct ble_gap_disc_params params = {
             .itvl = BLE_GAP_SCAN_ITVL_MS(100),
@@ -356,7 +364,7 @@ static void scan_update(void)
         } else {
             ESP_LOGW(TAG, "scan did not start (%d)", rc);
         }
-    } else if (!s_want && s_scanning) {
+    } else if (!want && s_scanning) {
         ble_gap_disc_cancel();
         s_scanning = false;
     }
@@ -365,6 +373,27 @@ static void scan_update(void)
 void ble_nearby_want_scan(bool on)
 {
     s_want = on;
+}
+
+void ble_nearby_pause_scan(bool pause)
+{
+    const int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_lock);
+    if (pause && !s_paused) {
+        s_paused_at = now;
+    } else if (!pause && s_paused) {
+        // The pause doesn't count as time unheard: listened-for devices
+        // heard before it are as recent as they were when it began.
+        for (int i = 0; i < s_count; i++) {
+            if (s_seen[i] != 0 && !s_list[i].linked) {
+                s_seen[i] += now - s_paused_at;
+                if (s_seen[i] > now) s_seen[i] = now;
+            }
+        }
+    }
+    s_paused = pause;
+    portEXIT_CRITICAL(&s_lock);
+    scan_update();
 }
 
 void ble_nearby_host_ready(void)

@@ -67,6 +67,9 @@ bool ble_nearby_any_seen(uint32_t seconds);
 
 // The scan runs while wanted (unlock needs it, or a page shows it).
 void ble_nearby_want_scan(bool on);
+// Stops the scan for a while (typing, forgetting a device); the time paused
+// doesn't count as unheard.
+void ble_nearby_pause_scan(bool pause);
 // Fixed-address devices heard in the last 30 s, strongest first.
 int ble_nearby_found(ble_nearby_found_t *out, int max);
 

@@ -78,10 +78,11 @@ typedef struct {
     uint16_t h;
     uint8_t role;
     uint8_t tune_tries;  // connection parameter requests made (tune_link)
+    bool kbd_sub;        // the host subscribed to the keyboard input report
     int64_t since;
     int64_t tune_at;     // next request not before
 } link_t;
-#define LINK_NONE ((link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0, 0, 0})
+#define LINK_NONE ((link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0, false, 0, 0})
 static link_t s_links[LINKS_MAX] = {LINK_NONE, LINK_NONE};
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;  // the computer's link
 static bool s_pair_keep;       // the nearby window adds a connected phone (pairing kept)
@@ -91,6 +92,8 @@ static bool s_pair_keep;       // the nearby window adds a connected phone (pair
 static ble_gatt_register_fn *s_prev_register;
 static uint16_t s_rpt_keyboard, s_rpt_consumer;
 static int64_t s_secure_since;  // when the link last became secure
+static int64_t s_sub_since;     // when the computer subscribed to the keyboard
+static int64_t s_fast_adv_until; // quick advertising after start / a disconnect
 static bool s_pairing;
 static bool s_pair_nearby;     // the window adds a trusted nearby device, not a computer
 static bool s_nearby_added;    // ...and one was added
@@ -104,7 +107,8 @@ static bool s_passkey_shown;
 static bool s_confirm;
 static uint16_t s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link the code is shown for
-static bool s_adv_fast;        // the advertising running is the quick (pairing) kind
+static bool s_adv_fast;        // the advertising running is the quick kind
+static bool s_adv_disc;        // ...and discoverable (a pairing window)
 static bool s_just_paired;
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
@@ -271,15 +275,22 @@ static void advertise(void)
     const bool missing = phone_missing();
     lock();
     const bool want = adv_wanted(missing);
-    const bool fast = s_pairing;
+    // Discoverable (limited) only while a pairing window is open: Windows
+    // and Android list a discoverable keyboard as "ready to pair", and with
+    // the window closed that pairing can only fail (docs/BLUETOOTH.md).
+    // Otherwise connectable but not discoverable: saved computers and a
+    // connected phone reconnect by address. Quick (20-30 ms) while pairing
+    // and for 30 s after start or a disconnect, so reconnecting is fast.
+    const bool disc = s_pairing;
+    const bool fast = s_pairing || esp_timer_get_time() < s_fast_adv_until;
     unlock();
     if (ble_gap_adv_active()) {
-        if (want && fast == s_adv_fast) return;
+        if (want && fast == s_adv_fast && disc == s_adv_disc) return;
         ble_gap_adv_stop();
     }
     if (!want) return;
     struct ble_hs_adv_fields fields = {0};
-    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.flags = (disc ? BLE_HS_ADV_F_DISC_LTD : 0) | BLE_HS_ADV_F_BREDR_UNSUP;
     fields.appearance = ESP_HID_APPEARANCE_KEYBOARD;
     fields.appearance_is_present = 1;
     fields.name = (uint8_t *)DEVICE_NAME;
@@ -296,12 +307,14 @@ static void advertise(void)
     }
     struct ble_gap_adv_params params = {0};
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
-    params.disc_mode = BLE_GAP_DISC_MODE_GEN;
-    // Quick while pairing; slower otherwise (saved computers still find it).
-    params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 30 : 100);
-    params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 50 : 150);
+    params.disc_mode = disc ? BLE_GAP_DISC_MODE_LTD : BLE_GAP_DISC_MODE_NON;
+    params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 20 : 100);
+    params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 30 : 150);
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
-    if (rc == 0) s_adv_fast = fast;
+    if (rc == 0) {
+        s_adv_fast = fast;
+        s_adv_disc = disc;
+    }
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "advertising: %d", rc);
 }
 
@@ -402,6 +415,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         const bool phone = l && l->role == ROLE_PHONE;
         if (l) *l = LINK_NONE;
         if (h == s_conn) s_conn = BLE_HS_CONN_HANDLE_NONE;
+        s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
         if (h == s_confirm_conn) {
             s_confirm = false;
             s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
@@ -533,6 +547,20 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     }
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        // Windows drops key reports until it has subscribed to the keyboard
+        // report (ble_gatts_notify_custom sends regardless): typing waits for
+        // this - on a reconnect it comes as RESTORE right after encryption.
+        if (event->subscribe.attr_handle == s_rpt_keyboard && s_rpt_keyboard != 0) {
+            lock();
+            link_t *l = link_of(event->subscribe.conn_handle);
+            if (l) l->kbd_sub = event->subscribe.cur_notify;
+            if (event->subscribe.cur_notify) s_sub_since = esp_timer_get_time();
+            unlock();
+            ESP_LOGI(TAG, "keyboard reports %s (reason %d)", event->subscribe.cur_notify ? "on" : "off",
+                     event->subscribe.reason);
+        }
+        return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         // A saved computer pairs again (it forgot us): allowed while pairing.
         if (s_pairing && ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
@@ -680,6 +708,7 @@ esp_err_t ble_keyboard_start(void)
     ble_hs_cfg.gatts_register_cb = gatt_registered;
     ble_store_config_init();
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;  // full: the oldest computer goes
+    s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
     err = esp_nimble_enable(host_task);
     if (err != ESP_OK) return err;
 
@@ -792,20 +821,31 @@ int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[B
     return count;
 }
 
-// Forgets a bonded device and drops its link. Not ble_gap_unpair: it
-// refuses (BLE_HS_EBUSY) while the Sticky advertises or scans, which on the
-// Bluetooth page is nearly always - v0.18.2's Forget cleared the name but
-// left the computer saved (Tom). The controller's resolving list keeps a
-// stale entry until the next start, which does no harm.
+// Forgets a bonded device and drops its link. ble_gap_unpair also takes
+// the device's key out of the radio's resolving list (otherwise a phone
+// forgotten from "Listen For Phone" stays resolved by the radio until a
+// restart - docs/BLUETOOTH.md), but refuses (BLE_HS_EBUSY) while the Sticky
+// advertises or scans (v0.18.2's Forget left the computer saved): both are
+// stopped around it, and the store records are deleted directly if it
+// still fails.
 esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     ble_addr_t a = {.type = addr_type};
     memcpy(a.val, addr, 6);
-    struct ble_gap_conn_desc desc;
-    if (ble_gap_conn_find_by_addr(&a, &desc) == 0) ble_gap_terminate(desc.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
-    const int rc = ble_store_util_delete_peer(&a);
-    ESP_LOGI(TAG, "forgot a saved device (%d)", rc);
+    ble_nearby_pause_scan(true);
+    if (ble_gap_adv_active()) ble_gap_adv_stop();
+    int rc = ble_gap_unpair(&a);
+    if (rc != 0) {
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find_by_addr(&a, &desc) == 0) ble_gap_terminate(desc.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+        const int rc2 = ble_store_util_delete_peer(&a);
+        ESP_LOGW(TAG, "unpair: %d, deleted the records instead (%d)", rc, rc2);
+        rc = rc2;
+    } else {
+        ESP_LOGI(TAG, "forgot a saved device");
+    }
+    ble_nearby_pause_scan(false);
     advertise();
     return rc == 0 ? ESP_OK : ESP_FAIL;
 }
@@ -831,7 +871,8 @@ esp_err_t ble_keyboard_forget(int index)
 // the link lasts), every job starts and ends with "all keys up", and typing
 // waits until a fresh secure link has settled.
 
-#define SETTLE_US      (1500LL * 1000)  // after a link becomes secure
+#define SETTLE_US      (300LL * 1000)    // after the computer subscribed
+#define WAIT_READY_US  (10000LL * 1000)  // an early tap waits this long for the computer
 #define RETRY_FOR_US   (3000LL * 1000)  // keep retrying a report this long
 
 // The connection interval in ms (at least 8): reports go no faster.
@@ -872,17 +913,33 @@ static bool send_consumer(uint16_t usage)
     return send_report(REPORT_ID_CONSUMER, report, sizeof report);
 }
 
+static bool pc_ready(void);
+
 static void type_task(void *arg)
 {
     (void)arg;
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        // A link that just became secure: let the computer finish setting
-        // up (subscribing to the keyboard) before the first key.
+        // Typing starts once the computer is ready: a secure link whose
+        // host subscribed to the keyboard report (v0.18.4; a fixed 1.5 s
+        // after encryption sent the first taps into the void while Windows
+        // was still setting up). A tap made while the computer reconnects
+        // waits up to 10 s for it.
+        const int64_t give_up = esp_timer_get_time() + WAIT_READY_US;
+        while (!pc_ready() && !s_cancel && esp_timer_get_time() < give_up) vTaskDelay(pdMS_TO_TICKS(50));
+        if (!pc_ready() || s_cancel) {
+            ESP_LOGW(TAG, "typing dropped: no computer ready within 10 s");
+            lock();
+            wipe_keys();
+            s_cancel = false;
+            unlock();
+            continue;
+        }
         lock();
-        const int64_t settle = s_secure_since + SETTLE_US - esp_timer_get_time();
+        const int64_t settle = s_sub_since + SETTLE_US - esp_timer_get_time();
         unlock();
         if (settle > 0) vTaskDelay(pdMS_TO_TICKS((uint32_t)(settle / 1000) + 1));
+        ble_nearby_pause_scan(true);  // the scan shares the radio: not while typing
         // v0.18.2 (Tom: v0.18.1 typed "like watching paint dry"): each
         // report used to wait at least 15 ms or a whole connection interval
         // (the PC's was often 30-50 ms or more), twice per key. Now a key's
@@ -926,6 +983,7 @@ static void type_task(void *arg)
             send_keys(0, 0);  // one more try at "all up"
             send_consumer(0);
         }
+        ble_nearby_pause_scan(false);
         lock();
         wipe_keys();
         s_cancel = false;
@@ -933,10 +991,31 @@ static void type_task(void *arg)
     }
 }
 
+// The computer can take key reports: secure, and subscribed to the keyboard.
+static bool pc_ready(void)
+{
+    lock();
+    const uint16_t conn = s_conn;
+    const link_t *l = link_of(conn);
+    const bool sub = l != NULL && l->kbd_sub;
+    unlock();
+    return sub && link_secure(conn);
+}
+
+// A computer may be about to be ready: one is connected, or one is saved
+// (it reconnects on its own when it sees the Sticky).
+static bool pc_expected(void)
+{
+    if (s_conn != BLE_HS_CONN_HANDLE_NONE) return true;
+    ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
+    return pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS) > 0;
+}
+
 esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
-    if (!link_secure(s_conn)) return ESP_ERR_INVALID_STATE;
+    const bool ready = pc_ready();
+    if (!ready && !pc_expected()) return ESP_ERR_INVALID_STATE;
     if (count == 0 || count > KEYS_MAX) return ESP_ERR_INVALID_ARG;
     lock();
     if (s_keys != NULL) {
@@ -958,12 +1037,12 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
     s_cancel = false;
     unlock();
     xTaskNotifyGive(s_type_task);
-    return ESP_OK;
+    return ready ? ESP_OK : ESP_ERR_NOT_FINISHED;  // queued until the computer is ready
 }
 
 esp_err_t ble_keyboard_type(const char *text)
 {
-    if (!s_started || !link_secure(s_conn)) return ESP_ERR_INVALID_STATE;
+    if (!s_started) return ESP_ERR_INVALID_STATE;
     const size_t len = strlen(text);
     if (len == 0 || len > TYPE_MAX) return ESP_ERR_INVALID_ARG;
     if (keymap_untypable(s_layout, text) > 0) return ESP_ERR_NOT_SUPPORTED;
