@@ -191,7 +191,8 @@ static void fill_view(ui_bluetooth_view_t *v)
         snprintf(s_status, sizeof s_status, "Connecting...");
     } else if (hosts > 0) {
         snprintf(s_status, sizeof s_status,
-                 "Not connected. Turn on Bluetooth on a saved device, or pair a new one.");
+                 "Not connected. Turn on Bluetooth on a saved computer. For a new one, tap Pair a Computer "
+                 "first, then add Sticky Vault on it.");
     } else {
         snprintf(s_status, sizeof s_status,
                  "Pair a computer, and Sticky Vault can type passwords and 2FA codes into it like a keyboard.");
@@ -583,6 +584,8 @@ const char *app_type(const char *a, const char *b, const char *c, const char *d)
     switch (err) {
     case ESP_OK:
         return "Typed";
+    case ESP_ERR_NOT_FINISHED:
+        return "Types when the computer connects";
     case ESP_ERR_INVALID_STATE:
         return "No computer connected";
     case ESP_ERR_NOT_SUPPORTED:

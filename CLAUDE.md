@@ -142,7 +142,23 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   timeout then failed it, status 13). Never auto-accept on the Sticky: its
   own confirmation is what stops a stranger pairing during the window.
   Flasher: Web Serial sets RTS off before DTR (both in one call reset the
-  Sticky through the auto-reset circuit when the log or files opened). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
+  Sticky through the auto-reset circuit when the log or files opened).
+- v0.18.4 (the research in `docs/BLUETOOTH.md` - read it before any BLE
+  change): typing waits until the PC link is secure AND the host has
+  subscribed to the keyboard report (BLE_GAP_EVENT_SUBSCRIBE, incl.
+  RESTORE; `kbd_sub`), +300 ms; a tap while a saved computer reconnects is
+  queued for up to 10 s (`ESP_ERR_NOT_FINISHED` -> "Types when the
+  computer connects"). Advertising: limited-discoverable only while a
+  pairing window is open, otherwise connectable non-discoverable; 20-30 ms
+  while pairing and for 30 s after start / a disconnect, else 100-150 ms.
+  `CONFIG_BT_NIMBLE_SM_LVL=2` (HID characteristics need encryption; 3
+  doesn't compile in IDF 5.4.2's ble_svc_hid.c). `ble_keyboard_unpair`
+  pauses the scan and advertising and calls `ble_gap_unpair` (clears the
+  radio's resolving list), records deleted directly if that fails.
+  `ble_nearby_pause_scan` while typing / unpairing (the pause doesn't count
+  as unheard); the nearby scan accepts radio-resolved identity addresses
+  (types 2 / 3). Not done yet: a fresh random identity address after the
+  bond store is wiped (docs/BLUETOOTH.md item 6). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
   phones + 1 spare; the Bluetooth page lists computers only. A phone app
   (always-on link + clock) was offered and declined (Tom: no app).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
