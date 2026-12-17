@@ -522,7 +522,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         unlock();
         if (compare) {
-            ESP_LOGI(TAG, "pairing: comparing codes");
+            ESP_LOGI(TAG, "pairing: comparing codes (waiting for Codes Match on the Sticky)");
+            bsp_buzzer_tone(2000, 120);  // look at the Sticky: it needs a tap too
         } else if (io.action == BLE_SM_IOACT_DISP) {
             ESP_LOGI(TAG, "pairing: showing the code");
             ble_sm_inject_io(event->passkey.conn_handle, &io);
@@ -791,6 +792,24 @@ int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[B
     return count;
 }
 
+// Forgets a bonded device and drops its link. Not ble_gap_unpair: it
+// refuses (BLE_HS_EBUSY) while the Sticky advertises or scans, which on the
+// Bluetooth page is nearly always - v0.18.2's Forget cleared the name but
+// left the computer saved (Tom). The controller's resolving list keeps a
+// stale entry until the next start, which does no harm.
+esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type)
+{
+    if (!s_started) return ESP_ERR_INVALID_STATE;
+    ble_addr_t a = {.type = addr_type};
+    memcpy(a.val, addr, 6);
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find_by_addr(&a, &desc) == 0) ble_gap_terminate(desc.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+    const int rc = ble_store_util_delete_peer(&a);
+    ESP_LOGI(TAG, "forgot a saved device (%d)", rc);
+    advertise();
+    return rc == 0 ? ESP_OK : ESP_FAIL;
+}
+
 esp_err_t ble_keyboard_forget(int index)
 {
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
@@ -798,7 +817,7 @@ esp_err_t ble_keyboard_forget(int index)
     if (index < 0 || index >= count) {
         return ESP_ERR_NOT_FOUND;
     }
-    return ble_gap_unpair(&peers[index]) == 0 ? ESP_OK : ESP_FAIL;
+    return ble_keyboard_unpair(peers[index].val, peers[index].type);
 }
 
 // --------------------------------------------------------------- typing ----
