@@ -138,6 +138,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
   when they differ. Type notes ("Typed", "No computer connected") go in the
   title bar (`ui_bar_note`).
+- Device names (v0.15.2, Tom: "Work PC", "My Phone"...): tap a saved
+  device's row to name it (our key grid, 20 characters, printable ASCII).
+  NVS namespace `btnames`, key = the address as 12 hex digits; removed on
+  Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
 - Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
   types the digits only (no Enter).
 

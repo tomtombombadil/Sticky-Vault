@@ -125,10 +125,10 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->pairing = true;
         break;
     default:
-        v->status = "Connected to device 2. Ready to type.";
+        v->status = "Connected to a saved device. Ready to type.";
         v->host_count = 2;
-        v->host[0] = "Device 1\nA4:C3:F0:85:AC:2D";
-        v->host[1] = "Device 2\n3C:22:FB:11:09:7E";
+        v->host[0] = "Work PC";
+        v->host[1] = "Device 2\n(...09:7E)";
         v->host_connected[1] = true;
         v->layout = "German";
         v->slow = true;

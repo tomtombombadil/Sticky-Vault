@@ -19,7 +19,54 @@
 static ui_button_cb_t s_back;
 static char s_status[160];
 static char s_passkey[16];
-static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][48];
+static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
+
+// ------------------------------------------------------- device names ---
+// Names for saved devices ("Work PC", "My Phone"), NVS namespace "btnames",
+// keyed by the device's address (12 hex digits). Kept through updates like
+// every other setting; removed when the device is forgotten.
+#define NAME_NS   "btnames"
+#define HOST_NAME_MAX  20
+
+static void name_key(const uint8_t addr[6], char key[13])
+{
+    snprintf(key, 13, "%02x%02x%02x%02x%02x%02x", addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
+}
+
+static bool name_get(const uint8_t addr[6], char *out, size_t len)
+{
+    nvs_handle_t nvs;
+    out[0] = 0;
+    if (nvs_open(NAME_NS, NVS_READONLY, &nvs) != ESP_OK) return false;
+    char key[13];
+    name_key(addr, key);
+    size_t n = len;
+    const bool ok = nvs_get_str(nvs, key, out, &n) == ESP_OK && out[0] != 0;
+    nvs_close(nvs);
+    if (!ok) out[0] = 0;
+    return ok;
+}
+
+static void name_set(const uint8_t addr[6], const char *name)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(NAME_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
+    char key[13];
+    name_key(addr, key);
+    if (name != NULL && name[0]) {
+        nvs_set_str(nvs, key, name);
+    } else {
+        nvs_erase_key(nvs, key);
+    }
+    nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+// The device's name, or "Device N".
+static void host_name(int index, const uint8_t addr[6], char *out, size_t len)
+{
+    if (!name_get(addr, out, len)) snprintf(out, len, "Device %d", index + 1);
+}
 
 // ------------------------------------------------ presence (2nd factor) ---
 // The Bluetooth page's "PIN Unlock" key cycles three modes:
@@ -122,8 +169,10 @@ static void fill_view(ui_bluetooth_view_t *v)
     const int hosts = ble_keyboard_hosts(addr, connected);
     int connected_index = -1;
     for (int i = 0; i < hosts; i++) {
-        snprintf(s_hosts[i], sizeof s_hosts[i], "Device %d\n%02X:%02X:%02X:%02X:%02X:%02X", i + 1, addr[i][0], addr[i][1], addr[i][2], addr[i][3], addr[i][4],
-                 addr[i][5]);
+        // A name alone, or "Device N" and the end of its address.
+        if (!name_get(addr[i], s_hosts[i], sizeof s_hosts[i])) {
+            snprintf(s_hosts[i], sizeof s_hosts[i], "Device %d\n(...%02X:%02X)", i + 1, addr[i][4], addr[i][5]);
+        }
         v->host[i] = s_hosts[i];
         v->host_connected[i] = connected[i];
         if (connected[i]) connected_index = i;
@@ -148,7 +197,9 @@ static void fill_view(ui_bluetooth_view_t *v)
                  "Open for %u more seconds.",
                  (unsigned)((st.pairing_left_s + 9) / 10 * 10));
     } else if (st.secure) {
-        snprintf(s_status, sizeof s_status, "Connected to device %d. Ready to type.", connected_index + 1);
+        char name[HOST_NAME_MAX + 1] = "";
+        if (connected_index >= 0) host_name(connected_index, addr[connected_index], name, sizeof name);
+        snprintf(s_status, sizeof s_status, "Connected to %s. Ready to type.", name[0] ? name : "a saved device");
     } else if (st.connected) {
         snprintf(s_status, sizeof s_status, "Connecting...");
     } else if (hosts > 0) {
@@ -175,11 +226,56 @@ static void pair(void)
     ble_keyboard_pair(!st.pairing);
 }
 
-static void forget(size_t index)
+static uint8_t s_rename_addr[6];
+static bool s_renaming;
+
+static void rename_done(const char *text)
 {
-    ble_keyboard_forget((int)index);
+    // Printable ASCII, trimmed, HOST_NAME_MAX characters at most.
+    char name[HOST_NAME_MAX + 1];
+    size_t n = 0;
+    while (*text == ' ') text++;
+    for (; *text && n < HOST_NAME_MAX; text++) {
+        if (*text >= 0x20 && *text <= 0x7E) name[n++] = *text;
+    }
+    while (n > 0 && name[n - 1] == ' ') n--;
+    name[n] = 0;
+    if (s_renaming) name_set(s_rename_addr, name);
+    s_renaming = false;
+    app_bluetooth_show(s_back);
+}
+
+static void rename_cancel(void)
+{
+    s_renaming = false;
+    app_bluetooth_show(s_back);
+}
+
+static void rename_host(size_t index)
+{
     uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
     bool connected[BLE_KEYBOARD_MAX_HOSTS];
+    if ((int)index >= ble_keyboard_hosts(addr, connected)) return;
+    memcpy(s_rename_addr, addr[index], 6);
+    s_renaming = true;
+    // Leaving the page closes an open pairing window, as Home does.
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    if (st.pairing) ble_keyboard_pair(false);
+    char current[HOST_NAME_MAX + 1];
+    host_name((int)index, addr[index], current, sizeof current);
+    char prompt[96];
+    snprintf(prompt, sizeof prompt, "A name for \"%s\", e.g. Work PC or My Phone (up to %d letters)", current,
+             HOST_NAME_MAX);
+    ui_text_entry_show("Name This Device", prompt, false, rename_done, rename_cancel);
+}
+
+static void forget(size_t index)
+{
+    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
+    bool connected[BLE_KEYBOARD_MAX_HOSTS];
+    if ((int)index < ble_keyboard_hosts(addr, connected)) name_set(addr[index], NULL);
+    ble_keyboard_forget((int)index);
     if (app_presence_required() && ble_keyboard_hosts(addr, connected) == 0) {
         set_presence(0);  // no saved device left to be near
         notice("No saved devices left, so the PIN now unlocks the Sticky anywhere.");
@@ -213,6 +309,7 @@ void app_bluetooth_show(ui_button_cb_t on_back)
         .view = fill_view,
         .pair = pair,
         .forget = forget,
+        .rename = rename_host,
         .next_layout = next_layout,
         .toggle_speed = toggle_speed,
         .toggle_presence = toggle_presence,

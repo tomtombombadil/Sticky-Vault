@@ -48,7 +48,7 @@ static void bt_update(lv_timer_t *timer)
     set_hidden(s_bt.passkey_box, v.passkey == NULL);
     if (v.passkey != NULL) set_text(s_bt.passkey, v.passkey);
 
-    set_text(s_bt.hosts_heading, v.host_count == 0 ? "No saved devices" : "Saved devices (computers, phones)");
+    set_text(s_bt.hosts_heading, v.host_count == 0 ? "No saved devices" : "Saved devices: tap one to name it");
     for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
         const bool shown = i < v.host_count;
         set_hidden(s_bt.host_row[i], !shown);
@@ -72,6 +72,11 @@ static void bt_deleted(lv_event_t *e)
         lv_timer_delete(s_bt.timer);
         s_bt.timer = NULL;
     }
+}
+
+static void rename_event(lv_event_t *e)
+{
+    if (s_bt.actions.rename != NULL) s_bt.actions.rename((size_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void forget_event(lv_event_t *e)
@@ -158,10 +163,16 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
         s_bt.host_row[i] = row;
         // A black dot = the computer connected now.
         s_bt.host_dot[i] = ui_box(row, 0, row_h / 2 - 9, 18, 18, UI_BLACK, LV_RADIUS_CIRCLE);
-        s_bt.host_text[i] = ui_text(row, "", &lv_font_montserrat_20);
-        lv_label_set_long_mode(s_bt.host_text[i], LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(s_bt.host_text[i], list_w - 30 - forget_w - gap);
-        lv_obj_align(s_bt.host_text[i], LV_ALIGN_LEFT_MID, 30, 0);
+        // The name is an outlined key: a tap names the device.
+        const lv_coord_t name_w = list_w - 30 - forget_w - gap;
+        lv_obj_t *name = ui_tile(row, "", &lv_font_montserrat_20, false, rename_event, (void *)(intptr_t)i);
+        lv_obj_set_size(name, name_w, row_h - 12);
+        lv_obj_align(name, LV_ALIGN_LEFT_MID, 30, 0);
+        s_bt.host_text[i] = lv_obj_get_child(name, 0);
+        lv_label_set_long_mode(s_bt.host_text[i], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(s_bt.host_text[i], name_w - 24);
+        lv_obj_set_style_text_align(s_bt.host_text[i], LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_align(s_bt.host_text[i], LV_ALIGN_LEFT_MID, 0, 0);
         lv_obj_t *forget = ui_tile(row, "Forget", &lv_font_montserrat_20, false, forget_event, (void *)(intptr_t)i);
         lv_obj_set_size(forget, forget_w, row_h - 12);
         lv_obj_align(forget, LV_ALIGN_RIGHT_MID, 0, 0);
