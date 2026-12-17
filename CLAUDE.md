@@ -294,4 +294,7 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   `make_site.py` refuses a piece that overlaps NVS. A new PIN always needs
   the master password (`vault_set_pin` only after `vault_unlock_password`).
   Keep its "What this build does" list current with each change.
+- "The Sticky's log" on the flasher page (2026-12-17): Web Serial view of
+  everything the firmware prints, with Copy - ask Tom for it when
+  something fails on his hardware. So logs must never hold secrets.
 - Bump `VERSION` (semantic versioning) with every firmware change on main.
