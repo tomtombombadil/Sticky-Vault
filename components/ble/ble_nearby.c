@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ble_keyboard.h"
 #include "ble_rpa.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -132,9 +133,7 @@ esp_err_t ble_nearby_forget(int index)
     save();
     if (gone.linked) {
         // A connected phone: drop its pairing (and the link) too.
-        ble_addr_t a = {.type = gone.addr_type};
-        memcpy(a.val, gone.addr, 6);
-        ble_gap_unpair(&a);
+        ble_keyboard_unpair(gone.addr, gone.addr_type);
     }
     return ESP_OK;
 }

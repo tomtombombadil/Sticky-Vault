@@ -132,7 +132,17 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   pages' first two keys) - because with display only Tom's Android phone
   showed its own code and pairing failed (SM error 4). (5) Connection
   parameters (`tune_link`, up to 4 tries 5 s apart): the computer 7.5-15 ms,
-  latency 0; a connected phone 30-50 ms, 2 s timeout. Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
+  latency 0; a connected phone 30-50 ms, 2 s timeout.
+- v0.18.3 (Tom's v0.18.2 test): Forget left the computer saved -
+  `ble_gap_unpair` returns BLE_HS_EBUSY while advertising or scanning, so
+  never use it: `ble_keyboard_unpair` terminates the link and deletes the
+  store records itself (Forget on both pages). Code comparison: the Sticky
+  beeps and its text says to tap Codes Match AND click Connect on the
+  other device within 30 s (Tom only clicked on the PC; NimBLE's 30 s SM
+  timeout then failed it, status 13). Never auto-accept on the Sticky: its
+  own confirmation is what stops a stranger pairing during the window.
+  Flasher: Web Serial sets RTS off before DTR (both in one call reset the
+  Sticky through the auto-reset circuit when the log or files opened). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
   phones + 1 spare; the Bluetooth page lists computers only. A phone app
   (always-on link + clock) was offered and declined (Tom: no app).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and

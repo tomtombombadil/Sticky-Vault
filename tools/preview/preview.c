@@ -124,7 +124,8 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->key[0] = "Stop\nPairing";
         break;
     case 2:
-        v->status = "Does the computer show this same code? Tap Codes Match here, then confirm on the computer.";
+        v->status = "The computer shows a code too. If it is this one, tap Codes Match below AND click Connect (or Yes) "
+                    "on the computer, both within 30 seconds.";
         v->passkey = "482 913";
         v->key[0] = "Codes\nMatch";
         v->key[1] = "Codes\nDiffer";
@@ -150,7 +151,8 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->key[3] = "PIN Unlock\nAnywhere";
         break;
     case 5:
-        v->status = "Does the phone show this same code? Tap Codes Match here, then Pair on the phone.";
+        v->status = "The phone shows a code too. If it is this one, tap Codes Match below AND tap Pair on the phone, "
+                    "both within 30 seconds.";
         v->passkey = "107 664";
         v->list_heading = "No trusted devices yet";
         v->key[0] = "Codes\nMatch";

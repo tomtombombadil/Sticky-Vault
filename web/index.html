@@ -260,7 +260,7 @@
     <li>Opens your <strong>KeePass vault</strong> from the microSD card. The first time, type the master password on the on-screen keyboard (it shows as you type, in a box big enough for a long passphrase; tap Hide to hide it), then choose a PIN (4 to 8 digits). After that the <strong>PIN</strong> opens it. 5 wrong PINs in a row and the master password is needed again.</li>
     <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
-    <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings. The computer and the Sticky show the same 6-digit code: tap <em>Codes Match</em> on the Sticky and confirm on the computer (a computer that asks you to type the code instead: type the one the Sticky shows). If you paired it before an update that erased the Sticky, remove "Sticky Vault" from the computer's Bluetooth devices first. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
+    <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair a Computer</em>, add "Sticky Vault" in the computer's Bluetooth settings. The computer and the Sticky show the same 6-digit code: tap <em>Codes Match</em> on the Sticky <strong>and</strong> click Connect (or Yes) on the computer, both within 30 seconds (a computer that asks you to type the code instead: type the one the Sticky shows). If you paired it before an update that erased the Sticky, remove "Sticky Vault" from the computer's Bluetooth devices first. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops.</li>
     <li><strong>New Password</strong>: a random password (16 to 32 characters) from the Sticky's hardware random generator, shown big and typed into a sign-up form with Type It. Save it in KeePassXC too: the Sticky doesn't keep it.</li>
     <li><strong>QR Code</strong> on a password's page: the password as a QR code for a phone's camera, gone again after 15 seconds. For Wi-Fi, set the entry's URL in KeePassXC to <code>wifi:</code> and the network name (for example <code>wifi:Home Network</code>): the phone then joins that Wi-Fi straight from the code.</li>
     <li><strong>Macro Pad</strong>: a grid of keys that each run a whole sequence on the paired computer: type long text (signatures, addresses, replies), open programs and websites, press key combinations, wait, media keys. Build them with <strong>Macro Pad keys</strong> above and send them over USB.</li>
@@ -303,8 +303,12 @@
     if (conn.port) return false;
     const port = await navigator.serial.requestPort();
     await port.open({baudRate: 115200, bufferSize: 65536});
-    // Both lines released = the Sticky runs normally (they drive reset / boot mode)
-    await port.setSignals({dataTerminalReady: false, requestToSend: false});
+    // DTR / RTS drive the Sticky's reset and boot pins (the usual two-transistor
+    // auto-reset): reset happens while RTS is on and DTR off. Setting both off in
+    // one call let the driver drop DTR first - a reset pulse, so opening the log
+    // or the file manager restarted the Sticky (Tom, v0.18.2). RTS first.
+    await port.setSignals({requestToSend: false});
+    await port.setSignals({dataTerminalReady: false});
     conn.port = port;
     conn.writer = port.writable.getWriter();
     const decoder = new TextDecoderStream();

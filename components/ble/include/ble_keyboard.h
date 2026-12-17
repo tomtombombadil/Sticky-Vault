@@ -61,6 +61,10 @@ esp_err_t ble_keyboard_pair_nearby(bool open, bool keep);
 
 // Saved computers: their Bluetooth addresses (6 bytes, most significant
 // first) and which one is connected. Returns how many.
+// Forgets a bonded device (address least significant byte first, NimBLE
+// order) and drops its link if connected.
+esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type);
+
 int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[BLE_KEYBOARD_MAX_HOSTS]);
 esp_err_t ble_keyboard_forget(int index);
 
