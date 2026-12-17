@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "app.h"
 #include "app_bluetooth.h"
+#include "clock_sync.h"
 #include "owner.h"
 #include "console.h"
 #include "freertos/FreeRTOS.h"
@@ -139,6 +140,7 @@ void app_main(void)
         up_was = up;
         down_was = down;
         app_presence_tick();
+        clock_sync_tick();
 
         // Face-down panic lock (spec): turned screen-down while unlocked for
         // FACE_DOWN_MS -> wipe and sleep. The IMU is read every 100 ms.

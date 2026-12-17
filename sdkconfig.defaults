@@ -85,3 +85,6 @@ CONFIG_LV_USE_LOG=n
 # --- Speed: full CPU clock (screen conversion and LVGL feel faster) ---
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=24
+
+# Clock over Wi-Fi (main/clock_sync.c): two time servers.
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
