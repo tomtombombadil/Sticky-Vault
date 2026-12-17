@@ -164,6 +164,7 @@ typedef struct {
     void (*view)(ui_bluetooth_view_t *out);  // polled twice a second
     ui_button_cb_t pair;                     // start / stop pairing
     ui_index_cb_t forget;                    // forget saved computer i
+    ui_index_cb_t rename;                    // name saved computer i (a tap on its row)
     ui_button_cb_t next_layout;
     ui_button_cb_t toggle_speed;
     ui_button_cb_t toggle_presence;
