@@ -100,7 +100,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   hides its own keyboard), **Listen For Phone** (the IRK flow above) and
   **Add From Scan** (tags, watches). Two links (`LINKS_MAX`,
   `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`): the computer and a connected
-  phone; a link's role is set once it is secure. Reports are notified
+  phone; a link's role is set once it is secure. No advertising while a
+  link is still new (pairing / securing) - v0.17.0 advertised again at once
+  on connect and Tom's PC pairing broke (Windows asked for the code, the
+  Sticky showed none); fixed v0.18.1. Reports are notified
   to the computer's link only (`send_report`, handles from the Report
   Reference descriptors) - esp_hid's `input_set` sends to whichever link
   connected last, never use it. One computer at a time (a second one is

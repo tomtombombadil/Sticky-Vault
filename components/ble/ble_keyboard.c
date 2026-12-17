@@ -228,9 +228,20 @@ static void trim_computers(const ble_addr_t *keep)
     }
 }
 
+static bool link_settling(void)
+{
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_links[i].h != BLE_HS_CONN_HANDLE_NONE && s_links[i].role == ROLE_NEW) return true;
+    }
+    return false;
+}
+
 static void advertise(void)
 {
-    if (!s_started || links_used() >= LINKS_MAX || ble_gap_adv_active()) return;
+    // Not while a new link is still pairing / securing (v0.17.0: advertising
+    // again during a pairing broke it - Tom's PC asked for the code but the
+    // Sticky never showed one); the second link opens once roles are known.
+    if (!s_started || links_used() >= LINKS_MAX || link_settling() || ble_gap_adv_active()) return;
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     fields.appearance = ESP_HID_APPEARANCE_KEYBOARD;
@@ -314,10 +325,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         link_t *l = link_of(h);
         const bool phone = l && l->role == ROLE_PHONE;
         if (l) *l = (link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0};
-        if (h == s_conn) {
-            s_conn = BLE_HS_CONN_HANDLE_NONE;
-            s_passkey_shown = false;
-        }
+        if (h == s_conn) s_conn = BLE_HS_CONN_HANDLE_NONE;
+        if (!phone) s_passkey_shown = false;  // a pairing that broke off
         unlock();
         if (phone) ble_nearby_link(event->disconnect.conn.peer_id_addr.val, false, 0);
         ESP_LOGI(TAG, "%s disconnected (%d)", phone ? "trusted phone" : "link", event->disconnect.reason);
@@ -347,6 +356,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                 // A connected phone stays; a listened-for one goes.
                 if (keep && ble_nearby_is_linked(desc.peer_id_addr.val)) {
                     phone_link_up(h, &desc);
+                    advertise();
                 } else {
                     ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
                 }
@@ -354,6 +364,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             }
             if (ble_nearby_is_linked(desc.peer_id_addr.val)) {
                 phone_link_up(h, &desc);  // a connected phone back: never typed to
+                advertise();
                 return 0;
             }
             if (nearby) {
@@ -378,6 +389,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             }
             if (new_pairing) trim_computers(&desc.peer_id_addr);
             ESP_LOGI(TAG, "secure link");
+            advertise();  // the other link (a phone) may connect now
         } else if (event->enc_change.status == 0 &&
                    ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
             // Encrypted without a passkey (a "Just Works" pairing from a
@@ -406,6 +418,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         unlock();
         if (io.action == BLE_SM_IOACT_DISP) {
+            ESP_LOGI(TAG, "pairing: showing the code");
             ble_sm_inject_io(event->passkey.conn_handle, &io);
         } else {
             ESP_LOGW(TAG, "pairing refused (window closed or not a passkey pairing)");
