@@ -103,7 +103,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   phone; a link's role is set once it is secure. No advertising while a
   link is still new (pairing / securing) - v0.17.0 advertised again at once
   on connect and Tom's PC pairing broke (Windows asked for the code, the
-  Sticky showed none); fixed v0.18.1. Reports are notified
+  Sticky showed none); fixed v0.18.1. Also v0.18.1 (a phone pairing crashed v0.17.0):
+  `CONFIG_BT_NIMBLE_MAX_CCCDS=48` (default 8 overflowed with 2 HID hosts and
+  the round-robin store deleted the oldest bond) and a 7 KB NimBLE host
+  stack (the GAP callback writes NVS). The boot log names a crash /
+  watchdog / brownout that ended the last run. Reports are notified
   to the computer's link only (`send_report`, handles from the Report
   Reference descriptors) - esp_hid's `input_set` sends to whichever link
   connected last, never use it. One computer at a time (a second one is

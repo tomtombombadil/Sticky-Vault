@@ -16,6 +16,7 @@
 #include "bsp_sticky.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "app.h"
 #include "app_bluetooth.h"
@@ -41,6 +42,13 @@ static void report_board(void)
     static const char *const wake_names[] = {"power on", "AI button", "timer", "other"};
     ESP_LOGI(TAG, "Sticky Vault %s, woke by %s", esp_app_get_description()->version,
              wake_names[bsp_wake_reason()]);
+    // Why the last run ended: a crash shows here even when nobody watched it.
+    const esp_reset_reason_t why = esp_reset_reason();
+    if (why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT ||
+        why == ESP_RST_BROWNOUT) {
+        ESP_LOGW(TAG, "the last run ended with a %s",
+                 why == ESP_RST_PANIC ? "crash" : why == ESP_RST_BROWNOUT ? "power dip" : "watchdog reset");
+    }
 
     int64_t now = 0;
     bool valid = false;
