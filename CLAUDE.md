@@ -230,8 +230,17 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 
 ## Clock
 - 2FA needs UTC: the web flasher's "Set the clock" sends `time <unix s>`
-  over USB serial (`main/console.c`, answer `time ok`). BLE time sync and
-  Wi-Fi SNTP from the spec come later.
+  over USB serial (`main/console.c`, answer `time ok`). The PCF8563 clock
+  chip keeps it (`bsp_rtc_*`). BLE time sync: no (Windows / Android
+  offer none without an app; Tom declined a phone app, 2026-12-17).
+- Clock over Wi-Fi (v0.18.0, `main/clock_sync.c`): no Wi-Fi settings of its
+  own - after an unlock, the vault's entries with URL `wifi:<network>`
+  (the QR Code key's Wi-Fi entries) are copied to PSRAM, scanned for,
+  the strongest known one joined (WPA2+, `WIFI_STORAGE_RAM`), SNTP from
+  pool.ntp.org / time.google.com, clock chip set, Wi-Fi stopped and
+  deinitialised. At most once a day (NVS `clock`/`last`), a failed try
+  waits an hour (`tried`). Station only, nothing listens; copies wiped
+  after and by the wipe hook. Never log a network password.
 
 ## USB file manager
 Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
