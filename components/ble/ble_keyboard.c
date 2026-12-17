@@ -68,8 +68,25 @@ static esp_hid_device_config_t s_config = {
 static esp_hidd_dev_t *s_dev;
 static SemaphoreHandle_t s_mux;
 static volatile bool s_started;
-static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
-static int64_t s_conn_since;
+
+// Two links at once (v0.17.0): the computer typed into, and a connected
+// phone (ble_nearby.h) that is never typed to. A link's role is known once
+// it is secure: a bonded computer, or a phone in the trusted list.
+#define LINKS_MAX 2
+enum { ROLE_NEW, ROLE_PC, ROLE_PHONE };
+typedef struct {
+    uint16_t h;
+    uint8_t role;
+    int64_t since;
+} link_t;
+static link_t s_links[LINKS_MAX] = {{BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0}, {BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0}};
+static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;  // the computer's link
+static bool s_pair_keep;       // the nearby window adds a connected phone (pairing kept)
+// Input report handles (found as the HID service registers): reports go
+// to the computer's link only, never to the phone (esp_hid would send to
+// whichever link came last).
+static ble_gatt_register_fn *s_prev_register;
+static uint16_t s_rpt_keyboard, s_rpt_consumer;
 static int64_t s_secure_since;  // when the link last became secure
 static bool s_pairing;
 static bool s_pair_nearby;     // the window adds a trusted nearby device, not a computer
@@ -154,9 +171,66 @@ static bool link_secure(uint16_t conn)
 
 static int gap_event(struct ble_gap_event *event, void *arg);
 
+static int links_used(void)
+{
+    int n = 0;
+    for (int i = 0; i < LINKS_MAX; i++) n += s_links[i].h != BLE_HS_CONN_HANDLE_NONE;
+    return n;
+}
+
+static link_t *link_of(uint16_t h)
+{
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_links[i].h == h && h != BLE_HS_CONN_HANDLE_NONE) return &s_links[i];
+    }
+    return NULL;
+}
+
+// The connected phone's link: ask for a short supervision timeout, so a
+// phone that leaves is noticed within ~2 s.
+static void phone_link_up(uint16_t h, const struct ble_gap_conn_desc *desc)
+{
+    lock();
+    link_t *l = link_of(h);
+    if (l) l->role = ROLE_PHONE;
+    unlock();
+    ble_nearby_link(desc->peer_id_addr.val, true, 0);
+    const struct ble_gap_upd_params p = {
+        .itvl_min = 24, .itvl_max = 40,  // 30-50 ms
+        .latency = 4,
+        .supervision_timeout = 200,      // 2 s
+    };
+    ble_gap_update_params(h, &p);
+    ESP_LOGI(TAG, "trusted phone connected");
+}
+
+// Computers kept: at most BLE_KEYBOARD_MAX_HOSTS (the oldest goes); the
+// connected phones' pairings don't count.
+static int pc_peers(ble_addr_t *out, int max)
+{
+    ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    int count = 0, n = 0;
+    if (ble_store_util_bonded_peers(all, &count, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) != 0) return 0;
+    for (int i = 0; i < count && n < max; i++) {
+        if (!ble_nearby_is_linked(all[i].val)) out[n++] = all[i];
+    }
+    return n;
+}
+
+static void trim_computers(const ble_addr_t *keep)
+{
+    ble_addr_t pcs[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    int n = pc_peers(pcs, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
+    for (int i = 0; n > BLE_KEYBOARD_MAX_HOSTS && i < MYNEWT_VAL(BLE_STORE_MAX_BONDS); i++) {
+        if (ble_addr_cmp(&pcs[i], keep) == 0) continue;
+        ble_store_util_delete_peer(&pcs[i]);
+        n--;
+    }
+}
+
 static void advertise(void)
 {
-    if (!s_started || s_conn != BLE_HS_CONN_HANDLE_NONE || ble_gap_adv_active()) return;
+    if (!s_started || links_used() >= LINKS_MAX || ble_gap_adv_active()) return;
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     fields.appearance = ESP_HID_APPEARANCE_KEYBOARD;
@@ -192,7 +266,7 @@ static void restart_advertising(void)
 // A phone (or other device) paired in the nearby window: keep its address
 // and Identity Resolving Key in the trusted list, then forget the pairing
 // itself - it is not a keyboard computer.
-static void nearby_capture(const struct ble_gap_conn_desc *desc)
+static void nearby_capture(const struct ble_gap_conn_desc *desc, bool keep)
 {
     struct ble_store_key_sec key = {0};
     struct ble_store_value_sec value = {0};
@@ -201,9 +275,10 @@ static void nearby_capture(const struct ble_gap_conn_desc *desc)
     const uint8_t *irk = have && value.irk_present ? value.irk : NULL;
     char name[BLE_NEARBY_NAME_MAX + 1];
     snprintf(name, sizeof name, "Phone %d", ble_nearby_count() + 1);
-    const esp_err_t err = ble_nearby_add(desc->peer_id_addr.val, desc->peer_id_addr.type, irk, name);
+    const esp_err_t err = ble_nearby_add(desc->peer_id_addr.val, desc->peer_id_addr.type, irk, name, keep);
     memset(&value, 0, sizeof value);
-    ble_store_util_delete_peer(&desc->peer_id_addr);
+    // A listened-for phone's pairing goes; a connected phone keeps it.
+    if (!keep || err != ESP_OK) ble_store_util_delete_peer(&desc->peer_id_addr);
     lock();
     s_nearby_added = err == ESP_OK;
     s_nearby_full = err == ESP_ERR_NO_MEM;
@@ -219,46 +294,89 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             lock();
-            s_conn = event->connect.conn_handle;
-            s_conn_since = esp_timer_get_time();
+            link_t *l = NULL;
+            for (int i = 0; i < LINKS_MAX && l == NULL; i++) {
+                if (s_links[i].h == BLE_HS_CONN_HANDLE_NONE) l = &s_links[i];
+            }
+            if (l) *l = (link_t){event->connect.conn_handle, ROLE_NEW, esp_timer_get_time()};
             unlock();
+            if (l == NULL) {
+                ble_gap_terminate(event->connect.conn_handle, BLE_ERR_CONN_LIMIT);
+                return 0;
+            }
             ESP_LOGI(TAG, "connected");
-        } else {
-            advertise();
         }
+        advertise();  // a link is still free: stay findable
         return 0;
-    case BLE_GAP_EVENT_DISCONNECT:
+    case BLE_GAP_EVENT_DISCONNECT: {
+        const uint16_t h = event->disconnect.conn.conn_handle;
         lock();
-        s_conn = BLE_HS_CONN_HANDLE_NONE;
-        s_passkey_shown = false;
+        link_t *l = link_of(h);
+        const bool phone = l && l->role == ROLE_PHONE;
+        if (l) *l = (link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0};
+        if (h == s_conn) {
+            s_conn = BLE_HS_CONN_HANDLE_NONE;
+            s_passkey_shown = false;
+        }
         unlock();
-        ESP_LOGI(TAG, "disconnected (%d)", event->disconnect.reason);
+        if (phone) ble_nearby_link(event->disconnect.conn.peer_id_addr.val, false, 0);
+        ESP_LOGI(TAG, "%s disconnected (%d)", phone ? "trusted phone" : "link", event->disconnect.reason);
         advertise();
         return 0;
+    }
     case BLE_GAP_EVENT_ADV_COMPLETE:
         advertise();
         return 0;
     case BLE_GAP_EVENT_ENC_CHANGE:
         if (event->enc_change.status == 0 && ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0 &&
             desc.sec_state.bonded && desc.sec_state.authenticated) {
+            const uint16_t h = event->enc_change.conn_handle;
             lock();
             const bool new_pairing = s_pairing && s_passkey_shown;
             const bool nearby = s_pairing && s_pair_nearby;
+            const bool keep = s_pair_keep;
             if (new_pairing) {
                 s_just_paired = !nearby;
                 s_pairing = false;
                 s_passkey = 0;
                 s_passkey_shown = false;
             }
-            s_secure_since = esp_timer_get_time();
             unlock();
-            if (nearby) {
-                if (new_pairing) nearby_capture(&desc);
-                // A trusted nearby device never stays connected (and a saved
-                // computer waits until the window closes).
-                ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            if (nearby && new_pairing) {
+                nearby_capture(&desc, keep);
+                // A connected phone stays; a listened-for one goes.
+                if (keep && ble_nearby_is_linked(desc.peer_id_addr.val)) {
+                    phone_link_up(h, &desc);
+                } else {
+                    ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+                }
                 return 0;
             }
+            if (ble_nearby_is_linked(desc.peer_id_addr.val)) {
+                phone_link_up(h, &desc);  // a connected phone back: never typed to
+                return 0;
+            }
+            if (nearby) {
+                // A saved computer waits until the phone's window closes.
+                ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+                return 0;
+            }
+            lock();
+            const bool other_pc = s_conn != BLE_HS_CONN_HANDLE_NONE && s_conn != h;
+            link_t *l = link_of(h);
+            if (!other_pc) {
+                s_conn = h;
+                if (l) l->role = ROLE_PC;
+                s_secure_since = esp_timer_get_time();
+            }
+            unlock();
+            if (other_pc) {
+                // One computer at a time (the other link is for a phone).
+                ESP_LOGI(TAG, "another computer is connected: dropping this one");
+                ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+                return 0;
+            }
+            if (new_pairing) trim_computers(&desc.peer_id_addr);
             ESP_LOGI(TAG, "secure link");
         } else if (event->enc_change.status == 0 &&
                    ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
@@ -319,6 +437,26 @@ static void hidd_event(void *handler_args, esp_event_base_t base, int32_t id, vo
     }
 }
 
+// Notes the input reports' handles from their Report Reference descriptors
+// (report ID, type 1 = input), after esp_hid's own bookkeeping.
+static void gatt_registered(struct ble_gatt_register_ctxt *ctxt, void *arg)
+{
+    if (s_prev_register) s_prev_register(ctxt, arg);
+    if (ctxt->op != BLE_GATT_REGISTER_OP_DSC || ble_uuid_u16(ctxt->dsc.dsc_def->uuid) != 0x2908 ||
+        ctxt->dsc.dsc_def->arg == NULL) {
+        return;
+    }
+    struct os_mbuf *om = NULL;
+    uint8_t ref[2] = {0};
+    if (ble_att_svr_read_local(ctxt->dsc.handle, &om) != 0) return;
+    ble_hs_mbuf_to_flat(om, ref, sizeof ref, NULL);
+    os_mbuf_free_chain(om);
+    const uint16_t handle = *(const uint16_t *)ctxt->dsc.dsc_def->arg;
+    if (ref[1] != 1) return;
+    if (ref[0] == REPORT_ID_KEYBOARD) s_rpt_keyboard = handle;
+    if (ref[0] == REPORT_ID_CONSUMER) s_rpt_consumer = handle;
+}
+
 static void host_task(void *param)
 {
     (void)param;
@@ -339,12 +477,25 @@ static void tick(void *arg)
         s_passkey = 0;
         s_passkey_shown = false;
     }
-    const uint16_t conn = s_conn;
-    const bool stale = conn != BLE_HS_CONN_HANDLE_NONE && !s_pairing && now - s_conn_since > SECURE_WITHIN_US;
+    link_t links[LINKS_MAX];
+    memcpy(links, s_links, sizeof links);
+    const bool pairing = s_pairing;
     unlock();
-    if (stale && !link_secure(conn)) {
-        ESP_LOGW(TAG, "dropping a link that never secured");
-        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    for (int i = 0; i < LINKS_MAX; i++) {
+        const link_t *l = &links[i];
+        if (l->h == BLE_HS_CONN_HANDLE_NONE) continue;
+        if (l->role == ROLE_NEW && !pairing && now - l->since > SECURE_WITHIN_US && !link_secure(l->h)) {
+            ESP_LOGW(TAG, "dropping a link that never secured");
+            ble_gap_terminate(l->h, BLE_ERR_REM_USER_CONN_TERM);
+        } else if (l->role == ROLE_PHONE) {
+            // Still here: note it (and its signal) every second.
+            struct ble_gap_conn_desc desc;
+            int8_t rssi = 0;
+            if (ble_gap_conn_find(l->h, &desc) == 0) {
+                ble_gap_conn_rssi(l->h, &rssi);
+                ble_nearby_link(desc.peer_id_addr.val, true, rssi);
+            }
+        }
     }
     ble_nearby_tick();
 }
@@ -377,6 +528,8 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "HID did not start: %s", esp_err_to_name(err));
         return err;
     }
+    s_prev_register = ble_hs_cfg.gatts_register_cb;
+    ble_hs_cfg.gatts_register_cb = gatt_registered;
     ble_store_config_init();
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;  // full: the oldest computer goes
     err = esp_nimble_enable(host_task);
@@ -404,6 +557,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
     out->pairing_nearby = s_pairing && s_pair_nearby;
+    out->pairing_keep = s_pairing && s_pair_nearby && s_pair_keep;
     out->nearby_added = s_nearby_added;
     out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
@@ -421,20 +575,21 @@ esp_err_t ble_keyboard_pair(bool open)
     s_passkey = 0;
     s_passkey_shown = false;
     s_just_paired = false;
-    const uint16_t conn = s_conn;
+    const int used = links_used();
     unlock();
-    // A computer already connected (secure or not) is left alone; another
-    // one can only pair once it disconnects (one link at a time).
-    if (conn == BLE_HS_CONN_HANDLE_NONE) restart_advertising();
+    // Links already up are left alone; a new computer can pair over the
+    // free one (quicker advertising while the window is open).
+    if (used < LINKS_MAX) restart_advertising();
     return ESP_OK;
 }
 
-esp_err_t ble_keyboard_pair_nearby(bool open)
+esp_err_t ble_keyboard_pair_nearby(bool open, bool keep)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     lock();
     s_pairing = open;
     s_pair_nearby = open;
+    s_pair_keep = open && keep;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;
@@ -442,12 +597,13 @@ esp_err_t ble_keyboard_pair_nearby(bool open)
     s_nearby_added = false;
     s_nearby_full = false;
     const uint16_t conn = s_conn;
+    const int used = links_used();
     unlock();
-    // One link at a time: a connected computer steps aside while the phone
-    // pairs (it reconnects once the window closes).
-    if (open && conn != BLE_HS_CONN_HANDLE_NONE) {
+    // Both links busy: the computer steps aside while the phone pairs (it
+    // reconnects once the window closes).
+    if (open && used >= LINKS_MAX && conn != BLE_HS_CONN_HANDLE_NONE) {
         ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
-    } else if (conn == BLE_HS_CONN_HANDLE_NONE) {
+    } else if (used < LINKS_MAX) {
         restart_advertising();
     }
     return ESP_OK;
@@ -457,8 +613,7 @@ int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[B
 {
     if (!s_started) return 0;
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
-    int count = 0;
-    if (ble_store_util_bonded_peers(peers, &count, BLE_KEYBOARD_MAX_HOSTS) != 0) return 0;
+    const int count = pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS);
     struct ble_gap_conn_desc desc;
     const bool have = s_conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(s_conn, &desc) == 0;
     for (int i = 0; i < count; i++) {
@@ -471,9 +626,8 @@ int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[B
 esp_err_t ble_keyboard_forget(int index)
 {
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
-    int count = 0;
-    if (!s_started || ble_store_util_bonded_peers(peers, &count, BLE_KEYBOARD_MAX_HOSTS) != 0 || index < 0 ||
-        index >= count) {
+    const int count = s_started ? pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS) : 0;
+    if (index < 0 || index >= count) {
         return ESP_ERR_NOT_FOUND;
     }
     return ble_gap_unpair(&peers[index]) == 0 ? ESP_OK : ESP_FAIL;
@@ -507,8 +661,13 @@ static bool send_report(uint8_t id, uint8_t *data, size_t len)
 {
     const int64_t give_up = esp_timer_get_time() + RETRY_FOR_US;
     while (true) {
-        if (!link_secure(s_conn)) return false;
-        if (esp_hidd_dev_input_set(s_dev, 0, id, data, len) == ESP_OK) return true;
+        const uint16_t conn = s_conn;
+        if (!link_secure(conn)) return false;
+        const uint16_t handle = id == REPORT_ID_KEYBOARD ? s_rpt_keyboard : s_rpt_consumer;
+        if (handle == 0) return false;
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(data, len);
+        // The stack frees om, sent or not.
+        if (om != NULL && ble_gatts_notify_custom(conn, handle, om) == 0) return true;
         if (esp_timer_get_time() > give_up) return false;
         vTaskDelay(pdMS_TO_TICKS(conn_interval_ms() + 10));
     }

@@ -33,9 +33,11 @@ CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 # GATT client (to read the host's Current Time Service) is built in by default.
-CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
-# Up to 3 saved computers (Tom's spec); bonds kept in NVS.
-CONFIG_BT_NIMBLE_MAX_BONDS=3
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+# Up to 3 saved computers (Tom's spec, trimmed in ble_keyboard.c) + 3 connected
+# phones + 1 spare while a 4th computer pairs; bonds kept in NVS. Two links:
+# the computer and a connected phone.
+CONFIG_BT_NIMBLE_MAX_BONDS=7
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
 CONFIG_BT_NIMBLE_SM_LEGACY=n

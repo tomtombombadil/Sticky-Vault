@@ -97,6 +97,12 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   devices that are only listened for, never connected - a phone added by
   pairing once (its Identity Resolving Key recognises its changing
   addresses), or a fixed-address device picked from a scan.
+  v0.17.0 (Tom, 2026-12-17: he uses Android, wants the Sticky to know at
+  once when the phone leaves, no phone app; offer all three ways):
+  Connect Phone - the phone pairs like a keyboard and stays connected,
+  never typed to; Auto Lock within seconds of the link dropping. Android
+  needs "Use on-screen keyboard" turned on once. Listen For Phone and Add
+  From Scan stay.
 
 ## Design rules (Tom)
 
