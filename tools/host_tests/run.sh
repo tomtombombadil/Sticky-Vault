@@ -55,3 +55,8 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/bl
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/ble/include" \
    "$HERE/test_macro.c" "$ROOT/components/ble/macro.c" "$ROOT/components/ble/keymap.c" -o "$OUT/test_macro"
 "$OUT/test_macro"
+
+# Resolving phones' private Bluetooth addresses (components/ble/ble_rpa.c).
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/ble/include" -I"$MBED/include" \
+   "$HERE/test_rpa.c" "$ROOT/components/ble/ble_rpa.c" "$OUT/libmbedcrypto.a" -o "$OUT/test_rpa"
+"$OUT/test_rpa"

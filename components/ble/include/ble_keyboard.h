@@ -31,6 +31,9 @@ typedef struct {
     bool passkey_shown;  // the computer asked for it
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
+    bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)
+    bool nearby_added;   // ...one was added since pair_nearby() opened it
+    bool nearby_full;    // ...or the trusted list was full
     bool typing;
 } ble_keyboard_status_t;
 
@@ -40,6 +43,12 @@ void ble_keyboard_status(ble_keyboard_status_t *out);
 
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
 esp_err_t ble_keyboard_pair(bool open);
+
+// Opens (or closes) the window for adding a trusted NEARBY device (a phone):
+// it pairs like a computer, then the Sticky keeps only what it needs to
+// recognise the phone nearby (ble_nearby.h) and forgets the pairing. A
+// connected computer is disconnected meanwhile.
+esp_err_t ble_keyboard_pair_nearby(bool open);
 
 // Saved computers: their Bluetooth addresses (6 bytes, most significant
 // first) and which one is connected. Returns how many.

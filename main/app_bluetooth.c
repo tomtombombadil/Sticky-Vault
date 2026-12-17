@@ -11,6 +11,7 @@
 #include "vault.h"
 #include "app_bluetooth.h"
 #include "ble_keyboard.h"
+#include "ble_nearby.h"
 #include "esp_timer.h"
 #include "kdbx.h"
 #include "nvs.h"
@@ -20,6 +21,7 @@ static ui_button_cb_t s_back;
 static char s_status[160];
 static char s_passkey[16];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
+static char s_layout_key[32];
 
 // ------------------------------------------------------- device names ---
 // Names for saved devices ("Work PC", "My Phone"), NVS namespace "btnames",
@@ -69,22 +71,24 @@ static void host_name(int index, const uint8_t addr[6], char *out, size_t len)
 }
 
 // ------------------------------------------------ presence (2nd factor) ---
-// The Bluetooth page's "PIN Unlock" key cycles three modes:
+// The Nearby Devices page's "PIN Unlock" key cycles three modes:
 //   0 Anywhere
-//   1 Near Device: the PIN opens the vault only while a saved device
-//     (computer, tablet or phone paired on this page) is connected over a
-//     secure link
-//   2 Near Device + Auto Lock: also locks (sleeps) once no saved device has
-//     been connected for PRESENCE_GONE_S while unlocked
-// The master password always works (the way back in when the device is
-// lost). Not secret; kept in NVS.
+//   1 Near Device: the PIN opens the vault only while one of the trusted
+//     nearby devices (ble_nearby.h - e.g. the owner's phone in a pocket)
+//     was heard in the last NEARBY_SEEN_S
+//   2 Near Device + Auto Lock: also locks (sleeps) once none has been heard
+//     for PRESENCE_GONE_S while unlocked
+// Tom, 2026-12-16: the second factor is a device nearby (his phone), not
+// the computer the Sticky types into. The master password always works
+// (the way back in when the phone is lost). Not secret; kept in NVS.
 
 #define PRESENCE_NS "unlock"
-#define PRESENCE_GONE_S 30  // grace for a computer that drops and reconnects
+#define NEARBY_SEEN_S 30     // phones advertise every few seconds; some less in a pocket
+#define PRESENCE_GONE_S 60   // auto lock after this long without them
 static int8_t s_presence = -1;  // -1 = not read yet
 static int64_t s_notice_until;  // a short notice replaces the status until then
 static const char *s_notice;
-static int64_t s_last_seen;     // last time a saved device was connected
+static bool s_nearby_open;      // the Nearby Devices page is shown (scan for it)
 
 static int presence_mode(void)
 {
@@ -102,14 +106,13 @@ static int presence_mode(void)
 
 bool app_presence_required(void)
 {
-    return presence_mode() >= 1;
+    // No trusted device = nothing to wait for (never a lock-out).
+    return presence_mode() >= 1 && ble_nearby_count() > 0;
 }
 
 bool app_presence_ok(void)
 {
-    ble_keyboard_status_t st;
-    ble_keyboard_status(&st);
-    return st.secure;
+    return ble_nearby_any_seen(NEARBY_SEEN_S);
 }
 
 static void set_presence(int mode)
@@ -118,19 +121,15 @@ static void set_presence(int mode)
     if (nvs_open(PRESENCE_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
     if (nvs_set_u8(nvs, "presence", (uint8_t)mode) == ESP_OK && nvs_commit(nvs) == ESP_OK) s_presence = (int8_t)mode;
     nvs_close(nvs);
-    s_last_seen = esp_timer_get_time();
 }
 
 void app_presence_tick(void)
 {
-    const int64_t now = esp_timer_get_time();
-    if (presence_mode() != 2 || !vault_is_unlocked() || app_presence_ok()) {
-        s_last_seen = now;
-        return;
-    }
-    if (now - s_last_seen >= PRESENCE_GONE_S * 1000000LL) {
-        ESP_LOGI("presence", "no saved device for %d s: locking", PRESENCE_GONE_S);
-        s_last_seen = now;
+    // Listen only while it matters: unlock needs it, or the page shows it.
+    ble_nearby_want_scan(app_presence_required() || s_nearby_open);
+    if (presence_mode() != 2 || !app_presence_required() || !vault_is_unlocked()) return;
+    if (!ble_nearby_any_seen(PRESENCE_GONE_S)) {
+        ESP_LOGI("presence", "no trusted device for %d s: locking", PRESENCE_GONE_S);
         bsp_secure_sleep();
     }
 }
@@ -139,25 +138,6 @@ static void notice(const char *text)
 {
     s_notice = text;
     s_notice_until = esp_timer_get_time() + 6 * 1000000LL;
-}
-
-static void toggle_presence(void)
-{
-    const int next = (presence_mode() + 1) % 3;
-    if (next == 0) {
-        set_presence(0);
-        notice("The PIN now unlocks the Sticky anywhere.");
-        return;
-    }
-    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
-    bool connected[BLE_KEYBOARD_MAX_HOSTS];
-    if (ble_keyboard_hosts(addr, connected) == 0) {
-        notice("Pair a computer or phone first: the PIN unlock will need it nearby.");
-        return;
-    }
-    set_presence(next);
-    notice(next == 1 ? "The PIN now unlocks only while a saved device is connected. The master password always works."
-                     : "Also locks itself 30 s after your saved devices are all gone.");
 }
 
 static void fill_view(ui_bluetooth_view_t *v)
@@ -213,10 +193,12 @@ static void fill_view(ui_bluetooth_view_t *v)
         snprintf(s_status, sizeof s_status, "%s", s_notice);
     }
     v->status = s_status;
-    v->presence = (uint8_t)presence_mode();
-    v->pairing = st.pairing;
-    v->layout = keymap_name(ble_keyboard_layout());
-    v->slow = ble_keyboard_slow();
+    v->list_heading = hosts == 0 ? "No saved computers" : "Saved computers: tap one to name it";
+    snprintf(s_layout_key, sizeof s_layout_key, "Keyboard\n%s", keymap_name(ble_keyboard_layout()));
+    v->key[0] = st.pairing ? "Stop\nPairing" : "Pair a\nComputer";
+    v->key[1] = s_layout_key;
+    v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
+    v->key[3] = "Nearby\nDevices";
 }
 
 static void pair(void)
@@ -276,10 +258,6 @@ static void forget(size_t index)
     bool connected[BLE_KEYBOARD_MAX_HOSTS];
     if ((int)index < ble_keyboard_hosts(addr, connected)) name_set(addr[index], NULL);
     ble_keyboard_forget((int)index);
-    if (app_presence_required() && ble_keyboard_hosts(addr, connected) == 0) {
-        set_presence(0);  // no saved device left to be near
-        notice("No saved devices left, so the PIN now unlocks the Sticky anywhere.");
-    }
 }
 
 static void next_layout(void)
@@ -301,19 +279,229 @@ static void back(void)
     if (s_back != NULL) s_back();
 }
 
+static void show_nearby(void);
+
 void app_bluetooth_show(ui_button_cb_t on_back)
 {
     s_back = on_back;
     s_notice = NULL;
+    s_nearby_open = false;
     static const ui_bluetooth_actions_t actions = {
+        .title = "Bluetooth",
         .view = fill_view,
-        .pair = pair,
+        .key = {pair, next_layout, toggle_speed, show_nearby},
         .forget = forget,
         .rename = rename_host,
-        .next_layout = next_layout,
-        .toggle_speed = toggle_speed,
-        .toggle_presence = toggle_presence,
+        .back_label = "Home",
         .on_back = back,
+    };
+    ui_bluetooth_screen_show(&actions);
+}
+
+// ----------------------------------------------------- nearby devices ---
+// Trusted devices whose presence the PIN needs (ble_nearby.h): add a phone
+// by pairing it once, or pick a fixed-address device from a scan.
+
+static char s_near[BLE_NEARBY_MAX][64];
+static char s_near_status[200];
+static char s_found_title[BLE_NEARBY_FOUND_MAX][BLE_NEARBY_NAME_MAX + 1];
+static char s_found_detail[BLE_NEARBY_FOUND_MAX][40];
+static ble_nearby_found_t s_found[BLE_NEARBY_FOUND_MAX];
+static int s_found_count;
+static int s_near_rename = -1;
+static bool s_was_adding;
+
+static void ago(int32_t s, char *out, size_t len)
+{
+    if (s < 0) {
+        snprintf(out, len, "Not heard yet");
+    } else if (s <= NEARBY_SEEN_S) {
+        snprintf(out, len, "Near now");
+    } else if (s < 120) {
+        snprintf(out, len, "Heard %d s ago", (int)s);
+    } else if (s < 2 * 3600) {
+        snprintf(out, len, "Heard %d min ago", (int)(s / 60));
+    } else {
+        snprintf(out, len, "Heard %d h ago", (int)(s / 3600));
+    }
+}
+
+static void fill_nearby(ui_bluetooth_view_t *v)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    const int n = ble_nearby_count();
+    for (int i = 0; i < n && i < UI_BT_MAX_HOSTS; i++) {
+        ble_nearby_info_t info;
+        if (!ble_nearby_get(i, &info)) continue;
+        char when[32];
+        ago(info.seen_ago_s, when, sizeof when);
+        snprintf(s_near[i], sizeof s_near[i], "%s\n%s", info.name, when);
+        v->host[i] = s_near[i];
+        v->host_connected[i] = info.seen_ago_s >= 0 && info.seen_ago_s <= NEARBY_SEEN_S;
+    }
+    v->host_count = (size_t)(n < UI_BT_MAX_HOSTS ? n : UI_BT_MAX_HOSTS);
+    v->list_heading = n == 0 ? "No trusted devices yet" : "Trusted devices: tap one to name it";
+
+    // The adding window just closed: say how it went (once).
+    if (s_was_adding && !st.pairing_nearby) {
+        s_was_adding = false;
+        if (st.nearby_added) {
+            notice("Added. Now on the phone, open Bluetooth settings and tap Forget This Device for "
+                   "\"Sticky Vault\": the Sticky only listens for the phone and never connects.");
+        } else if (st.nearby_full) {
+            notice("The list is full: forget a device first.");
+        }
+    }
+    if (st.pairing_nearby) s_was_adding = true;
+
+    v->passkey = NULL;
+    const int mode = presence_mode();
+    if (st.pairing_nearby && st.passkey_shown) {
+        snprintf(s_near_status, sizeof s_near_status, "On the phone, type this code:");
+        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
+                 (unsigned)(st.passkey % 1000));
+        v->passkey = s_passkey;
+    } else if (st.pairing_nearby) {
+        snprintf(s_near_status, sizeof s_near_status,
+                 "On your phone, open Bluetooth settings and pair \"Sticky Vault\" (it shows as a keyboard). "
+                 "Open for %u more seconds.",
+                 (unsigned)((st.pairing_left_s + 9) / 10 * 10));
+    } else if (mode == 0 || n == 0) {
+        snprintf(s_near_status, sizeof s_near_status,
+                 n == 0 ? "Add your phone, then the PIN can unlock the Sticky only while the phone is nearby: "
+                          "in your pocket, on the desk."
+                        : "The PIN unlocks the Sticky anywhere. Tap PIN Unlock to need a trusted device nearby.");
+    } else {
+        snprintf(s_near_status, sizeof s_near_status, "%s The master password always works.",
+                 mode == 1 ? "The PIN works only while a trusted device is nearby."
+                           : "The PIN works only while a trusted device is nearby, and the Sticky locks itself "
+                             "a minute after they are all gone.");
+    }
+    if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
+        snprintf(s_near_status, sizeof s_near_status, "%s", s_notice);
+    }
+    v->status = s_near_status;
+    static const char *const modes[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device", "Near Device\n+ Auto Lock"};
+    v->key[0] = st.pairing_nearby ? "Stop\nAdding" : "Add a\nPhone";
+    v->key[1] = "Add From\nScan";
+    v->key[2] = modes[mode];
+    v->key[3] = NULL;
+}
+
+static void add_phone(void)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    if (!st.pairing_nearby && ble_nearby_count() >= BLE_NEARBY_MAX) {
+        notice("The list is full: forget a device first.");
+        return;
+    }
+    s_notice = NULL;
+    ble_keyboard_pair_nearby(!st.pairing_nearby);
+}
+
+static void toggle_presence(void)
+{
+    const int next = (presence_mode() + 1) % 3;
+    if (next != 0 && ble_nearby_count() == 0) {
+        notice("Add a trusted device first: the PIN unlock will need it nearby.");
+        return;
+    }
+    set_presence(next);
+    notice(next == 0   ? "The PIN now unlocks the Sticky anywhere."
+           : next == 1 ? "The PIN now unlocks only while a trusted device is nearby. The master password always works."
+                       : "Also locks itself a minute after your trusted devices are all gone.");
+}
+
+static void found_item(size_t i, const char **title, const char **detail)
+{
+    *title = s_found_title[i];
+    *detail = s_found_detail[i];
+}
+
+static void found_pick(size_t i)
+{
+    if ((int)i >= s_found_count) return;
+    const ble_nearby_found_t *f = &s_found[i];
+    const esp_err_t err = ble_nearby_add(f->addr, f->addr_type, NULL, f->name[0] ? f->name : "Device");
+    notice(err == ESP_OK ? "Added. Tap it to give it a name." : "The list is full: forget a device first.");
+    show_nearby();
+}
+
+static void add_from_scan(void)
+{
+    s_found_count = ble_nearby_found(s_found, BLE_NEARBY_FOUND_MAX);
+    for (int i = 0; i < s_found_count; i++) {
+        const ble_nearby_found_t *f = &s_found[i];
+        snprintf(s_found_title[i], sizeof s_found_title[i], "%s", f->name[0] ? f->name : "Unnamed device");
+        snprintf(s_found_detail[i], sizeof s_found_detail[i], "Signal %s  (...%02X:%02X)",
+                 f->rssi >= -60 ? "strong" : f->rssi >= -80 ? "medium" : "weak", f->addr[1], f->addr[0]);
+    }
+    ui_list_screen_show("Add From Scan", (size_t)s_found_count, 0, found_item, found_pick, show_nearby,
+                        "Nothing with a fixed address heard yet. Watches, fitness bands and tags often have one; "
+                        "phones change theirs, so add a phone with Add a Phone. Wait a few seconds and try again.");
+}
+
+static void near_forget(size_t index)
+{
+    ble_nearby_forget((int)index);
+    if (ble_nearby_count() == 0 && presence_mode() != 0) {
+        set_presence(0);
+        notice("No trusted devices left, so the PIN now unlocks the Sticky anywhere.");
+    }
+}
+
+static void near_rename_done(const char *text)
+{
+    char name[BLE_NEARBY_NAME_MAX + 1];
+    size_t n = 0;
+    while (*text == ' ') text++;
+    for (; *text && n < BLE_NEARBY_NAME_MAX; text++) {
+        if (*text >= 0x20 && *text <= 0x7E) name[n++] = *text;
+    }
+    while (n > 0 && name[n - 1] == ' ') n--;
+    name[n] = 0;
+    if (s_near_rename >= 0 && n > 0) ble_nearby_rename(s_near_rename, name);
+    s_near_rename = -1;
+    show_nearby();
+}
+
+static void near_rename(size_t index)
+{
+    ble_nearby_info_t info;
+    if (!ble_nearby_get((int)index, &info)) return;
+    s_near_rename = (int)index;
+    char prompt[96];
+    snprintf(prompt, sizeof prompt, "A name for \"%s\", e.g. My Phone or My Watch (up to %d letters)", info.name,
+             BLE_NEARBY_NAME_MAX);
+    ui_text_entry_show("Name This Device", prompt, false, near_rename_done, show_nearby);
+}
+
+static void near_back(void)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    if (st.pairing_nearby) ble_keyboard_pair_nearby(false);
+    app_bluetooth_show(s_back);
+}
+
+static void show_nearby(void)
+{
+    // Leaving the Bluetooth page closes its pairing window.
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    if (st.pairing && !st.pairing_nearby) ble_keyboard_pair(false);
+    s_nearby_open = true;
+    ble_nearby_want_scan(true);
+    static const ui_bluetooth_actions_t actions = {
+        .title = "Nearby Devices",
+        .view = fill_nearby,
+        .key = {add_phone, add_from_scan, toggle_presence, NULL},
+        .forget = near_forget,
+        .rename = near_rename,
+        .back_label = "Back",
+        .on_back = near_back,
     };
     ui_bluetooth_screen_show(&actions);
 }

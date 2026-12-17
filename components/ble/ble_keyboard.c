@@ -18,6 +18,7 @@
 #include "host/ble_gap.h"
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
+#include "ble_nearby.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -70,6 +71,9 @@ static volatile bool s_started;
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static int64_t s_conn_since;
 static bool s_pairing;
+static bool s_pair_nearby;     // the window adds a trusted nearby device, not a computer
+static bool s_nearby_added;    // ...and one was added
+static bool s_nearby_full;     // ...or the list was full
 static int64_t s_pair_until;
 static uint32_t s_passkey;
 static bool s_passkey_shown;
@@ -184,6 +188,28 @@ static void restart_advertising(void)
     advertise();
 }
 
+// A phone (or other device) paired in the nearby window: keep its address
+// and Identity Resolving Key in the trusted list, then forget the pairing
+// itself - it is not a keyboard computer.
+static void nearby_capture(const struct ble_gap_conn_desc *desc)
+{
+    struct ble_store_key_sec key = {0};
+    struct ble_store_value_sec value = {0};
+    key.peer_addr = desc->peer_id_addr;
+    const bool have = ble_store_read_peer_sec(&key, &value) == 0;
+    const uint8_t *irk = have && value.irk_present ? value.irk : NULL;
+    char name[BLE_NEARBY_NAME_MAX + 1];
+    snprintf(name, sizeof name, "Phone %d", ble_nearby_count() + 1);
+    const esp_err_t err = ble_nearby_add(desc->peer_id_addr.val, desc->peer_id_addr.type, irk, name);
+    memset(&value, 0, sizeof value);
+    ble_store_util_delete_peer(&desc->peer_id_addr);
+    lock();
+    s_nearby_added = err == ESP_OK;
+    s_nearby_full = err == ESP_ERR_NO_MEM;
+    unlock();
+    ESP_LOGI(TAG, "nearby device %s (%s key)", err == ESP_OK ? "added" : "not added", irk ? "with" : "no");
+}
+
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
@@ -215,13 +241,22 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (event->enc_change.status == 0 && ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0 &&
             desc.sec_state.bonded && desc.sec_state.authenticated) {
             lock();
-            if (s_pairing && s_passkey_shown) {
-                s_just_paired = true;
+            const bool new_pairing = s_pairing && s_passkey_shown;
+            const bool nearby = s_pairing && s_pair_nearby;
+            if (new_pairing) {
+                s_just_paired = !nearby;
                 s_pairing = false;
                 s_passkey = 0;
                 s_passkey_shown = false;
             }
             unlock();
+            if (nearby) {
+                if (new_pairing) nearby_capture(&desc);
+                // A trusted nearby device never stays connected (and a saved
+                // computer waits until the window closes).
+                ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+                return 0;
+            }
             ESP_LOGI(TAG, "secure link");
         } else if (event->enc_change.status == 0 &&
                    ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
@@ -231,7 +266,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             ble_store_util_delete_peer(&desc.peer_id_addr);
             ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
         } else {
+            // E.g. a phone added as a nearby device, whose pairing the
+            // Sticky has forgotten: free the one connection at once.
             ESP_LOGW(TAG, "link not secured (%d)", event->enc_change.status);
+            ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_AUTH_FAIL);
         }
         return 0;
     case BLE_GAP_EVENT_PASSKEY_ACTION: {
@@ -275,6 +313,7 @@ static void hidd_event(void *handler_args, esp_event_base_t base, int32_t id, vo
     if ((esp_hidd_event_t)id == ESP_HIDD_START_EVENT) {
         s_started = true;
         advertise();
+        ble_nearby_host_ready();
     }
 }
 
@@ -294,6 +333,7 @@ static void tick(void *arg)
     const int64_t now = esp_timer_get_time();
     if (s_pairing && now >= s_pair_until) {
         s_pairing = false;
+        s_pair_nearby = false;
         s_passkey = 0;
         s_passkey_shown = false;
     }
@@ -304,6 +344,7 @@ static void tick(void *arg)
         ESP_LOGW(TAG, "dropping a link that never secured");
         ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
     }
+    ble_nearby_tick();
 }
 
 esp_err_t ble_keyboard_start(void)
@@ -360,6 +401,9 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
+    out->pairing_nearby = s_pairing && s_pair_nearby;
+    out->nearby_added = s_nearby_added;
+    out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
     unlock();
     out->secure = link_secure(conn);
@@ -370,6 +414,7 @@ esp_err_t ble_keyboard_pair(bool open)
     if (!s_started) return ESP_ERR_INVALID_STATE;
     lock();
     s_pairing = open;
+    s_pair_nearby = false;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;
@@ -379,6 +424,30 @@ esp_err_t ble_keyboard_pair(bool open)
     // A computer already connected (secure or not) is left alone; another
     // one can only pair once it disconnects (one link at a time).
     if (conn == BLE_HS_CONN_HANDLE_NONE) restart_advertising();
+    return ESP_OK;
+}
+
+esp_err_t ble_keyboard_pair_nearby(bool open)
+{
+    if (!s_started) return ESP_ERR_INVALID_STATE;
+    lock();
+    s_pairing = open;
+    s_pair_nearby = open;
+    s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
+    s_passkey = 0;
+    s_passkey_shown = false;
+    s_just_paired = false;
+    s_nearby_added = false;
+    s_nearby_full = false;
+    const uint16_t conn = s_conn;
+    unlock();
+    // One link at a time: a connected computer steps aside while the phone
+    // pairs (it reconnects once the window closes).
+    if (open && conn != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    } else if (conn == BLE_HS_CONN_HANDLE_NONE) {
+        restart_advertising();
+    }
     return ESP_OK;
 }
 
