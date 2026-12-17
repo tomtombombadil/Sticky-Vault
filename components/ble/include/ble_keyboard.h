@@ -3,7 +3,7 @@
 // The Sticky's USB-C port is a USB-UART bridge (CH343), so it cannot act as a
 // USB keyboard; all typing goes over BLE HID (HID over GATT, NimBLE + the
 // esp_hid component). Pairing: the computer (or phone) and the Sticky show
-// the same 6-digit code, the owner clicks Connect there and taps Yes, Pair
+// the same 6-digit code, the owner clicks Connect there and taps Yes, connect
 // on the Sticky - no typing (LE Secure Connections, numeric comparison,
 // MITM protected; a keyboard-only device types the Sticky's code instead). It is only
 // accepted while the owner has opened the pairing window on the Sticky. Up to

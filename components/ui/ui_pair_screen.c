@@ -12,6 +12,8 @@
 
 #define POLL_MS   500
 
+LV_FONT_DECLARE(ui_font_code_120);  // digits + space only (ui_font_code_120.c)
+
 static struct {
     lv_obj_t *scr;
     lv_obj_t *heading;
@@ -72,6 +74,12 @@ void ui_pair_wait_show(const char *title, const char *heading, const char *body,
     lv_label_set_long_mode(s_pair.body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_pair.body, w - 2 * pad);
     lv_obj_align_to(s_pair.body, s_pair.heading, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 20);
+    if (body[0] == 0) {
+        // A heading alone ("Paired" - Tom, 2026-12-17: just that) sits in
+        // the middle of the space above the keys.
+        lv_obj_set_style_text_align(s_pair.heading, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(s_pair.heading, LV_ALIGN_CENTER, 0, (top - pad - key_h) / 2);
+    }
 
     // One key (black, bottom right), or two side by side.
     const lv_coord_t key_w = key2 != NULL ? (w - 2 * pad - 24) / 2 : 300;
@@ -84,6 +92,45 @@ void ui_pair_wait_show(const char *title, const char *heading, const char *body,
         lv_obj_align(k2, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
     }
     (void)h;
+    start_polling(scr, poll);
+    ui_show(scr);
+}
+
+// --------------------------------------------------------------- code ---
+
+void ui_pair_code_show(const char *title, const char *code, const char *question, const char *yes,
+                       ui_button_cb_t on_yes, const char *no, ui_button_cb_t on_no, ui_poll_cb_t poll)
+{
+    lv_coord_t top;
+    lv_obj_t *scr = ui_new_screen(title, &top);
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
+    const lv_coord_t pad = 24, key_h = 80;
+    const lv_coord_t key_top = h - pad - key_h;
+
+    // The code and the question, centred together in the space above the keys.
+    lv_obj_t *box = lv_obj_create(scr);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, w - 2 * pad, key_top - top);
+    lv_obj_set_pos(box, pad, top);
+    lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(box, 16, 0);
+    lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    s_pair.heading = ui_text(box, code, &ui_font_code_120);
+    s_pair.body = ui_text(box, question, &lv_font_montserrat_28);
+    lv_label_set_long_mode(s_pair.body, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(s_pair.body, w - 2 * pad);
+    lv_obj_set_style_text_align(s_pair.body, LV_TEXT_ALIGN_CENTER, 0);
+
+    const lv_coord_t key_w = (w - 2 * pad - 24) / 2;
+    lv_obj_t *k = ui_tile(scr, yes, &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_yes);
+    lv_obj_set_size(k, key_w, key_h);
+    lv_obj_align(k, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
+    lv_obj_t *k2 = ui_tile(scr, no, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)on_no);
+    lv_obj_set_size(k2, key_w, key_h);
+    lv_obj_align(k2, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
     start_polling(scr, poll);
     ui_show(scr);
 }

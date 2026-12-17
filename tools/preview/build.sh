@@ -23,6 +23,6 @@ if [ ! -f "$OUT/libmbedcrypto.a" ]; then
 fi
 cc -O1 -DLV_CONF_INCLUDE_SIMPLE -I"$HERE/stubs" -I"$HERE" -I"$LVGL" -I"$MBED/include" \
    -I"$ROOT/components/ui/include" -I"$ROOT/components/totp/include" \
-   "$HERE/preview.c" "$ROOT/components/ui/ui_screens.c" "$ROOT/components/ui/ui_vault_screens.c" "$ROOT/components/ui/ui_bluetooth_screen.c" "$ROOT/components/ui/ui_macro_screen.c" "$ROOT/components/ui/ui_pair_screen.c" "$ROOT/components/ui/ui_theme.c" \
+   "$HERE/preview.c" "$ROOT/components/ui/ui_screens.c" "$ROOT/components/ui/ui_vault_screens.c" "$ROOT/components/ui/ui_bluetooth_screen.c" "$ROOT/components/ui/ui_macro_screen.c" "$ROOT/components/ui/ui_pair_screen.c" "$ROOT/components/ui/ui_font_code_120.c" "$ROOT/components/ui/ui_theme.c" \
    "$ROOT/components/totp/totp.c" "$OUT"/obj/*.o "$OUT/libmbedcrypto.a" -lm -o "$OUT/preview"
 "$OUT/preview" "$OUT"

@@ -171,10 +171,10 @@ static void fill_view(ui_bluetooth_view_t *v)
     } else if (hosts > 0) {
         snprintf(s_status, sizeof s_status,
                  "Not connected. A saved computer connects by itself when its Bluetooth is on. To add another, "
-                 "tap Pair New Device.");
+                 "tap Pair with Computer.");
     } else {
         snprintf(s_status, sizeof s_status,
-                 "Tap Pair New Device to use the Sticky as a keyboard: it types passwords and 2FA codes for you.");
+                 "Tap Pair with Computer to use the Sticky as a keyboard: it types passwords and 2FA codes for you.");
     }
     if (s_notice != NULL && esp_timer_get_time() < s_notice_until) {
         snprintf(s_status, sizeof s_status, "%s", s_notice);
@@ -183,7 +183,7 @@ static void fill_view(ui_bluetooth_view_t *v)
     v->list_heading = hosts == 0 ? "No saved computers" : "Saved computers: tap one to name it";
     snprintf(s_layout_key, sizeof s_layout_key, "Keyboard\n%s", keymap_name(ble_keyboard_layout()));
     // Fixed keys: each always does the same thing (Tom, 2026-12-17).
-    v->key[0] = "Pair New\nDevice";
+    v->key[0] = "Pair with\nComputer";
     v->key[1] = s_layout_key;
     v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
     v->key[3] = "Nearby\nDevices";
@@ -193,7 +193,7 @@ static void fill_view(ui_bluetooth_view_t *v)
 // Each step is its own page with fixed keys (ui_pair_wait_show), driven by
 // the keyboard's state twice a second (v0.19.0; Tom, 2026-12-17: pairing
 // must work like every other Bluetooth device, no typing, keys that never
-// change meaning). Steps: Ready to pair -> the code (Yes, Pair / No) ->
+// change meaning). Steps: Ready to pair -> the code (Yes, connect / No, don't connect) ->
 // Finishing -> Paired / Not paired.
 
 typedef enum { PAIR_COMPUTER, PAIR_PHONE_CONNECT, PAIR_PHONE_LISTEN } pair_kind_t;
@@ -258,13 +258,13 @@ static void start_pair(pair_kind_t kind)
     const esp_err_t err = kind == PAIR_COMPUTER ? ble_keyboard_pair(true)
                                                 : ble_keyboard_pair_nearby(true, kind == PAIR_PHONE_CONNECT);
     if (err != ESP_OK) {
-        ui_pair_wait_show("Pair New Device", "Bluetooth is off",
+        ui_pair_wait_show("Pair with Computer", "Bluetooth is off",
                           "Bluetooth did not start. Hold the AI button 3 seconds to restart the Sticky.", "Done",
                           pair_leave, NULL, NULL, NULL);
         return;
     }
     ready_body(BLE_KEYBOARD_PAIR_SECONDS);
-    ui_pair_wait_show(kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", "Ready to pair", s_pair_body,
+    ui_pair_wait_show(kind == PAIR_COMPUTER ? "Pair with Computer" : "Add a Phone", "Ready to pair", s_pair_body,
                       "Cancel", pair_cancel, NULL, NULL, pair_poll);
 }
 
@@ -299,10 +299,8 @@ static void show_result(const ble_keyboard_status_t *st)
     case BLE_PAIR_OK:
         ok = true;
         if (s_kind == PAIR_COMPUTER) {
-            heading = "Paired";
-            snprintf(s_pair_body, sizeof s_pair_body,
-                     "The Sticky is now a keyboard for this computer, and connects to it by itself from now on. "
-                     "Open a password and tap Login to type it.");
+            heading = "Paired";  // and nothing more (Tom, 2026-12-17)
+            s_pair_body[0] = 0;
         } else if (st->nearby_full) {
             ok = false;
             snprintf(s_pair_body, sizeof s_pair_body, "The trusted list is full: forget a device first.");
@@ -343,10 +341,10 @@ static void show_result(const ble_keyboard_status_t *st)
     }
     snprintf(s_pair_heading, sizeof s_pair_heading, "%s", heading);
     if (ok) {
-        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", s_pair_heading, s_pair_body,
+        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair with Computer" : "Add a Phone", s_pair_heading, s_pair_body,
                           "Done", pair_leave, NULL, NULL, NULL);
     } else {
-        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone", s_pair_heading, s_pair_body,
+        ui_pair_wait_show(s_kind == PAIR_COMPUTER ? "Pair with Computer" : "Add a Phone", s_pair_heading, s_pair_body,
                           "Done", pair_leave, "Try Again", try_again, NULL);
     }
 }
@@ -355,7 +353,7 @@ static void pair_poll(void)
 {
     ble_keyboard_status_t st;
     ble_keyboard_status(&st);
-    const char *title = s_kind == PAIR_COMPUTER ? "Pair New Device" : "Add a Phone";
+    const char *title = s_kind == PAIR_COMPUTER ? "Pair with Computer" : "Add a Phone";
     if (s_step == STEP_RESULT) return;
     if (st.pair_result != BLE_PAIR_NONE || !st.pairing) {
         show_result(&st);
@@ -363,10 +361,10 @@ static void pair_poll(void)
         s_step = STEP_CODE;
         snprintf(s_pair_heading, sizeof s_pair_heading, "%03u %03u", (unsigned)(st.code / 1000),
                  (unsigned)(st.code % 1000));
-        snprintf(s_pair_body, sizeof s_pair_body,
-                 "Does your %s show this same code?\n\nIf it does, tap Yes, Pair here and click Connect (or Pair) "
-                 "on the %s.", other(), other());
-        ui_pair_wait_show(title, s_pair_heading, s_pair_body, "Yes, Pair", answer_yes, "No", answer_no, pair_poll);
+        // Tom's wording (2026-12-17). The code alone, big and centred.
+        snprintf(s_pair_body, sizeof s_pair_body, "Does this code match the one on the %s?", other());
+        ui_pair_code_show(title, s_pair_heading, s_pair_body, "Yes, connect", answer_yes, "No, don't connect",
+                          answer_no, pair_poll);
     } else if (st.code_kind == BLE_CODE_TYPE_THERE && s_step != STEP_TYPE_THERE) {
         s_step = STEP_TYPE_THERE;
         snprintf(s_pair_heading, sizeof s_pair_heading, "%03u %03u", (unsigned)(st.code / 1000),
@@ -376,7 +374,7 @@ static void pair_poll(void)
     } else if (st.code_answered && st.code_kind == BLE_CODE_COMPARE && s_step != STEP_FINISHING) {
         s_step = STEP_FINISHING;
         snprintf(s_pair_body, sizeof s_pair_body,
-                 "Finishing. If the %s still shows the code, click Connect (or Pair) on it.", other());
+                 "If the %s still shows the code, click Connect (or Pair) on it.", other());
         ui_pair_wait_show(title, "Pairing...", s_pair_body, "Cancel", pair_cancel, NULL, NULL, pair_poll);
     } else if (s_step == STEP_READY) {
         ready_body((st.pairing_left_s + 9) / 10 * 10);  // whole tens: a refresh every 10 s at most

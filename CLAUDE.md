@@ -185,16 +185,25 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   like all their other bluetooth devices"; no typing on the Sticky, ideally
   no typing at all): each step is its own page (`ui_pair_screen.c`,
   `ui_pair_wait_show`) with fixed keys, driven by `pair_poll` in
-  `main/app_bluetooth.c`: Ready to pair (Cancel) -> the code big with
-  "Does your computer show this same code?" (Yes, Pair / No) -> Pairing...
-  -> Paired (Done) or Not paired with the reason (Try Again / Done). The
-  Bluetooth page's keys never change (Pair New Device, Keyboard, Typing,
+  `main/app_bluetooth.c`: Ready to pair (Cancel) -> the code page
+  (`ui_pair_code_show`: the code alone, 120 px, centred, then "Does this
+  code match the one on the computer?", keys "No, don't connect" |
+  "Yes, connect" - Tom's exact words, 2026-12-17) -> Pairing... -> "Paired"
+  and nothing else (Done) or Not paired with the reason (Try Again / Done).
+  The Bluetooth page's keys never change (Pair with Computer, Keyboard, Typing,
   Nearby Devices); Connect Phone / Listen For Phone use the same pages.
   IO capability Display + Yes/No for every window (numeric comparison with
   Windows and Android; a keyboard-only device gets a code to type there).
   Never Keyboard Only (Tom refused typing on the Sticky) and never Display
   Only (Windows then pairs code-less). `ble_keyboard_answer_code`,
   `status.code_kind / code / code_answered / pair_result`. Never auto-accept.
+  One pairing at a time (Tom: "Make sure the same code is not offered to
+  other nearby devices ... Another device connecting would be
+  catastrophic"): once a code is up for one link, other pairings are
+  refused, other new links dropped, advertising stops, and the window
+  closes after that one pairing whatever the outcome. The code font
+  `components/ui/ui_font_code_120.c` is digits + space only (Montserrat
+  SemiBold, OFL, via lv_font_conv).
 - Every tap clicks (Tom, 2026-12-17: "Every tap needs to provide
   feedback"): the touch task calls `ui_key_click()` the moment a tap is
   queued; screens never click themselves (only `ui_page_step` for Up /

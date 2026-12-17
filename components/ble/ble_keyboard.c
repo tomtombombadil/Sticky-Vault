@@ -100,7 +100,7 @@ static bool s_nearby_added;    // ...and one was added
 static bool s_nearby_full;     // ...or the list was full
 static int64_t s_pair_until;
 // Pairing (v0.19.0): the other device and the Sticky show the same 6-digit
-// code; the owner clicks Connect there and taps Yes, Pair here (numeric
+// code; the owner clicks Connect there and taps Yes, connect here (numeric
 // comparison), each step its own page. s_pin_wanted: a code is up waiting
 // for the owner's answer (s_code_kind says which kind).
 static bool s_pin_wanted;
@@ -269,6 +269,8 @@ static bool phone_missing(void)
 static bool adv_wanted(bool missing)
 {
     if (!s_started || links_used() >= LINKS_MAX || link_settling()) return false;
+    // A code is up: nobody else may even connect until that pairing ends.
+    if (s_pair_conn != BLE_HS_CONN_HANDLE_NONE) return false;
     if (s_conn == BLE_HS_CONN_HANDLE_NONE || s_pairing) return true;
     return missing;
 }
@@ -588,7 +590,26 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         lock();
         const bool open = s_pairing && esp_timer_get_time() < s_pair_until;
         const uint8_t action = event->passkey.params.action;
-        const bool ok = open && (action == BLE_SM_IOACT_NUMCMP || action == BLE_SM_IOACT_DISP);
+        // One pairing per window, on one link (Tom, 2026-12-17: "Make sure
+        // the same code is not offered to other nearby devices ... Another
+        // device connecting would be catastrophic"). Once a code is up for
+        // one link, every other pairing is refused, other new links are
+        // dropped and advertising stops (adv_wanted); the window closes
+        // after this one pairing, whatever its outcome. Each code comes
+        // from this link's own key exchange (numeric comparison), so no
+        // other device could show it anyway.
+        const bool busy = s_pair_conn != BLE_HS_CONN_HANDLE_NONE && s_pair_conn != event->passkey.conn_handle;
+        const bool ok = open && !busy && (action == BLE_SM_IOACT_NUMCMP || action == BLE_SM_IOACT_DISP);
+        uint16_t drop[LINKS_MAX];
+        int ndrop = 0;
+        if (ok) {
+            for (int i = 0; i < LINKS_MAX; i++) {
+                if (s_links[i].h != BLE_HS_CONN_HANDLE_NONE && s_links[i].h != event->passkey.conn_handle &&
+                    s_links[i].role == ROLE_NEW) {
+                    drop[ndrop++] = s_links[i].h;
+                }
+            }
+        }
         if (ok) {
             s_pin_wanted = true;
             s_pin_entered = false;
@@ -605,14 +626,20 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             }
         }
         unlock();
+        for (int i = 0; i < ndrop; i++) {
+            ESP_LOGW(TAG, "another new link (%u) while pairing: dropped", (unsigned)drop[i]);
+            ble_gap_terminate(drop[i], BLE_ERR_REM_USER_CONN_TERM);
+        }
+        if (ok) advertise();  // stops: nobody else connects while the code is up
         if (!ok) {
-            ESP_LOGW(TAG, "pairing refused (%s, action %d)", open ? "no code" : "pairing mode off", action);
+            ESP_LOGW(TAG, "pairing refused (%s, action %d)",
+                     busy ? "another device is pairing" : open ? "no code" : "pairing mode off", action);
             ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
         } else if (io.action == BLE_SM_IOACT_DISP) {
             ESP_LOGI(TAG, "pairing: showing a code to type on the other device");
             ble_sm_inject_io(event->passkey.conn_handle, &io);
         } else {
-            ESP_LOGI(TAG, "pairing: both show a code, waiting for Yes, Pair on the Sticky");
+            ESP_LOGI(TAG, "pairing: both show a code, waiting for the owner's answer on the Sticky");
             bsp_buzzer_tone(2000, 120);
         }
         return 0;
@@ -876,7 +903,7 @@ esp_err_t ble_keyboard_answer_code(bool yes)
     io.action = BLE_SM_IOACT_NUMCMP;
     io.numcmp_accept = yes ? 1 : 0;
     const int rc = ble_sm_inject_io(conn, &io);
-    ESP_LOGI(TAG, "pairing: owner answered %s (%d)", yes ? "Yes, Pair" : "No", rc);
+    ESP_LOGI(TAG, "pairing: owner answered %s (%d)", yes ? "Yes, connect" : "No, don't connect", rc);
     if (!yes) ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
     return rc == 0 ? ESP_OK : ESP_FAIL;
 }

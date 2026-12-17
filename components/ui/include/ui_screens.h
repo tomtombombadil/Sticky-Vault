@@ -152,6 +152,11 @@ typedef void (*ui_poll_cb_t)(void);
 // second, outlined, at the bottom left when key2 is not NULL).
 void ui_pair_wait_show(const char *title, const char *heading, const char *body, const char *key,
                        ui_button_cb_t on_key, const char *key2, ui_button_cb_t on_key2, ui_poll_cb_t poll);
+// The pairing code page: the code very large and centred (Tom, 2026-12-17:
+// "show the code large and centered to draw the eye to it"), the question
+// under it, "No" outlined at the bottom left, "Yes" black at the bottom right.
+void ui_pair_code_show(const char *title, const char *code, const char *question, const char *yes,
+                       ui_button_cb_t on_yes, const char *no, ui_button_cb_t on_no, ui_poll_cb_t poll);
 // Changes the waiting page's heading / paragraph (NULL = keep; only redrawn if different).
 void ui_pair_wait_set(const char *heading, const char *body);
 

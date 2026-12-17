@@ -109,14 +109,14 @@ static int s_bt_case;
 
 static void bt_view(ui_bluetooth_view_t *v)
 {
-    v->key[0] = "Pair New\nDevice";
+    v->key[0] = "Pair with\nComputer";
     v->key[1] = "Keyboard\nUS";
     v->key[2] = "Typing\nNormal";
     v->key[3] = "Nearby\nDevices";
     v->list_heading = "No saved computers";
     switch (s_bt_case) {
     case 0:
-        v->status = "Tap Pair New Device to use the Sticky as a keyboard: it types passwords and 2FA codes for you.";
+        v->status = "Tap Pair with Computer to use the Sticky as a keyboard: it types passwords and 2FA codes for you.";
         break;
     case 1:
         v->status = "Connected to Work PC. Ready to type.";
@@ -306,23 +306,20 @@ int main(int argc, char **argv)
     }
 
     // The pairing pages (v0.19.0), each step its own page.
-    ui_pair_wait_show("Pair New Device", "Ready to pair",
+    ui_pair_wait_show("Pair with Computer", "Ready to pair",
                       "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
                       "Sticky Vault.\n\nPairing mode ends in 120 seconds.", "Cancel", on_button, NULL, NULL, NULL);
     shot(dir, "pair_ready");
-    ui_pair_wait_show("Pair New Device", "482 913",
-                      "Does your computer show this same code?\n\nIf it does, tap Yes, Pair here and click Connect "
-                      "(or Pair) on the computer.", "Yes, Pair", on_button, "No", on_button, NULL);
+    ui_pair_code_show("Pair with Computer", "482 913", "Does this code match the one on the computer?",
+                      "Yes, connect", on_button, "No, don't connect", on_button, NULL);
     shot(dir, "pair_code");
-    ui_pair_wait_show("Pair New Device", "Pairing...",
-                      "Finishing. If the computer still shows the code, click Connect (or Pair) on it.", "Cancel",
+    ui_pair_wait_show("Pair with Computer", "Pairing...",
+                      "If the computer still shows the code, click Connect (or Pair) on it.", "Cancel",
                       on_button, NULL, NULL, NULL);
     shot(dir, "pair_finishing");
-    ui_pair_wait_show("Pair New Device", "Paired",
-                      "The Sticky is now a keyboard for this computer, and connects to it by itself from now on. "
-                      "Open a password and tap Login to type it.", "Done", on_button, NULL, NULL, NULL);
+    ui_pair_wait_show("Pair with Computer", "Paired", "", "Done", on_button, NULL, NULL, NULL);
     shot(dir, "pair_done");
-    ui_pair_wait_show("Pair New Device", "Not paired",
+    ui_pair_wait_show("Pair with Computer", "Not paired",
                       "The code was not confirmed on both the computer and the Sticky within 30 seconds.", "Done",
                       on_button, "Try Again", on_button, NULL);
     shot(dir, "pair_failed");
