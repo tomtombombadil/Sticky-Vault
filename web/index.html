@@ -134,6 +134,16 @@
     <p id="clock-status" aria-live="polite"></p>
   </section>
 
+  <section class="card" aria-labelledby="log-h" style="margin-top:28px">
+    <h2 id="log-h">The Sticky's log</h2>
+    <p>If something misbehaves, plug the Sticky in, click Show and pick its serial port, then do the thing that
+       goes wrong (for example pairing). Copy the log and send it to the developer. It never contains passwords,
+       PINs or vault contents.</p>
+    <button class="install" type="button" id="log-start">Show the log</button>
+    <button class="install" type="button" id="log-copy">Copy</button>
+    <pre id="log-out" style="max-height:340px;overflow:auto;background:#fff;border:2px solid #000;padding:8px;font-size:12px;white-space:pre-wrap"></pre>
+  </section>
+
   <section class="card" aria-labelledby="owner-h" style="margin-top:28px">
     <h2 id="owner-h">Owner on the lock screen</h2>
     <p>If someone finds your Sticky, the lock screen can say whose it is: "Property of <em>name</em>.
@@ -1033,6 +1043,35 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
+
+  // The Sticky's log: every line the firmware prints, while shown.
+  let logOn = false;
+  const logOut = $("log-out");
+  function logLine(line) {
+    logOut.textContent += line.replace(/\x1b\[[0-9;]*m/g, "") + "\n";
+    if (logOut.textContent.length > 200000) logOut.textContent = logOut.textContent.slice(-150000);
+    logOut.scrollTop = logOut.scrollHeight;
+  }
+  $("log-start").addEventListener("click", async () => {
+    if (logOn) {
+      logOn = false;
+      conn.onLine = null;
+      await disconnect();
+      $("log-start").textContent = "Show the log";
+      return;
+    }
+    try {
+      await connect();
+    } catch (e) {
+      logOut.textContent = "Couldn't open the port: " + e.message;
+      return;
+    }
+    logOn = true;
+    conn.onLine = logLine;
+    $("log-start").textContent = "Stop";
+    logLine("--- log started " + new Date().toISOString() + " ---");
+  });
+  $("log-copy").addEventListener("click", () => navigator.clipboard.writeText(logOut.textContent));
 
   async function withSticky(fn) {
     let opened;
