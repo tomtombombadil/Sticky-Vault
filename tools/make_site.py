@@ -69,8 +69,13 @@ def main():
     manifest = {
         "name": "Sticky Vault",
         "version": args.version,
-        # No "erase" offer: an update keeps NVS (PIN set-up, pairings, settings).
-        "new_install_prompt_erase": False,
+        # MUST be True. ESP Web Tools erases the WHOLE flash (NVS: PIN set-up,
+        # pairings, settings) on an "Install" unless it asks - and it only
+        # skips that for firmware it recognises over Improv Serial, which the
+        # Sticky doesn't speak. True = an "Erase device" box, unticked.
+        # (v0.15.1 set False thinking it meant "no erase"; Tom's PIN was
+        # still asked for after flashing v0.17.0.)
+        "new_install_prompt_erase": True,
         "builds": [{
             "chipFamily": "ESP32-S3",
             "parts": parts,

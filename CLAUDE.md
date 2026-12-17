@@ -270,8 +270,12 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   https://tomtombombadil.github.io/Sticky-Vault/ - `web/index.html` +
   `tools/make_site.py`, deployed by CI's `pages` job on every push to main
   (ESP Web Tools, chipFamily ESP32-S3) with the SEPARATE pieces from
-  `flash_args` (bootloader, partition table, OTA data, app) and no erase
-  offer - never the merged factory image: merge_bin fills the gap at 0x9000
+  `flash_args` (bootloader, partition table, OTA data, app) and
+  `new_install_prompt_erase: true` (an unticked "Erase device" box; the
+  page says leave it unticked). NEVER false: ESP Web Tools then erases the
+  whole flash on every install of firmware without Improv Serial (v0.15.1
+  got this wrong; Tom's PIN was asked for again after v0.17.0) - and never
+  the merged factory image: merge_bin fills the gap at 0x9000
   (NVS) with 0xFF, which wiped the PIN set-up, device key, pairings and
   settings on every update (fixed v0.15.1; Tom, 2026-12-16: a reflash must
   keep the PIN - asking for the old one is right, a new one is not).
