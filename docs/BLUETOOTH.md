@@ -41,6 +41,10 @@ point says how sure it is:
   refuses. So the table's DisplayOnly row is wrong for Windows' Settings
   pairing: keep DisplayYesNo for computers too. Windows then shows the code
   with a Connect button - nothing to type; the Sticky's screen must say so.
+- [v0.19.0] The comparison is its own page on the Sticky: the code big,
+  "Does your computer show this same code?", Yes, Pair / No - like pairing
+  two phones. Tom refused typing on the Sticky (Keyboard Only), and
+  Display Only gives Windows no PIN box (code-less pairing, refused).
 - Never auto-accept the comparison on the Sticky. Beep and show clear text
   ("tap Codes Match here AND click Connect on the PC").
 

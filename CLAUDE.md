@@ -180,6 +180,21 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   devices (not Connect Phones); the touch task runs on core 1; advertising
   beside a connected computer is 500-700 ms. PC link asks 11.25-15 ms, 5 s
   timeout; 2 / 4 / 6 keys per interval.
+- Pairing rebuilt (v0.19.0; Tom, 2026-12-17: the v0.18 pairing "doesn't
+  work, is confusing, is WAY harder than it should be ... It should behave
+  like all their other bluetooth devices"; no typing on the Sticky, ideally
+  no typing at all): each step is its own page (`ui_pair_screen.c`,
+  `ui_pair_wait_show`) with fixed keys, driven by `pair_poll` in
+  `main/app_bluetooth.c`: Ready to pair (Cancel) -> the code big with
+  "Does your computer show this same code?" (Yes, Pair / No) -> Pairing...
+  -> Paired (Done) or Not paired with the reason (Try Again / Done). The
+  Bluetooth page's keys never change (Pair New Device, Keyboard, Typing,
+  Nearby Devices); Connect Phone / Listen For Phone use the same pages.
+  IO capability Display + Yes/No for every window (numeric comparison with
+  Windows and Android; a keyboard-only device gets a code to type there).
+  Never Keyboard Only (Tom refused typing on the Sticky) and never Display
+  Only (Windows then pairs code-less). `ble_keyboard_answer_code`,
+  `status.code_kind / code / code_answered / pair_result`. Never auto-accept.
 - Every tap clicks (Tom, 2026-12-17: "Every tap needs to provide
   feedback"): the touch task calls `ui_key_click()` the moment a tap is
   queued; screens never click themselves (only `ui_page_step` for Up /
@@ -245,10 +260,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
 - Security: LE Secure Connections with a code (MITM): numeric comparison
-  (both screens show it, the owner confirms on both - v0.18.2), or passkey
-  entry from a keyboard-only device; bonding. Just Works is refused.
-  Pairing is refused unless the Bluetooth page's 2-minute window is open
-  (`ble_keyboard_pair`); leaving the page closes it. Text is typed only over a
+  (both screens show it, the owner confirms on both), or passkey entry
+  from a keyboard-only device; bonding. Just Works is refused. Pairing is
+  refused unless a pairing page's 2-minute window is open
+  (`ble_keyboard_pair`); Cancel closes it. Text is typed only over a
   bonded + encrypted + authenticated link; an unsecured link is dropped
   after 20 s. Max 3 computers (oldest dropped). The typed copy is wiped after
   typing and by the wipe hook; never log what is typed.
