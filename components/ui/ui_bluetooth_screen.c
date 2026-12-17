@@ -75,7 +75,6 @@ static void rename_event(lv_event_t *e)
 
 static void forget_event(lv_event_t *e)
 {
-    ui_key_click();
     if (s_bt.actions.forget != NULL) s_bt.actions.forget((size_t)(intptr_t)lv_event_get_user_data(e));
     bt_update(NULL);
 }
@@ -83,7 +82,6 @@ static void forget_event(lv_event_t *e)
 static void action_event(lv_event_t *e)
 {
     ui_button_cb_t cb = (ui_button_cb_t)lv_event_get_user_data(e);
-    ui_key_click();
     if (cb != NULL) cb();
     // Back leaves the page (and deletes the labels): only update otherwise.
     if (cb != s_bt.actions.on_back && s_bt.status != NULL && lv_obj_is_valid(s_bt.status)) bt_update(NULL);

@@ -138,9 +138,11 @@ void ui_style_keys(lv_obj_t *keys, const lv_font_t *font, lv_coord_t pad, lv_coo
     lv_obj_set_style_outline_width(keys, 0, LV_PART_ITEMS | LV_STATE_FOCUS_KEY);
 }
 
+// A tiny click per tap (called by the touch task for every tap, and by
+// ui_page_step for the Up / Down buttons): the e-paper takes a moment, the
+// ear doesn't.
 void ui_key_click(void)
 {
-    // A tiny click per key: the e-paper takes a moment, the ear doesn't.
     bsp_buzzer_tone(KEY_CLICK_HZ, KEY_CLICK_MS);
 }
 
@@ -168,7 +170,6 @@ static void keypad_event(lv_event_t *e)
         return;
     }
     const char *key = lv_buttonmatrix_get_button_text(pad, id);
-    ui_key_click();
     ui_pin_screen_set_note("");
     if (strcmp(key, LV_SYMBOL_BACKSPACE) == 0) {
         if (s_pin_len > 0) {
@@ -505,7 +506,6 @@ static void totp_build(void);
 static void totp_row_event(lv_event_t *e)
 {
     if (s_totp.on_type != NULL) {
-        ui_key_click();
         s_totp.on_type((size_t)(intptr_t)lv_event_get_user_data(e));
     }
 }

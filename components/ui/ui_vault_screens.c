@@ -143,7 +143,6 @@ static void key_event(lv_event_t *e)
         return;
     }
     const char *key = lv_buttonmatrix_get_button_text(keys, id);
-    ui_key_click();
     ui_text_entry_set_note("");
     if (strcmp(key, LV_SYMBOL_OK) == 0) {
         submit();

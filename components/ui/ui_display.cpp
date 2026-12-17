@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 #include "gt911.h"
 #include "lvgl.h"
+#include "ui_internal.h"
 #include "ui_theme.h"
 
 namespace {
@@ -277,6 +278,12 @@ void touch_task(void *)
             int lx = 0, ly = 0;
             touch_to_logical(point.x, point.y, lx, ly);
             if (!s_touch_down) {
+                // Every tap clicks, the moment the finger lands (Tom,
+                // 2026-12-17: "Every tap needs to provide feedback" - the
+                // password page's keys made no sound). Here, not in each
+                // screen's handler, so no key can miss it and a busy redraw
+                // can't delay it.
+                ui_key_click();
                 // A new tap: queue it where the finger landed.
                 portENTER_CRITICAL(&s_touch_mux);
                 if (s_tap_count < kTapQueueLen) {
