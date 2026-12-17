@@ -162,6 +162,12 @@ static void fill_view(ui_bluetooth_view_t *v)
     v->passkey = NULL;
     if (!st.started) {
         snprintf(s_status, sizeof s_status, "Bluetooth did not start. Hold the AI button 3 seconds to restart.");
+    } else if (st.pairing && st.confirm) {
+        snprintf(s_status, sizeof s_status,
+                 "Does the computer show this same code? Tap Codes Match here, then confirm on the computer.");
+        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
+                 (unsigned)(st.passkey % 1000));
+        v->passkey = s_passkey;
     } else if (st.pairing && st.passkey_shown) {
         snprintf(s_status, sizeof s_status, "On the computer, type this code (then Enter if it asks):");
         snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
@@ -195,14 +201,26 @@ static void fill_view(ui_bluetooth_view_t *v)
     v->status = s_status;
     v->list_heading = hosts == 0 ? "No saved computers" : "Saved computers: tap one to name it";
     snprintf(s_layout_key, sizeof s_layout_key, "Keyboard\n%s", keymap_name(ble_keyboard_layout()));
-    v->key[0] = st.pairing ? "Stop\nPairing" : "Pair a\nComputer";
-    v->key[1] = s_layout_key;
+    v->key[0] = st.confirm ? "Codes\nMatch" : st.pairing ? "Stop\nPairing" : "Pair a\nComputer";
+    v->key[1] = st.confirm ? "Codes\nDiffer" : s_layout_key;
     v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
     v->key[3] = "Nearby\nDevices";
 }
 
+// While codes are compared, the first two keys are Codes Match / Codes
+// Differ on both device pages.
+static bool answer_codes(bool match)
+{
+    ble_keyboard_status_t st;
+    ble_keyboard_status(&st);
+    if (!st.confirm) return false;
+    ble_keyboard_confirm(match);
+    return true;
+}
+
 static void pair(void)
 {
+    if (answer_codes(true)) return;
     ble_keyboard_status_t st;
     ble_keyboard_status(&st);
     ble_keyboard_pair(!st.pairing);
@@ -262,6 +280,7 @@ static void forget(size_t index)
 
 static void next_layout(void)
 {
+    if (answer_codes(false)) return;
     ble_keyboard_set_layout((keymap_t)((ble_keyboard_layout() + 1) % KEYMAP_COUNT));
 }
 
@@ -369,7 +388,13 @@ static void fill_nearby(ui_bluetooth_view_t *v)
 
     v->passkey = NULL;
     const int mode = presence_mode();
-    if (st.pairing_nearby && st.passkey_shown) {
+    if (st.pairing_nearby && st.confirm) {
+        snprintf(s_near_status, sizeof s_near_status,
+                 "Does the phone show this same code? Tap Codes Match here, then Pair on the phone.");
+        snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
+                 (unsigned)(st.passkey % 1000));
+        v->passkey = s_passkey;
+    } else if (st.pairing_nearby && st.passkey_shown) {
         snprintf(s_near_status, sizeof s_near_status, "On the phone, type this code:");
         snprintf(s_passkey, sizeof s_passkey, "%03u %03u", (unsigned)(st.passkey / 1000 % 1000),
                  (unsigned)(st.passkey % 1000));
@@ -395,8 +420,8 @@ static void fill_nearby(ui_bluetooth_view_t *v)
     }
     v->status = s_near_status;
     static const char *const modes[] = {"PIN Unlock\nAnywhere", "PIN Unlock\nNear Device", "Near Device\n+ Auto Lock"};
-    v->key[0] = st.pairing_nearby && st.pairing_keep ? "Stop\nAdding" : "Connect\nPhone";
-    v->key[1] = st.pairing_nearby && !st.pairing_keep ? "Stop\nAdding" : "Listen For\nPhone";
+    v->key[0] = st.confirm ? "Codes\nMatch" : st.pairing_nearby && st.pairing_keep ? "Stop\nAdding" : "Connect\nPhone";
+    v->key[1] = st.confirm ? "Codes\nDiffer" : st.pairing_nearby && !st.pairing_keep ? "Stop\nAdding" : "Listen For\nPhone";
     v->key[2] = "Add From\nScan";
     v->key[3] = modes[mode];
 }
@@ -421,8 +446,14 @@ static void add_phone_as(bool keep)
     ble_keyboard_pair_nearby(true, keep);
 }
 
-static void connect_phone(void) { add_phone_as(true); }
-static void listen_phone(void) { add_phone_as(false); }
+static void connect_phone(void)
+{
+    if (!answer_codes(true)) add_phone_as(true);
+}
+static void listen_phone(void)
+{
+    if (!answer_codes(false)) add_phone_as(false);
+}
 
 static void toggle_presence(void)
 {
