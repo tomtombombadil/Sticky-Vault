@@ -111,7 +111,28 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   to the computer's link only (`send_report`, handles from the Report
   Reference descriptors) - esp_hid's `input_set` sends to whichever link
   connected last, never use it. One computer at a time (a second one is
-  dropped). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
+  dropped; a newly paired one takes over).
+- v0.18.2 (Tom's v0.18.1 log): (1) the crash when a phone connected while
+  the PC was: NimBLE's `slave_conn[]` / `g_max_*[]` are indexed by the
+  controller's connection handle and sized MAX_CONNECTIONS + 1; the S3
+  controller numbers links by activity (adv + scan + links), so the phone
+  got handle 3 and `slave_conn[3] = 1` overwrote `ble_gap_update_entries`
+  (crash in `ble_gap_update_timer`). `CONFIG_BT_CTRL_BLE_MAX_ACT` and
+  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` must stay EQUAL (both 5); our own
+  limit is `LINKS_MAX` 2. (2) No advertising while the computer is
+  connected unless a pairing window is open or a Connect Phone is away
+  (`adv_wanted`, re-checked every second): Tom's PC dropped its link
+  ~12-15 s after each connect (reason 520) while the Sticky kept
+  advertising. (3) A saved computer coming back during the phone's window
+  keeps its link if the other one stays free (v0.18.1 kicked it every
+  second, crowding out the phone); a new pairing counts only on the link
+  its code was shown for (`s_pair_conn`). (4) IO capability Display +
+  Yes/No: phones and Windows show the same code as the Sticky (numeric
+  comparison) - the owner taps Codes Match / Codes Differ (the device
+  pages' first two keys) - because with display only Tom's Android phone
+  showed its own code and pairing failed (SM error 4). (5) Connection
+  parameters (`tune_link`, up to 4 tries 5 s apart): the computer 7.5-15 ms,
+  latency 0; a connected phone 30-50 ms, 2 s timeout. Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
   phones + 1 spare; the Bluetooth page lists computers only. A phone app
   (always-on link + clock) was offered and declined (Tom: no app).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
@@ -163,7 +184,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
-- Security: LE Secure Connections, display-only passkey (MITM), bonding.
+- Security: LE Secure Connections with a code (MITM): numeric comparison
+  (both screens show it, the owner confirms on both - v0.18.2), or passkey
+  entry from a keyboard-only device; bonding. Just Works is refused.
   Pairing is refused unless the Bluetooth page's 2-minute window is open
   (`ble_keyboard_pair`); leaving the page closes it. Text is typed only over a
   bonded + encrypted + authenticated link; an unsecured link is dropped
@@ -182,7 +205,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   faster than the connection interval, a failed report is retried (never
   skip a release while the link lasts), each job starts and ends with "all
   keys up", typing waits 1.5 s after a link becomes secure, and NimBLE has
-  24 msys-1 buffers.
+  24 msys-1 buffers. Speed (v0.18.2, Tom: v0.18.1 was "like watching paint
+  dry"): a key's press and release are queued together, then one
+  connection interval (1, 2 or 4 keys per interval as it is <16, <32 or
+  longer ms); Slow = 60 ms gaps. The log says "typed N keys in M ms (K a
+  second, link interval I ms)" - counts only, never what was typed.
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.

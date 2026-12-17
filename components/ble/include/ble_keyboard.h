@@ -2,8 +2,10 @@
 //
 // The Sticky's USB-C port is a USB-UART bridge (CH343), so it cannot act as a
 // USB keyboard; all typing goes over BLE HID (HID over GATT, NimBLE + the
-// esp_hid component). Pairing uses LE Secure Connections with a passkey the
-// Sticky shows and the computer's user types (MITM protection), and is only
+// esp_hid component). Pairing uses LE Secure Connections with a code the
+// Sticky shows: the other device shows the same code and the owner confirms
+// on both (numeric comparison), or a device with only a keyboard types it
+// (passkey entry) - MITM protection either way. It is only
 // accepted while the owner has opened the pairing window on the Sticky. Up to
 // 3 computers are remembered. Text is typed only to a bonded, encrypted and
 // authenticated connection.
@@ -29,6 +31,7 @@ typedef struct {
     bool pairing;        // the pairing window is open
     uint32_t passkey;    // to type on the computer (valid while pairing)
     bool passkey_shown;  // the computer asked for it
+    bool confirm;        // ...to compare: waiting for ble_keyboard_confirm()
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
     bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)
@@ -44,6 +47,10 @@ void ble_keyboard_status(ble_keyboard_status_t *out);
 
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
 esp_err_t ble_keyboard_pair(bool open);
+
+// The owner's answer to a code comparison (status.confirm): the codes on
+// both screens match (pair) or not (refuse).
+void ble_keyboard_confirm(bool match);
 
 // Opens (or closes) the window for adding a trusted NEARBY phone: it pairs
 // like a computer. `keep`: a connected phone - the pairing stays, the phone

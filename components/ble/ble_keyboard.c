@@ -77,9 +77,12 @@ enum { ROLE_NEW, ROLE_PC, ROLE_PHONE };
 typedef struct {
     uint16_t h;
     uint8_t role;
+    uint8_t tune_tries;  // connection parameter requests made (tune_link)
     int64_t since;
+    int64_t tune_at;     // next request not before
 } link_t;
-static link_t s_links[LINKS_MAX] = {{BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0}, {BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0}};
+#define LINK_NONE ((link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0, 0, 0})
+static link_t s_links[LINKS_MAX] = {LINK_NONE, LINK_NONE};
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;  // the computer's link
 static bool s_pair_keep;       // the nearby window adds a connected phone (pairing kept)
 // Input report handles (found as the HID service registers): reports go
@@ -95,6 +98,13 @@ static bool s_nearby_full;     // ...or the list was full
 static int64_t s_pair_until;
 static uint32_t s_passkey;
 static bool s_passkey_shown;
+// Numeric comparison (v0.18.2): both sides show the same code; the owner
+// taps Codes Match on the Sticky (ble_keyboard_confirm) and Pair on the
+// other device.
+static bool s_confirm;
+static uint16_t s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
+static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link the code is shown for
+static bool s_adv_fast;        // the advertising running is the quick (pairing) kind
 static bool s_just_paired;
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
@@ -195,12 +205,6 @@ static void phone_link_up(uint16_t h, const struct ble_gap_conn_desc *desc)
     if (l) l->role = ROLE_PHONE;
     unlock();
     ble_nearby_link(desc->peer_id_addr.val, true, 0);
-    const struct ble_gap_upd_params p = {
-        .itvl_min = 24, .itvl_max = 40,  // 30-50 ms
-        .latency = 4,
-        .supervision_timeout = 200,      // 2 s
-    };
-    ble_gap_update_params(h, &p);
     ESP_LOGI(TAG, "trusted phone connected");
 }
 
@@ -236,12 +240,44 @@ static bool link_settling(void)
     return false;
 }
 
+// A connected phone in the trusted list that is not connected now.
+static bool phone_missing(void)
+{
+    const int n = ble_nearby_count();
+    for (int i = 0; i < n; i++) {
+        ble_nearby_info_t info;
+        if (ble_nearby_get(i, &info) && info.linked && !info.connected) return true;
+    }
+    return false;
+}
+
+// Advertise only when a link is wanted (v0.18.2). v0.17.0-v0.18.1 kept
+// advertising while the computer was connected, so a second link could
+// come in at any time; Tom's Windows PC then dropped its own link ~12-15 s
+// after connecting, again and again (the log's "disconnected (520)"), so
+// taps typed nothing until it came back. Now, with a computer connected,
+// the Sticky advertises only while a pairing window is open or a trusted
+// Connect Phone is away. Never while a new link is still pairing (v0.17.0:
+// that broke Windows pairing).
+static bool adv_wanted(bool missing)
+{
+    if (!s_started || links_used() >= LINKS_MAX || link_settling()) return false;
+    if (s_conn == BLE_HS_CONN_HANDLE_NONE || s_pairing) return true;
+    return missing;
+}
+
 static void advertise(void)
 {
-    // Not while a new link is still pairing / securing (v0.17.0: advertising
-    // again during a pairing broke it - Tom's PC asked for the code but the
-    // Sticky never showed one); the second link opens once roles are known.
-    if (!s_started || links_used() >= LINKS_MAX || link_settling() || ble_gap_adv_active()) return;
+    const bool missing = phone_missing();
+    lock();
+    const bool want = adv_wanted(missing);
+    const bool fast = s_pairing;
+    unlock();
+    if (ble_gap_adv_active()) {
+        if (want && fast == s_adv_fast) return;
+        ble_gap_adv_stop();
+    }
+    if (!want) return;
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     fields.appearance = ESP_HID_APPEARANCE_KEYBOARD;
@@ -262,16 +298,49 @@ static void advertise(void)
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
     params.disc_mode = BLE_GAP_DISC_MODE_GEN;
     // Quick while pairing; slower otherwise (saved computers still find it).
-    params.itvl_min = BLE_GAP_ADV_ITVL_MS(s_pairing ? 30 : 100);
-    params.itvl_max = BLE_GAP_ADV_ITVL_MS(s_pairing ? 50 : 150);
+    params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 30 : 100);
+    params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 50 : 150);
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
+    if (rc == 0) s_adv_fast = fast;
     if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGW(TAG, "advertising: %d", rc);
 }
 
 static void restart_advertising(void)
 {
-    if (ble_gap_adv_active()) ble_gap_adv_stop();
-    advertise();
+    advertise();  // picks the quick or slow kind as the window needs
+}
+
+// Connection parameters, asked for once a link's role is known and retried
+// (the stack runs one request at a time, a host may refuse): the computer
+// gets a short interval so key reports go out at once and typing is quick
+// (Tom, v0.18.1: "like watching paint dry"); a connected phone a 2 s
+// supervision timeout so the Sticky notices within ~2 s that it left.
+#define TUNE_TRIES 4
+static void tune_link(link_t *l, int64_t now)
+{
+    if (l->role == ROLE_NEW || l->tune_tries >= TUNE_TRIES || now < l->tune_at) return;
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(l->h, &desc) != 0) return;
+    const bool pc = l->role == ROLE_PC;
+    if (pc ? desc.conn_itvl <= 12 : desc.supervision_timeout <= 200) {
+        l->tune_tries = TUNE_TRIES;  // already fine
+        return;
+    }
+    const struct ble_gap_upd_params pc_params = {
+        .itvl_min = 6, .itvl_max = 12,   // 7.5-15 ms
+        .latency = 0,
+        .supervision_timeout = 400,      // 4 s
+    };
+    const struct ble_gap_upd_params phone_params = {
+        .itvl_min = 24, .itvl_max = 40,  // 30-50 ms
+        .latency = 4,
+        .supervision_timeout = 200,      // 2 s
+    };
+    const int rc = ble_gap_update_params(l->h, pc ? &pc_params : &phone_params);
+    l->tune_tries++;
+    l->tune_at = now + 5 * 1000000LL;
+    ESP_LOGI(TAG, "%s link: interval %u ms, asking for %s (%d)", pc ? "computer" : "phone",
+             (unsigned)(desc.conn_itvl * 5 / 4), pc ? "7.5-15 ms" : "a 2 s timeout", rc);
 }
 
 // A phone (or other device) paired in the nearby window: keep its address
@@ -309,13 +378,20 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             for (int i = 0; i < LINKS_MAX && l == NULL; i++) {
                 if (s_links[i].h == BLE_HS_CONN_HANDLE_NONE) l = &s_links[i];
             }
-            if (l) *l = (link_t){event->connect.conn_handle, ROLE_NEW, esp_timer_get_time()};
+            if (l) {
+                *l = LINK_NONE;
+                l->h = event->connect.conn_handle;
+                l->since = esp_timer_get_time();
+            }
             unlock();
             if (l == NULL) {
                 ble_gap_terminate(event->connect.conn_handle, BLE_ERR_CONN_LIMIT);
                 return 0;
             }
-            ESP_LOGI(TAG, "connected");
+            ESP_LOGI(TAG, "connected (link %u)", (unsigned)event->connect.conn_handle);
+            if (event->connect.conn_handle > MYNEWT_VAL(BLE_MAX_CONNECTIONS)) {
+                ESP_LOGE(TAG, "link number past the stack's tables: raise BT_NIMBLE_MAX_CONNECTIONS");
+            }
         }
         advertise();  // a link is still free: stay findable
         return 0;
@@ -324,9 +400,16 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         lock();
         link_t *l = link_of(h);
         const bool phone = l && l->role == ROLE_PHONE;
-        if (l) *l = (link_t){BLE_HS_CONN_HANDLE_NONE, ROLE_NEW, 0};
+        if (l) *l = LINK_NONE;
         if (h == s_conn) s_conn = BLE_HS_CONN_HANDLE_NONE;
-        if (!phone) s_passkey_shown = false;  // a pairing that broke off
+        if (h == s_confirm_conn) {
+            s_confirm = false;
+            s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
+        }
+        if (h == s_pair_conn) {
+            s_passkey_shown = false;  // a pairing that broke off
+            s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
+        }
         unlock();
         if (phone) ble_nearby_link(event->disconnect.conn.peer_id_addr.val, false, 0);
         ESP_LOGI(TAG, "%s disconnected (%d)", phone ? "trusted phone" : "link", event->disconnect.reason);
@@ -341,7 +424,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             desc.sec_state.bonded && desc.sec_state.authenticated) {
             const uint16_t h = event->enc_change.conn_handle;
             lock();
-            const bool new_pairing = s_pairing && s_passkey_shown;
+            // Only the link the code was shown for: a saved computer coming
+            // back meanwhile is not the new device.
+            const bool new_pairing = s_pairing && s_passkey_shown && s_pair_conn == h;
             const bool nearby = s_pairing && s_pair_nearby;
             const bool keep = s_pair_keep;
             if (new_pairing) {
@@ -349,6 +434,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                 s_pairing = false;
                 s_passkey = 0;
                 s_passkey_shown = false;
+                s_confirm = false;
+                s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
             }
             unlock();
             if (nearby && new_pairing) {
@@ -367,25 +454,31 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                 advertise();
                 return 0;
             }
-            if (nearby) {
-                // A saved computer waits until the phone's window closes.
-                ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
-                return 0;
-            }
+            // A computer. A saved one coming back while the phone's window
+            // is open keeps its link if the other one is still free for the
+            // phone (v0.18.1 always dropped it, and Tom's PC came back every
+            // second or two, crowding out the phone).
             lock();
-            const bool other_pc = s_conn != BLE_HS_CONN_HANDLE_NONE && s_conn != h;
+            const uint16_t old = s_conn != BLE_HS_CONN_HANDLE_NONE && s_conn != h ? s_conn : BLE_HS_CONN_HANDLE_NONE;
+            const bool room_for_phone = !nearby || links_used() < LINKS_MAX;
+            // One computer at a time: a newly paired one takes over.
+            const bool take = (old == BLE_HS_CONN_HANDLE_NONE && room_for_phone) || new_pairing;
             link_t *l = link_of(h);
-            if (!other_pc) {
+            if (take) {
                 s_conn = h;
                 if (l) l->role = ROLE_PC;
                 s_secure_since = esp_timer_get_time();
             }
             unlock();
-            if (other_pc) {
-                // One computer at a time (the other link is for a phone).
-                ESP_LOGI(TAG, "another computer is connected: dropping this one");
+            if (!take) {
+                ESP_LOGI(TAG, "%s: dropping this computer for now",
+                         room_for_phone ? "another computer is connected" : "the phone's window is open");
                 ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
                 return 0;
+            }
+            if (old != BLE_HS_CONN_HANDLE_NONE) {
+                ESP_LOGI(TAG, "the new computer takes over from the connected one");
+                ble_gap_terminate(old, BLE_ERR_REM_USER_CONN_TERM);
             }
             if (new_pairing) trim_computers(&desc.peer_id_addr);
             ESP_LOGI(TAG, "secure link");
@@ -410,18 +503,31 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         struct ble_sm_io io = {0};
         lock();
         const bool open = s_pairing && esp_timer_get_time() < s_pair_until;
+        bool compare = false;
         if (open && event->passkey.params.action == BLE_SM_IOACT_DISP) {
             s_passkey = esp_random() % 1000000;
             s_passkey_shown = true;
+            s_pair_conn = event->passkey.conn_handle;
             io.action = BLE_SM_IOACT_DISP;
             io.passkey = s_passkey;
+        } else if (open && event->passkey.params.action == BLE_SM_IOACT_NUMCMP) {
+            // Both sides show this code; nothing is sent until the owner
+            // taps Codes Match (ble_keyboard_confirm).
+            s_passkey = event->passkey.params.numcmp % 1000000;
+            s_passkey_shown = true;
+            s_pair_conn = event->passkey.conn_handle;
+            s_confirm = true;
+            s_confirm_conn = event->passkey.conn_handle;
+            compare = true;
         }
         unlock();
-        if (io.action == BLE_SM_IOACT_DISP) {
+        if (compare) {
+            ESP_LOGI(TAG, "pairing: comparing codes");
+        } else if (io.action == BLE_SM_IOACT_DISP) {
             ESP_LOGI(TAG, "pairing: showing the code");
             ble_sm_inject_io(event->passkey.conn_handle, &io);
         } else {
-            ESP_LOGW(TAG, "pairing refused (window closed or not a passkey pairing)");
+            ESP_LOGW(TAG, "pairing refused (window closed, or a pairing with no code)");
             ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
         }
         return 0;
@@ -484,20 +590,42 @@ static void tick(void *arg)
     (void)arg;
     lock();
     const int64_t now = esp_timer_get_time();
+    uint16_t refuse = BLE_HS_CONN_HANDLE_NONE;
     if (s_pairing && now >= s_pair_until) {
         s_pairing = false;
         s_pair_nearby = false;
         s_passkey = 0;
         s_passkey_shown = false;
+        if (s_confirm) refuse = s_confirm_conn;
+        s_confirm = false;
+        s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
     }
     link_t links[LINKS_MAX];
     memcpy(links, s_links, sizeof links);
-    const bool pairing = s_pairing;
+    const bool showing = s_pairing && s_passkey_shown;
     unlock();
+    // Connection parameters for links whose role is known (outside our
+    // lock: NimBLE takes its own).
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (links[i].h == BLE_HS_CONN_HANDLE_NONE) continue;
+        tune_link(&links[i], now);
+        lock();
+        link_t *l = link_of(links[i].h);
+        if (l) {
+            l->tune_tries = links[i].tune_tries;
+            l->tune_at = links[i].tune_at;
+        }
+        unlock();
+    }
+    if (refuse != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(refuse, BLE_ERR_AUTH_FAIL);
+    advertise();  // starts / stops / changes speed as needed
     for (int i = 0; i < LINKS_MAX; i++) {
         const link_t *l = &links[i];
         if (l->h == BLE_HS_CONN_HANDLE_NONE) continue;
-        if (l->role == ROLE_NEW && !pairing && now - l->since > SECURE_WITHIN_US && !link_secure(l->h)) {
+        // A link that never secured goes after 20 s - also while the window
+        // is open (it kept the Sticky from advertising), unless a code is
+        // on screen for the owner.
+        if (l->role == ROLE_NEW && !showing && now - l->since > SECURE_WITHIN_US && !link_secure(l->h)) {
             ESP_LOGW(TAG, "dropping a link that never secured");
             ble_gap_terminate(l->h, BLE_ERR_REM_USER_CONN_TERM);
         } else if (l->role == ROLE_PHONE) {
@@ -529,7 +657,13 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "Bluetooth did not start: %s", esp_err_to_name(err));
         return err;
     }
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
+    // Display + Yes/No (v0.18.2; was display only): phones and Windows both
+    // show the same 6-digit code as the Sticky and the owner confirms on
+    // both (numeric comparison). With display only, Tom's Android phone
+    // showed a code of its own while the Sticky showed another, and pairing
+    // failed (SM error 4, confirm value failed). A device with a keyboard
+    // and no screen still types the Sticky's code (passkey entry).
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 1;
     ble_hs_cfg.sm_sc = 1;
@@ -566,6 +700,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     out->pairing = s_pairing;
     out->passkey = s_passkey;
     out->passkey_shown = s_passkey_shown;
+    out->confirm = s_confirm;
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
@@ -584,6 +719,7 @@ esp_err_t ble_keyboard_pair(bool open)
     lock();
     s_pairing = open;
     s_pair_nearby = false;
+    s_confirm = false;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;
@@ -596,12 +732,31 @@ esp_err_t ble_keyboard_pair(bool open)
     return ESP_OK;
 }
 
+void ble_keyboard_confirm(bool match)
+{
+    if (s_mux == NULL) return;
+    lock();
+    const uint16_t conn = s_confirm ? s_confirm_conn : BLE_HS_CONN_HANDLE_NONE;
+    s_confirm = false;
+    s_confirm_conn = BLE_HS_CONN_HANDLE_NONE;
+    if (!match) s_passkey_shown = false;
+    unlock();
+    if (conn == BLE_HS_CONN_HANDLE_NONE) return;
+    struct ble_sm_io io = {0};
+    io.action = BLE_SM_IOACT_NUMCMP;
+    io.numcmp_accept = match ? 1 : 0;
+    const int rc = ble_sm_inject_io(conn, &io);
+    ESP_LOGI(TAG, "pairing: codes %s (%d)", match ? "match" : "differ", rc);
+    if (!match) ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
+}
+
 esp_err_t ble_keyboard_pair_nearby(bool open, bool keep)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     lock();
     s_pairing = open;
     s_pair_nearby = open;
+    s_confirm = false;
     s_pair_keep = open && keep;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
@@ -666,7 +821,7 @@ static uint32_t conn_interval_ms(void)
     struct ble_gap_conn_desc desc;
     if (ble_gap_conn_find(s_conn, &desc) != 0) return 15;
     const uint32_t ms = (uint32_t)desc.conn_itvl * 5 / 4;  // 1.25 ms units
-    return ms < 8 ? 8 : ms;
+    return ms < 8 ? 8 : ms > 60 ? 60 : ms;
 }
 
 // One report, retried while the link lasts (NimBLE out of buffers).
@@ -682,7 +837,7 @@ static bool send_report(uint8_t id, uint8_t *data, size_t len)
         // The stack frees om, sent or not.
         if (om != NULL && ble_gatts_notify_custom(conn, handle, om) == 0) return true;
         if (esp_timer_get_time() > give_up) return false;
-        vTaskDelay(pdMS_TO_TICKS(conn_interval_ms() + 10));
+        vTaskDelay(pdMS_TO_TICKS(conn_interval_ms()));
     }
 }
 
@@ -709,11 +864,24 @@ static void type_task(void *arg)
         const int64_t settle = s_secure_since + SETTLE_US - esp_timer_get_time();
         unlock();
         if (settle > 0) vTaskDelay(pdMS_TO_TICKS((uint32_t)(settle / 1000) + 1));
-        const uint32_t user_ms = s_slow ? 60 : 15;
+        // v0.18.2 (Tom: v0.18.1 typed "like watching paint dry"): each
+        // report used to wait at least 15 ms or a whole connection interval
+        // (the PC's was often 30-50 ms or more), twice per key. Now a key's
+        // press and release are queued together - the radio sends several
+        // reports in one connection event, in order, and a report the stack
+        // has no room for is retried (send_report), so a release is never
+        // lost - then one connection interval passes (7.5-15 ms asked for by
+        // tune_link): ~65-130 keys a second. If the computer keeps a longer
+        // interval, up to 4 keys go per interval (8 reports, well inside
+        // NimBLE's 24 buffers). Typing Slow keeps 60 ms gaps for remote
+        // desktops and virtual machines.
         const uint32_t itvl = conn_interval_ms();
-        const TickType_t pause = pdMS_TO_TICKS(user_ms > itvl ? user_ms : itvl);
+        const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
+        const size_t per_gap = s_slow ? 1 : itvl >= 32 ? 4 : itvl >= 16 ? 2 : 1;
+        const int64_t t0 = esp_timer_get_time();
+        size_t sent = 0;
         bool ok = send_keys(0, 0);  // start from all keys up
-        vTaskDelay(pause);
+        vTaskDelay(gap);
         for (size_t i = 0; ok && !s_cancel && s_keys != NULL && i < s_nkeys; i++) {
             const keystroke_t ks = s_keys[i];
             if (ks.mod == KEY_WAIT_MOD) {
@@ -722,12 +890,18 @@ static void type_task(void *arg)
             }
             const bool media = ks.mod == KEY_MEDIA_MOD;
             ok = media ? send_consumer(ks.usage) : send_keys(ks.mod, ks.usage);
-            vTaskDelay(pause);
+            // Media keys and Slow typing: let the press register first.
+            if (media || s_slow) vTaskDelay(media ? pdMS_TO_TICKS(itvl > 20 ? itvl : 20) : gap);
             // Always let go, even after a failed press.
             const bool up = media ? send_consumer(0) : send_keys(0, 0);
             ok = ok && up;
-            vTaskDelay(pause);
+            sent++;
+            if (sent % per_gap == 0 || media) vTaskDelay(gap);
         }
+        // Counts and times only - never what was typed.
+        const uint32_t ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+        ESP_LOGI(TAG, "typed %u keys in %u ms (%u a second, link interval %u ms)", (unsigned)sent, (unsigned)ms,
+                 (unsigned)(ms ? sent * 1000 / ms : 0), (unsigned)itvl);
         if (!ok) {
             ESP_LOGW(TAG, "typing stopped: the link went away");
             send_keys(0, 0);  // one more try at "all up"
