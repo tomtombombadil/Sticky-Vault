@@ -158,7 +158,13 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `ble_nearby_pause_scan` while typing / unpairing (the pause doesn't count
   as unheard); the nearby scan accepts radio-resolved identity addresses
   (types 2 / 3). Not done yet: a fresh random identity address after the
-  bond store is wiped (docs/BLUETOOTH.md item 6). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
+  bond store is wiped (docs/BLUETOOTH.md item 6).
+- v0.18.5 (Tom, v0.18.4: Windows showed the code with only Connect and he
+  expected to type it): the IO capability is set per window -
+  `ble_keyboard_pair` (computers) Display Only = passkey entry, the owner
+  types the Sticky's code on the PC; `ble_keyboard_pair_nearby` (phones)
+  Display + Yes/No = numeric comparison (Codes Match). NimBLE reads
+  `ble_hs_cfg.sm_io_cap` when each pairing starts. Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
   phones + 1 spare; the Bluetooth page lists computers only. A phone app
   (always-on link + clock) was offered and declined (Tom: no app).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and

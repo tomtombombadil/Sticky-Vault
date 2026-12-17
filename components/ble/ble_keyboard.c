@@ -750,6 +750,11 @@ esp_err_t ble_keyboard_pair(bool open)
     s_pairing = open;
     s_pair_nearby = false;
     s_confirm = false;
+    // A computer types the Sticky's code (passkey entry, display only): what
+    // Windows expects - with Display + Yes/No it showed the code and offered
+    // only Connect, and Tom expected to type it (v0.18.4). NimBLE reads the
+    // IO capability when a pairing starts, so it can differ per window.
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_ONLY;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
     s_passkey_shown = false;
@@ -787,6 +792,9 @@ esp_err_t ble_keyboard_pair_nearby(bool open, bool keep)
     s_pairing = open;
     s_pair_nearby = open;
     s_confirm = false;
+    // A phone compares codes (numeric comparison): with display only, Tom's
+    // Android phone showed a code of its own and pairing failed (v0.18.1).
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     s_pair_keep = open && keep;
     s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
     s_passkey = 0;
