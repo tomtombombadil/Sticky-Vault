@@ -140,35 +140,37 @@ static void bt_view(ui_bluetooth_view_t *v)
         break;
     // The Nearby Devices page.
     case 4:
-        v->status = "Add your phone, then the PIN can unlock the Sticky only while the phone is nearby: "
-                    "in your pocket, on the desk.";
+        v->status = "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby. "
+                    "Connect Phone notices quickest when you leave.";
         v->list_heading = "No trusted devices yet";
-        v->key[0] = "Add a\nPhone";
-        v->key[1] = "Add From\nScan";
-        v->key[2] = "PIN Unlock\nAnywhere";
-        v->key[3] = NULL;
+        v->key[0] = "Connect\nPhone";
+        v->key[1] = "Listen For\nPhone";
+        v->key[2] = "Add From\nScan";
+        v->key[3] = "PIN Unlock\nAnywhere";
         break;
     case 5:
         v->status = "On the phone, type this code:";
         v->passkey = "107 664";
         v->list_heading = "No trusted devices yet";
         v->key[0] = "Stop\nAdding";
-        v->key[1] = "Add From\nScan";
-        v->key[2] = "PIN Unlock\nAnywhere";
-        v->key[3] = NULL;
+        v->key[1] = "Listen For\nPhone";
+        v->key[2] = "Add From\nScan";
+        v->key[3] = "PIN Unlock\nAnywhere";
         break;
     default:
-        v->status = "The PIN works only while a trusted device is nearby, and the Sticky locks itself a minute "
-                    "after they are all gone. The master password always works.";
+        v->status = "The PIN works only while a trusted device is nearby, and the Sticky locks itself "
+                    "15 seconds after they are all gone. The master password always works.";
         v->list_heading = "Trusted devices: tap one to name it";
-        v->host_count = 2;
-        v->host[0] = "My Phone\nNear now";
+        v->host_count = 3;
+        v->host[0] = "My Phone\nConnected";
         v->host_connected[0] = true;
-        v->host[1] = "My Watch\nHeard 12 min ago";
-        v->key[0] = "Add a\nPhone";
-        v->key[1] = "Add From\nScan";
-        v->key[2] = "Near Device\n+ Auto Lock";
-        v->key[3] = NULL;
+        v->host[1] = "Key Tag\nNear now";
+        v->host_connected[1] = true;
+        v->host[2] = "My Watch\nHeard 12 min ago";
+        v->key[0] = "Connect\nPhone";
+        v->key[1] = "Listen For\nPhone";
+        v->key[2] = "Add From\nScan";
+        v->key[3] = "Near Device\n+ Auto Lock";
         break;
     }
 }

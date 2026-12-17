@@ -32,6 +32,7 @@ typedef struct {
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
     bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)
+    bool pairing_keep;   // ...a connected phone
     bool nearby_added;   // ...one was added since pair_nearby() opened it
     bool nearby_full;    // ...or the trusted list was full
     bool typing;
@@ -44,11 +45,12 @@ void ble_keyboard_status(ble_keyboard_status_t *out);
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
 esp_err_t ble_keyboard_pair(bool open);
 
-// Opens (or closes) the window for adding a trusted NEARBY device (a phone):
-// it pairs like a computer, then the Sticky keeps only what it needs to
-// recognise the phone nearby (ble_nearby.h) and forgets the pairing. A
-// connected computer is disconnected meanwhile.
-esp_err_t ble_keyboard_pair_nearby(bool open);
+// Opens (or closes) the window for adding a trusted NEARBY phone: it pairs
+// like a computer. `keep`: a connected phone - the pairing stays, the phone
+// stays connected and is never typed to. Else the Sticky keeps only what
+// it needs to recognise the phone's signal (ble_nearby.h) and forgets the
+// pairing. A connected computer steps aside only if both links are busy.
+esp_err_t ble_keyboard_pair_nearby(bool open, bool keep);
 
 // Saved computers: their Bluetooth addresses (6 bytes, most significant
 // first) and which one is connected. Returns how many.

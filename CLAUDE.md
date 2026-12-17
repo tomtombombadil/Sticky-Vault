@@ -70,7 +70,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
-- Nearby Devices (v0.16.0; Tom, 2026-12-16: "a user can be paired with
+- Nearby Devices (v0.16.0, Connect Phone v0.17.0; Tom, 2026-12-16: "a user can be paired with
   their PC, and detect their phone in their pocket as a second factor" -
   replaces v0.10's "a paired computer must be connected"): a page from the
   Bluetooth page's "Nearby Devices" key. Up to 3 trusted devices
@@ -90,13 +90,23 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
-  Staying connected to the phone instead (Tom, 2026-12-17): NOT as a
-  keyboard host or headphones - the phone then hides its own on-screen
-  keyboard (Tom: inconvenient). Without a phone app, phones keep a
-  link only for keyboards / audio / Apple's notification service (ANCS);
-  options put to Tom: faster listening (done, 15 s), a companion app
-  (also sets the clock), an iPhone ANCS link (also gives the time via
-  Current Time Service).
+- Three kinds of trusted device (Tom, 2026-12-17: Android user, no phone
+  app wanted, offer all three - "someone out there will refuse to pair
+  this with their phone"): **Connect Phone** (v0.17.0) pairs like a
+  keyboard and STAYS connected (bond kept, `linked` in the `nearby` entry;
+  the Sticky never types to it; present while connected + 2 s grace, so
+  Auto Lock acts within seconds; 2 s supervision timeout asked; on
+  Android the owner turns on "Use on-screen keyboard" once, or the phone
+  hides its own keyboard), **Listen For Phone** (the IRK flow above) and
+  **Add From Scan** (tags, watches). Two links (`LINKS_MAX`,
+  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`): the computer and a connected
+  phone; a link's role is set once it is secure. Reports are notified
+  to the computer's link only (`send_report`, handles from the Report
+  Reference descriptors) - esp_hid's `input_set` sends to whichever link
+  connected last, never use it. One computer at a time (a second one is
+  dropped). Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
+  phones + 1 spare; the Bluetooth page lists computers only. A phone app
+  (always-on link + clock) was offered and declined (Tom: no app).
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down

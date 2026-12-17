@@ -26,7 +26,10 @@ typedef struct {
     uint8_t addr_type;
     uint8_t has_irk;
     uint8_t irk[16];
+    uint8_t linked;     // a connected phone (v0.17.0; older lists lack it)
 } entry_t;
+
+#define OLD_ENTRY_SIZE (sizeof(entry_t) - 1)  // v0.16 entries
 
 typedef struct {
     ble_nearby_found_t d;
@@ -38,6 +41,7 @@ static entry_t s_list[BLE_NEARBY_MAX];
 static int s_count;
 static int64_t s_seen[BLE_NEARBY_MAX];  // 0 = not heard
 static int8_t s_rssi[BLE_NEARBY_MAX];
+static bool s_linked_now[BLE_NEARBY_MAX];  // a connected phone's link is up
 static found_t s_found[BLE_NEARBY_FOUND_MAX];
 static bool s_ready, s_want, s_scanning;
 
@@ -65,10 +69,19 @@ void ble_nearby_init(void)
     if (nvs_open(NVS_NS, NVS_READONLY, &nvs) != ESP_OK) return;
     entry_t list[BLE_NEARBY_MAX];
     size_t len = sizeof list;
-    if (nvs_get_blob(nvs, NVS_KEY, list, &len) == ESP_OK && len % sizeof(entry_t) == 0) {
+    if (nvs_get_blob(nvs, NVS_KEY, list, &len) == ESP_OK) {
         portENTER_CRITICAL(&s_lock);
-        memcpy(s_list, list, len);
-        s_count = (int)(len / sizeof(entry_t));
+        if (len % sizeof(entry_t) == 0) {
+            memcpy(s_list, list, len);
+            s_count = (int)(len / sizeof(entry_t));
+        } else if (len % OLD_ENTRY_SIZE == 0 && len / OLD_ENTRY_SIZE <= BLE_NEARBY_MAX) {
+            // A v0.16 list: the same entries without `linked`.
+            s_count = (int)(len / OLD_ENTRY_SIZE);
+            const uint8_t *raw = (const uint8_t *)list;
+            entry_t moved[BLE_NEARBY_MAX] = {0};
+            for (int i = 0; i < s_count; i++) memcpy(&moved[i], raw + i * OLD_ENTRY_SIZE, OLD_ENTRY_SIZE);
+            memcpy(s_list, moved, sizeof moved);
+        }
         for (int i = 0; i < s_count; i++) s_list[i].name[BLE_NEARBY_NAME_MAX] = 0;
         portEXIT_CRITICAL(&s_lock);
     }
@@ -89,6 +102,8 @@ bool ble_nearby_get(int index, ble_nearby_info_t *out)
         memcpy(out->name, s_list[index].name, sizeof out->name);
         out->seen_ago_s = s_seen[index] ? (int32_t)((now - s_seen[index]) / 1000000) : -1;
         out->rssi = s_rssi[index];
+        out->linked = s_list[index].linked != 0;
+        out->connected = s_linked_now[index];
     }
     portEXIT_CRITICAL(&s_lock);
     return ok;
@@ -96,21 +111,31 @@ bool ble_nearby_get(int index, ble_nearby_info_t *out)
 
 esp_err_t ble_nearby_forget(int index)
 {
+    entry_t gone = {0};
     portENTER_CRITICAL(&s_lock);
     const bool ok = index >= 0 && index < s_count;
     if (ok) {
+        gone = s_list[index];
         for (int i = index; i + 1 < s_count; i++) {
             s_list[i] = s_list[i + 1];
             s_seen[i] = s_seen[i + 1];
             s_rssi[i] = s_rssi[i + 1];
+            s_linked_now[i] = s_linked_now[i + 1];
         }
         s_count--;
         memset(&s_list[s_count], 0, sizeof s_list[0]);
         s_seen[s_count] = 0;
+        s_linked_now[s_count] = false;
     }
     portEXIT_CRITICAL(&s_lock);
     if (!ok) return ESP_ERR_INVALID_ARG;
     save();
+    if (gone.linked) {
+        // A connected phone: drop its pairing (and the link) too.
+        ble_addr_t a = {.type = gone.addr_type};
+        memcpy(a.val, gone.addr, 6);
+        ble_gap_unpair(&a);
+    }
     return ESP_OK;
 }
 
@@ -128,7 +153,8 @@ esp_err_t ble_nearby_rename(int index, const char *name)
     return ESP_OK;
 }
 
-esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t *irk, const char *name)
+esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t *irk, const char *name,
+                         bool linked)
 {
     esp_err_t err = ESP_OK;
     portENTER_CRITICAL(&s_lock);
@@ -151,6 +177,7 @@ esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t
         e->addr_type = addr_type;
         e->has_irk = irk != NULL;
         if (irk != NULL) memcpy(e->irk, irk, 16);
+        e->linked = linked;
         if (name != NULL && name[0]) {
             strncpy(e->name, name, BLE_NEARBY_NAME_MAX);
             e->name[BLE_NEARBY_NAME_MAX] = 0;
@@ -161,13 +188,45 @@ esp_err_t ble_nearby_add(const uint8_t addr[6], uint8_t addr_type, const uint8_t
     return err;
 }
 
+bool ble_nearby_is_linked(const uint8_t addr[6])
+{
+    bool linked = false;
+    portENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_count; i++) {
+        if (s_list[i].linked && memcmp(s_list[i].addr, addr, 6) == 0) linked = true;
+    }
+    portEXIT_CRITICAL(&s_lock);
+    return linked;
+}
+
+void ble_nearby_link(const uint8_t addr[6], bool connected, int8_t rssi)
+{
+    const int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < s_count; i++) {
+        if (!s_list[i].linked || memcmp(s_list[i].addr, addr, 6) != 0) continue;
+        s_linked_now[i] = connected;
+        s_seen[i] = now;  // up now, or last up just now
+        if (connected && rssi != 0) s_rssi[i] = rssi;
+    }
+    portEXIT_CRITICAL(&s_lock);
+}
+
 bool ble_nearby_any_seen(uint32_t seconds)
 {
-    const int64_t since = esp_timer_get_time() - (int64_t)seconds * 1000000;
+    const int64_t now = esp_timer_get_time();
+    const int64_t since = now - (int64_t)seconds * 1000000;
+    // A connected phone tells at once when it goes: only a short grace.
+    const uint32_t grace = seconds < BLE_NEARBY_LINK_GRACE_S ? seconds : BLE_NEARBY_LINK_GRACE_S;
+    const int64_t link_since = now - (int64_t)grace * 1000000;
     bool seen = false;
     portENTER_CRITICAL(&s_lock);
     for (int i = 0; i < s_count; i++) {
-        if (s_seen[i] != 0 && s_seen[i] >= since) seen = true;
+        if (s_list[i].linked) {
+            if (s_linked_now[i] || (s_seen[i] != 0 && s_seen[i] >= link_since)) seen = true;
+        } else if (s_seen[i] != 0 && s_seen[i] >= since) {
+            seen = true;
+        }
     }
     portEXIT_CRITICAL(&s_lock);
     return seen;
