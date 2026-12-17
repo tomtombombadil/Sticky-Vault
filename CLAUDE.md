@@ -142,7 +142,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   device's row to name it (our key grid, 20 characters, printable ASCII).
   NVS namespace `btnames`, key = the address as 12 hex digits; removed on
   Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
-- Typing: Type Login = user name, Tab, password, Enter; a tapped 2FA row
+- Reliable typing (v0.15.3, Tom's first test: the first Type repeated the
+  last letter ~100 times - a lost key release - and hung): reports go no
+  faster than the connection interval, a failed report is retried (never
+  skip a release while the link lasts), each job starts and ends with "all
+  keys up", typing waits 1.5 s after a link becomes secure, and NimBLE has
+  24 msys-1 buffers.
+- Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
+  (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
+  no "Type" in the names.
+- Typing: Login = user name, Tab, password, Enter; a tapped 2FA row
   types the digits only (no Enter).
 
 ## Macro Pad (v0.11.0; editor v0.15.0)
