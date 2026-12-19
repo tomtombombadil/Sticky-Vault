@@ -8,6 +8,7 @@
 #include <sys/time.h>
 #include <time.h>
 
+#include "ble_keyboard.h"
 #include "bsp_sticky.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -220,6 +221,14 @@ void clock_sync_tick(void)
     if (open && !s_was_open) s_next_us = t + FIRST_US;  // each unlock looks once
     s_was_open = open;
     if (!open || s_running || t < s_next_us) return;
+    // Wi-Fi and Bluetooth share the radio: never scan for Wi-Fi while a
+    // pairing is going on or text is being typed. Look again in 30 s.
+    ble_keyboard_status_t bt;
+    ble_keyboard_status(&bt);
+    if (bt.pairing || bt.code_kind != BLE_CODE_NONE || bt.typing) {
+        s_next_us = t + 30LL * 1000 * 1000;
+        return;
+    }
     s_next_us = t + RETRY_US;  // whatever happens next, not again soon
     const time_t now = time(NULL);
     if (now >= EARLIEST) {

@@ -177,7 +177,11 @@ void app_main(void)
         if (last_button > last_activity) {
             last_activity = last_button;
         }
-        if (now - last_activity >= IDLE_SLEEP_MS * 1000LL && !bsp_external_power()) {
+        // On battery: sleep after 5 idle minutes. On USB power (a desktop
+        // companion) a locked Sticky stays on for the Macro Pad, but an open
+        // vault still locks after 5 idle minutes - it never stayed open
+        // forever just because the cable was in.
+        if (now - last_activity >= IDLE_SLEEP_MS * 1000LL && (!bsp_external_power() || vault_is_unlocked())) {
             ESP_LOGI(TAG, "Idle: wiping and going to sleep");
             bsp_secure_sleep();
             last_button = now;

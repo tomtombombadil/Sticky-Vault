@@ -340,7 +340,11 @@ static void wipe_and_power_down_peripherals(void)
         }
     }
     bsp_buzzer_tone(0, 0);
-    bsp_sd_unmount();
+    // The card shares SPI2 with the panel: unmount it under the lock.
+    if (bsp_spi_lock(pdMS_TO_TICKS(5000)) == ESP_OK) {
+        bsp_sd_unmount();
+        bsp_spi_unlock();
+    }
     for (size_t i = 0; i < sizeof(k_rail_pins) / sizeof(k_rail_pins[0]); i++) {
         gpio_set_level(k_rail_pins[i], 0);
         gpio_set_direction(k_rail_pins[i], GPIO_MODE_OUTPUT);
@@ -369,10 +373,11 @@ esp_err_t bsp_secure_sleep(void)
     ESP_LOGI(TAG, "deep sleep");
     esp_err_t err = esp_deep_sleep_try_to_start();
 
-    // Only reached if sleep was refused.
-    release_holds();
-    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_EXT1);
-    rtc_gpio_deinit(ai);
+    // Only reached if sleep was refused. The panel, touch and card are
+    // already powered down, so carrying on would leave a dead screen:
+    // start over at the lock screen instead (the latch is held).
+    ESP_LOGE(TAG, "deep sleep refused (%s): restarting", esp_err_to_name(err));
+    esp_restart();
     return err;
 }
 

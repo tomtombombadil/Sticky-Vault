@@ -90,6 +90,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
+- Audit fixes (v0.21.0, Tom asked for a full review 2026-12-19): an open
+  vault now locks (secure sleep) after 5 idle minutes on USB power too -
+  before, the cable kept it open forever; a locked Sticky on USB stays on.
+  The Wi-Fi clock sync waits while a pairing or typing is going on (shared
+  radio). A refused deep sleep restarts (the screen and card were already
+  off). The card is unmounted under the SPI lock before sleep.
 - **v0.21.0 - keyboard rewritten (Tom, 2026-12-19: "doesn't work worth
   crap ... write the code correctly")**. Tom's v0.20 log: after an erase
   his PC (still holding its old pairing) started a pairing every ~2 s
