@@ -86,6 +86,11 @@ Two cases, both look like "it won't connect":
      old entry is harmless. [reported] Windows caches LE devices by address
      (Microsoft Q&A: `FromBluetoothAddressAsync` returns null after unpair
      until the address changes).
+   - **Done in v0.21.0** (`choose_address` in `ble_keyboard.c`). Seen on
+     Tom's PC (log, 2026-12-19): after an erase Windows started a new
+     pairing every ~2 s on its own (numeric comparison, action 4) and the
+     Sticky refused each because the window was closed. The Bluetooth page
+     now says so.
 2. **The PC/phone forgot, the Sticky did not.** [source] NimBLE raises
    `BLE_GAP_EVENT_REPEAT_PAIRING`; returning `RETRY` after deleting the old
    bond lets it pair again. We allow that only while the pairing window is

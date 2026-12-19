@@ -57,6 +57,7 @@ typedef struct {
     bool nearby_added;   // ...one was added since pair_nearby() opened it
     bool nearby_full;    // ...or the trusted list was full
     bool typing;
+    bool pair_refused_recently;  // a device tried to pair outside the window (last 10 s)
 } ble_keyboard_status_t;
 
 // Starts Bluetooth and advertises to saved computers. Once, after NVS is up.

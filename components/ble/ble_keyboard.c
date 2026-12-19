@@ -1,28 +1,41 @@
 // Sticky Vault - Bluetooth LE keyboard. See ble_keyboard.h.
 //
-// v0.20.0 (Tom, 2026-12-17: v0.19's keys "click but do NOTHING"; the
-// coordinator: rebuild on a proven reference, as close to stock as
-// possible): this follows ESP-IDF's esp_hid_device example (Unlicense /
-// CC0) and its esp_hid component (Apache-2.0) - one connection, the HID
-// service from esp_hidd_dev_init(), key reports sent with the stock
-// esp_hidd_dev_input_set(), the example's security settings (bonding,
-// MITM, Secure Connections) and advertising (30-50 ms, appearance
-// keyboard, HID UUID, name). What the Sticky adds on top: pairing only in
-// the owner's window and only after the owner confirms the code on the
-// Sticky (the example auto-accepts - unsafe for a password vault), and
-// logs of every link event and every key report (never what is typed).
+// v0.21.0 (Tom, 2026-12-19: "it doesn't work worth crap ... do the research
+// yourself and write the code correctly"): rewritten from scratch. What is
+// kept, and why:
 //
-// Why v0.18.4 - v0.19.0 typed nothing: typing waited for the computer's
-// "subscribe" to the keyboard report. Windows writes that once, at the
-// first pairing; on every later connection it expects the Sticky to
-// remember it, and NimBLE stores it under the address the computer used
-// then (Windows uses changing private addresses), so it never came back -
-// the taps waited 10 s and were dropped. Now typing starts once the link
-// is encrypted and bonded (plus a short settle), as in the example.
+// - The HID database is ESP-IDF's (esp_hidd_dev_init -> NimBLE's
+//   ble_svc_hid): the one that typed on Tom's PC in v0.15. Its attribute
+//   layout is unchanged since v0.15, so saved pairings stay valid.
+// - Pairing: LE Secure Connections, MITM, bonding, numeric comparison
+//   (Display + Yes/No), only inside the owner's pairing window, only after
+//   the owner taps "Yes, connect" on the Sticky. Never auto-accepted.
+//
+// What is new:
+//
+// - Key reports are sent here, straight to the computer's own link
+//   (ble_gatts_notify_custom with the report's handle), not through
+//   esp_hidd_dev_input_set(). esp_hid tracks ONE link: the last one that
+//   connected. Any second link (a phone being added, a saved computer
+//   coming back, a stranger trying) moved its target, and when that link
+//   dropped it marked the keyboard "not connected" while the computer was
+//   still there - taps then typed nothing.
+// - Two links: the computer stays connected while another device pairs.
+//   v0.20 dropped the computer when the pairing window opened; Windows then
+//   reconnected again and again, was kicked each time, and kept the Sticky
+//   busy while the new device tried to pair ("spun for a long time").
+// - Typing waits only for what matters: a bonded, code-checked, encrypted
+//   link. After a FIRST pairing it also waits (up to 10 s) for the computer
+//   to turn the keyboard report on; a saved computer that reconnects
+//   remembers that, so only a short settle (it never says so again, which
+//   is why v0.18.4 - v0.19 typed nothing).
+// - The log says, per typing job, how many reports went, were retried or
+//   failed, and why - never which keys.
 #include "ble_keyboard.h"
 
 #include <string.h>
 
+#include "ble_nearby.h"
 #include "bsp_sticky.h"
 #include "macro.h"
 #include "esp_bt.h"
@@ -33,30 +46,34 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "host/ble_att.h"
 #include "host/ble_gap.h"
+#include "host/ble_gatt.h"
 #include "host/ble_hs.h"
-#include "host/ble_store.h"
-#include "ble_nearby.h"
 #include "host/ble_sm.h"
+#include "host/ble_store.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
+#include "services/gap/ble_svc_gap.h"
 
 static const char *TAG = "ble_kbd";
 
-#define NVS_NS     "kbd"
-#define DEVICE_NAME "Sticky Vault"
-#define REPORT_ID_KEYBOARD 1
-#define REPORT_ID_CONSUMER 2
-#define SECURE_WITHIN_US (20LL * 1000 * 1000)  // unpaired links are dropped after this
-#define TYPE_MAX   1024  // characters of text
-#define KEYS_MAX   (2 * TYPE_MAX)
+#define NVS_NS              "kbd"
+#define DEVICE_NAME         "Sticky Vault"
+#define APPEARANCE_KEYBOARD 0x03C1
+#define REPORT_ID_KEYBOARD  1
+#define REPORT_ID_CONSUMER  2
+#define LINKS_MAX           2      // the computer + one device pairing (or a 2nd computer)
+#define UNSECURED_DROP_US   (20LL * 1000 * 1000)  // a link that never secures goes
+#define TYPE_MAX            1024   // characters of text
+#define KEYS_MAX            (2 * TYPE_MAX)
 
 void ble_store_config_init(void);
 
 // Keyboard: 8-byte input report (modifiers, reserved, 6 keys) and the LED
-// output report the computer may send; then media keys.
+// output report; then media keys (one 16-bit usage). Unchanged since v0.12.
 static const uint8_t k_report_map[] = {
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, REPORT_ID_KEYBOARD,
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
@@ -65,7 +82,6 @@ static const uint8_t k_report_map[] = {
     0x95, 0x01, 0x75, 0x03, 0x91, 0x03,
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
     0xC0,
-    // Consumer control (media keys): one 16-bit usage.
     0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, REPORT_ID_CONSUMER,
     0x15, 0x00, 0x26, 0xFF, 0x03, 0x19, 0x00, 0x2A, 0xFF, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00,
     0xC0,
@@ -84,62 +100,105 @@ static esp_hid_device_config_t s_config = {
     .report_maps_len = 1,
 };
 
+// ------------------------------------------------------------- state ----
+
+typedef struct {
+    uint16_t h;            // BLE_HS_CONN_HANDLE_NONE = free slot
+    int64_t since;         // connected at
+    bool secure;           // bonded + authenticated (code-checked) + encrypted
+    bool computer;         // ...a saved computer: may be typed to
+    bool fresh;            // ...paired on this link just now
+    bool kbd_on;           // the host turned the keyboard report on (or it was restored)
+    int64_t secure_at;
+    uint8_t tune_tries;
+    int64_t tune_at;
+} link_t;
 
 static esp_hidd_dev_t *s_dev;
 static SemaphoreHandle_t s_mux;
 static volatile bool s_started;
+static link_t s_link[LINKS_MAX];
 
-// One connection at a time (as the example): the computer typed into, or
-// - while its pairing window is open - a phone being added as a trusted
-// nearby device (paired once for its address key, then forgotten).
-static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
-static int64_t s_conn_since;     // when it connected
-static bool s_is_pc;             // ...it is a bonded computer, secure
-static int64_t s_secure_since;   // ...since then
-static bool s_subscribed;        // the computer turned on the keyboard reports on this link
-static bool s_paired_now;        // ...which was paired just now (the computer is still setting up)
-static uint8_t s_tune_tries;
-static int64_t s_tune_at;
-static int64_t s_fast_adv_until; // quick advertising after start / a disconnect
+// Attribute handles of the input reports, read from their Report Reference
+// descriptors as NimBLE registers the HID service.
+static uint16_t s_kbd_handle, s_media_handle;
+static ble_gatt_register_fn *s_prev_register_cb;
 
+// Pairing window.
 static bool s_pairing;
-static bool s_pair_nearby;     // the window adds a trusted nearby device, not a computer
-static bool s_nearby_added;    // ...and one was added
-static bool s_nearby_full;     // ...or the list was full
+static bool s_pair_nearby;      // ...for a trusted nearby phone, not a computer
 static int64_t s_pair_until;
-// Pairing (v0.19.0): the other device and the Sticky show the same 6-digit
-// code; the owner clicks Connect there and taps Yes, connect here (numeric
-// comparison). s_pin_wanted: a code is up waiting for the owner's answer.
-static bool s_pin_wanted;
-static bool s_pin_entered;     // ...answered Yes (ble_keyboard_answer_code)
-static uint32_t s_code;
+static uint16_t s_pair_conn = BLE_HS_CONN_HANDLE_NONE;  // the link whose code is up
 static ble_code_kind_t s_code_kind;
+static uint32_t s_code;
+static bool s_answered;         // the owner tapped Yes (or the code is typed there)
 static ble_pair_result_t s_pair_result;
 static bool s_just_paired;
-static bool s_adv_on;          // advertising runs, of this kind:
-static bool s_adv_fast, s_adv_disc;
+static bool s_nearby_added, s_nearby_full;
+static int64_t s_refused_at;    // a device tried to pair while the window was closed
 
+// Our own address (see choose_address).
+static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+
+// Advertising as it runs now.
+static bool s_adv_fast, s_adv_disc;
+static int64_t s_fast_adv_until;
+
+// Settings.
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
-static keystroke_t *s_keys;  // key presses being sent (wiped after)
+// Typing job.
+static keystroke_t *s_keys;
 static size_t s_nkeys;
 static volatile bool s_cancel;
 static TaskHandle_t s_type_task;
+static ble_keyboard_done_cb_t s_done_cb;
 
 static void lock(void) { xSemaphoreTake(s_mux, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mux); }
 
-static void clear_keys(void)
+static link_t *find_link(uint16_t h)
 {
-    volatile uint8_t *p = (volatile uint8_t *)s_keys;
-    for (size_t i = 0; s_keys != NULL && i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_link[i].h == h && h != BLE_HS_CONN_HANDLE_NONE) return &s_link[i];
+    }
+    return NULL;
 }
 
-static void wipe_keys(void)
+static int links_used(void)
+{
+    int n = 0;
+    for (int i = 0; i < LINKS_MAX; i++) n += s_link[i].h != BLE_HS_CONN_HANDLE_NONE;
+    return n;
+}
+
+// The computer to type to: the secure computer link that became ready last.
+static link_t *computer_link(void)
+{
+    link_t *best = NULL;
+    for (int i = 0; i < LINKS_MAX; i++) {
+        link_t *l = &s_link[i];
+        if (l->h != BLE_HS_CONN_HANDLE_NONE && l->secure && l->computer && (!best || l->secure_at > best->secure_at)) {
+            best = l;
+        }
+    }
+    return best;
+}
+
+static bool any_unsecured(void)
+{
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_link[i].h != BLE_HS_CONN_HANDLE_NONE && !s_link[i].secure) return true;
+    }
+    return false;
+}
+
+static void wipe_keys_locked(void)
 {
     if (s_keys) {
-        clear_keys();
+        volatile uint8_t *p = (volatile uint8_t *)s_keys;
+        for (size_t i = 0; i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;
         free(s_keys);
         s_keys = NULL;
         s_nkeys = 0;
@@ -183,61 +242,66 @@ void ble_keyboard_set_slow(bool slow)
     save_u8("slow", slow);
 }
 
-// ----------------------------------------------------------- connection ----
+// ----------------------------------------------------- saved computers ----
 
-static bool link_secure(uint16_t conn)
-{
-    struct ble_gap_conn_desc desc;
-    return conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(conn, &desc) == 0 &&
-           desc.sec_state.encrypted && desc.sec_state.authenticated && desc.sec_state.bonded;
-}
-
-static int gap_event(struct ble_gap_event *event, void *arg);
-
-// Saved computers (every bond is a computer: phones' pairings are deleted
-// once their address key is taken).
-static int pc_peers(ble_addr_t *out, int max)
+// Every bond is a computer: a phone's pairing is deleted once its address
+// key is kept (ble_nearby.h).
+static int bonded(ble_addr_t *out, int max)
 {
     ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
-    int count = 0, n = 0;
+    int count = 0;
     if (ble_store_util_bonded_peers(all, &count, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) != 0) return 0;
+    int n = 0;
     for (int i = 0; i < count && n < max; i++) out[n++] = all[i];
     return n;
 }
 
-// At most BLE_KEYBOARD_MAX_HOSTS computers: the oldest go.
+// At most BLE_KEYBOARD_MAX_HOSTS computers: the oldest bonds go (the store
+// lists them oldest first).
 static void trim_computers(const ble_addr_t *keep)
 {
     ble_addr_t pcs[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
-    int n = pc_peers(pcs, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
-    for (int i = 0; n > BLE_KEYBOARD_MAX_HOSTS && i < MYNEWT_VAL(BLE_STORE_MAX_BONDS); i++) {
+    const int total = bonded(pcs, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
+    int left = total;
+    for (int i = 0; i < total && left > BLE_KEYBOARD_MAX_HOSTS; i++) {
         if (ble_addr_cmp(&pcs[i], keep) == 0) continue;
         ble_store_util_delete_peer(&pcs[i]);
-        n--;
+        ESP_LOGI(TAG, "more than %d computers saved: the oldest was forgotten", BLE_KEYBOARD_MAX_HOSTS);
+        left--;
     }
 }
 
-// Advertising, as the example does it: only while nobody is connected
-// (one link). Discoverable only while the owner's pairing window is open;
-// otherwise saved computers reconnect by address. 30-50 ms (the example's
-// "recommended interval") while pairing and for 30 s after start or a
-// disconnect, then 150-200 ms to save the battery.
+// ---------------------------------------------------------- advertising ----
+
+static int gap_event(struct ble_gap_event *event, void *arg);
+static void choose_address(void);
+
+// Connectable advertising whenever a link is free and wanted:
+// - nobody connected: saved computers reconnect by themselves (not
+//   discoverable: "Add device" lists the Sticky only in the pairing window);
+// - a computer connected: only while the pairing window is open, so the new
+//   device can connect beside it;
+// - never while a link is still securing or a code is on screen (one
+//   pairing at a time - Tom: nobody else may be offered a code).
+// Quick (30-50 ms, the example's "recommended interval") in the window and
+// for 30 s after start or a disconnect, then 150-200 ms.
 static void advertise(void)
 {
     lock();
-    const bool want = s_started && s_conn == BLE_HS_CONN_HANDLE_NONE;
-    const bool disc = s_pairing;
-    const bool fast = s_pairing || esp_timer_get_time() < s_fast_adv_until;
+    const bool window = s_pairing && esp_timer_get_time() < s_pair_until;
+    const bool want = s_started && links_used() < LINKS_MAX && !any_unsecured() &&
+                      s_pair_conn == BLE_HS_CONN_HANDLE_NONE && (window || computer_link() == NULL);
+    const bool disc = window;
+    const bool fast = window || esp_timer_get_time() < s_fast_adv_until;
     unlock();
     if (ble_gap_adv_active()) {
         if (want && fast == s_adv_fast && disc == s_adv_disc) return;
         ble_gap_adv_stop();
     }
-    s_adv_on = false;
     if (!want) return;
     struct ble_hs_adv_fields fields = {0};
     fields.flags = (disc ? BLE_HS_ADV_F_DISC_GEN : 0) | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.appearance = ESP_HID_APPEARANCE_KEYBOARD;
+    fields.appearance = APPEARANCE_KEYBOARD;
     fields.appearance_is_present = 1;
     fields.name = (uint8_t *)DEVICE_NAME;
     fields.name_len = strlen(DEVICE_NAME);
@@ -248,7 +312,7 @@ static void advertise(void)
     fields.uuids16_is_complete = 1;
     int rc = ble_gap_adv_set_fields(&fields);
     if (rc != 0) {
-        ESP_LOGW(TAG, "advertising data: %d", rc);
+        ESP_LOGW(TAG, "advertising data refused (%d)", rc);
         return;
     }
     struct ble_gap_adv_params params = {0};
@@ -256,45 +320,27 @@ static void advertise(void)
     params.disc_mode = disc ? BLE_GAP_DISC_MODE_GEN : BLE_GAP_DISC_MODE_NON;
     params.itvl_min = BLE_GAP_ADV_ITVL_MS(fast ? 30 : 150);
     params.itvl_max = BLE_GAP_ADV_ITVL_MS(fast ? 50 : 200);
-    rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
+    rc = ble_gap_adv_start(s_own_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
     if (rc == 0) {
-        s_adv_on = true;
         s_adv_fast = fast;
         s_adv_disc = disc;
-        ESP_LOGI(TAG, "advertising (%s, %s)", disc ? "pairing: discoverable" : "for saved computers",
+        ESP_LOGI(TAG, "advertising (%s, %s)", disc ? "pairing: visible to new devices" : "for saved computers",
                  fast ? "quick" : "slow");
     } else if (rc != BLE_HS_EALREADY) {
-        ESP_LOGW(TAG, "advertising: %d", rc);
+        ESP_LOGW(TAG, "advertising did not start (%d)", rc);
     }
 }
 
-// The computer's link: a short interval so key reports go out at once
-// (Tom, v0.18.1: "like watching paint dry"). Asked a few times, 5 s apart
-// (a host may refuse or be busy).
-#define TUNE_TRIES 4
-static void tune_link(int64_t now)
+// ------------------------------------------------------------- pairing ----
+
+// Ends the pairing window with `why` (the first outcome counts).
+static void pair_end_locked(ble_pair_result_t why)
 {
-    lock();
-    const uint16_t h = s_is_pc ? s_conn : BLE_HS_CONN_HANDLE_NONE;
-    const bool due = h != BLE_HS_CONN_HANDLE_NONE && s_tune_tries < TUNE_TRIES && now >= s_tune_at;
-    unlock();
-    if (!due) return;
-    struct ble_gap_conn_desc desc;
-    if (ble_gap_conn_find(h, &desc) != 0) return;
-    if (desc.conn_itvl <= 12) {
-        s_tune_tries = TUNE_TRIES;  // already fine
-        return;
-    }
-    static const struct ble_gap_upd_params params = {
-        .itvl_min = 9, .itvl_max = 12,   // 11.25-15 ms
-        .latency = 0,
-        .supervision_timeout = 500,      // 5 s
-    };
-    const int rc = ble_gap_update_params(h, &params);
-    s_tune_tries++;
-    s_tune_at = now + 5 * 1000000LL;
-    ESP_LOGI(TAG, "computer link: interval %u ms, asking for 11.25-15 ms (%d)", (unsigned)(desc.conn_itvl * 5 / 4),
-             rc);
+    if (s_pairing && s_pair_result == BLE_PAIR_NONE) s_pair_result = why;
+    s_pairing = false;
+    s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
+    s_code_kind = BLE_CODE_NONE;
+    s_answered = false;
 }
 
 // A phone paired in the nearby window: keep its address and Identity
@@ -315,7 +361,42 @@ static void nearby_capture(const struct ble_gap_conn_desc *desc)
     s_nearby_added = err == ESP_OK;
     s_nearby_full = err == ESP_ERR_NO_MEM;
     unlock();
-    ESP_LOGI(TAG, "nearby device %s (%s key)", err == ESP_OK ? "added" : "not added", irk ? "with" : "no");
+    ESP_LOGI(TAG, "nearby phone %s (%s address key)", err == ESP_OK ? "added" : "not added", irk ? "with" : "no");
+}
+
+// The computer's link: a short interval so key reports go out quickly.
+// Asked up to 4 times, 5 s apart (a host may refuse or be busy).
+static void tune_links(int64_t now)
+{
+    for (int i = 0; i < LINKS_MAX; i++) {
+        lock();
+        link_t *l = &s_link[i];
+        const uint16_t h = l->h;
+        const bool due = h != BLE_HS_CONN_HANDLE_NONE && l->secure && l->computer && l->tune_tries < 4 &&
+                         now >= l->tune_at;
+        if (due) {
+            l->tune_tries++;
+            l->tune_at = now + 5 * 1000000LL;
+        }
+        unlock();
+        if (!due) continue;
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(h, &desc) != 0) continue;
+        if (desc.conn_itvl <= 12) {  // 15 ms or less already
+            lock();
+            l->tune_tries = 4;
+            unlock();
+            continue;
+        }
+        static const struct ble_gap_upd_params params = {
+            .itvl_min = 9, .itvl_max = 12,  // 11.25-15 ms
+            .latency = 0,
+            .supervision_timeout = 500,     // 5 s
+        };
+        const int rc = ble_gap_update_params(h, &params);
+        ESP_LOGI(TAG, "computer link: interval %u ms, asked for 11-15 ms (%d)", (unsigned)(desc.conn_itvl * 5 / 4),
+                 rc);
+    }
 }
 
 // Why a link ended, in words for the log (HCI reasons + 0x200).
@@ -327,7 +408,7 @@ static const char *reason_text(int reason)
     case BLE_HS_ERR_HCI_BASE + 0x08: return "signal lost (supervision timeout)";
     case BLE_HS_ERR_HCI_BASE + 0x13: return "the other device closed it";
     case BLE_HS_ERR_HCI_BASE + 0x16: return "the Sticky closed it";
-    case BLE_HS_ERR_HCI_BASE + 0x22: return "no answer to a link request (LMP/LL timeout)";
+    case BLE_HS_ERR_HCI_BASE + 0x22: return "no answer to a link request";
     case BLE_HS_ERR_HCI_BASE + 0x3B: return "unacceptable link parameters";
     case BLE_HS_ERR_HCI_BASE + 0x3D: return "encryption check failed (MIC)";
     case BLE_HS_ERR_HCI_BASE + 0x3E: return "link never got going";
@@ -335,14 +416,175 @@ static const char *reason_text(int reason)
     }
 }
 
-static void pair_failed_locked(ble_pair_result_t why)
+static const char *sm_error_text(int status)
 {
-    if (s_pairing && s_pair_result == BLE_PAIR_NONE) {
-        s_pair_result = why;
-        s_pairing = false;
+    switch (status & 0xFF) {
+    case 3: return "authentication requirements not met";
+    case 4: return "the codes did not match, or No was tapped";
+    case 5: return "pairing not supported";
+    case 8: return "unspecified";
+    case 12: return "encryption key too short";
+    case 13: return "no answer within 30 s";
+    default: return "other";
     }
-    s_pin_wanted = false;
-    s_pin_entered = false;
+}
+
+static void on_connect(const struct ble_gap_event *event)
+{
+    if (event->connect.status != 0) {
+        ESP_LOGW(TAG, "a connection attempt failed (%d)", event->connect.status);
+        return;
+    }
+    const uint16_t h = event->connect.conn_handle;
+    lock();
+    link_t *slot = NULL;
+    for (int i = 0; i < LINKS_MAX && slot == NULL; i++) {
+        if (s_link[i].h == BLE_HS_CONN_HANDLE_NONE) slot = &s_link[i];
+    }
+    if (slot != NULL) {
+        memset(slot, 0, sizeof *slot);
+        slot->h = h;
+        slot->since = esp_timer_get_time();
+    }
+    unlock();
+    if (slot == NULL) {
+        ESP_LOGW(TAG, "link %u refused: both links in use", (unsigned)h);
+        ble_gap_terminate(h, BLE_ERR_CONN_LIMIT);
+        return;
+    }
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(h, &desc) == 0) {
+        ESP_LOGI(TAG, "link %u connected (address type %u, interval %u ms)", (unsigned)h,
+                 (unsigned)desc.peer_id_addr.type, (unsigned)(desc.conn_itvl * 5 / 4));
+    }
+}
+
+static void on_disconnect(const struct ble_gap_event *event)
+{
+    const uint16_t h = event->disconnect.conn.conn_handle;
+    lock();
+    link_t *l = find_link(h);
+    const bool was_pc = l && l->computer;
+    if (l) {
+        memset(l, 0, sizeof *l);
+        l->h = BLE_HS_CONN_HANDLE_NONE;
+    }
+    // The device pairing went away before it finished (it cancelled, or
+    // its own code check failed).
+    if (h == s_pair_conn) pair_end_locked(BLE_PAIR_STOPPED);
+    s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
+    unlock();
+    ESP_LOGI(TAG, "%s %u disconnected (%d: %s)", was_pc ? "computer link" : "link", (unsigned)h,
+             event->disconnect.reason, reason_text(event->disconnect.reason));
+}
+
+static void on_enc_change(const struct ble_gap_event *event)
+{
+    const uint16_t h = event->enc_change.conn_handle;
+    const int st = event->enc_change.status;
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(h, &desc) != 0) return;
+    ESP_LOGI(TAG, "link %u security: status %d, encrypted %d, code-checked %d, saved %d, key %u bytes", (unsigned)h,
+             st, desc.sec_state.encrypted, desc.sec_state.authenticated, desc.sec_state.bonded,
+             (unsigned)desc.sec_state.key_size);
+
+    if (st != 0) {
+        // A failed pairing or a key the other side no longer has.
+        ESP_LOGW(TAG, "link %u: %s (%s)", (unsigned)h,
+                 st >= 0x500 && st < 0x600 ? "the Sticky refused the pairing" :
+                 st >= 0x600 && st < 0x700 ? "the other device refused the pairing" : "security failed",
+                 st >= 0x500 && st < 0x700 ? sm_error_text(st) : "");
+        lock();
+        if (h == s_pair_conn) {
+            const int sm = st & 0xFF;
+            pair_end_locked(sm == 4 ? BLE_PAIR_WRONG_PIN : sm == 13 ? BLE_PAIR_TIMEOUT : BLE_PAIR_STOPPED);
+        }
+        unlock();
+        ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
+        return;
+    }
+    if (!desc.sec_state.encrypted) return;
+    if (!desc.sec_state.authenticated || !desc.sec_state.bonded) {
+        // Encrypted without a code (Just Works) or not saved: never trusted.
+        ESP_LOGW(TAG, "link %u: pairing without a code - refused and forgotten", (unsigned)h);
+        lock();
+        if (h == s_pair_conn || s_pairing) pair_end_locked(BLE_PAIR_NO_CODE);
+        unlock();
+        ble_store_util_delete_peer(&desc.peer_id_addr);
+        ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
+        return;
+    }
+
+    lock();
+    link_t *l = find_link(h);
+    const bool new_pairing = h == s_pair_conn && s_answered;
+    const bool nearby = new_pairing && s_pair_nearby;
+    if (new_pairing) {
+        s_just_paired = !nearby;
+        pair_end_locked(BLE_PAIR_OK);
+        s_pair_result = BLE_PAIR_OK;
+    }
+    if (l != NULL && !nearby) {
+        l->secure = true;
+        l->computer = true;
+        l->fresh = new_pairing;
+        l->secure_at = esp_timer_get_time();
+        l->tune_at = l->secure_at + 1000000LL;  // let the host finish setting up first
+    }
+    unlock();
+    if (nearby) {
+        nearby_capture(&desc);
+        ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+        return;
+    }
+    if (new_pairing) trim_computers(&desc.peer_id_addr);
+    ESP_LOGI(TAG, "link %u: computer ready (%s)", (unsigned)h, new_pairing ? "just paired" : "saved computer");
+}
+
+static int on_passkey(const struct ble_gap_event *event)
+{
+    const uint16_t h = event->passkey.conn_handle;
+    const uint8_t action = event->passkey.params.action;
+    struct ble_sm_io io = {0};
+    lock();
+    const bool window = s_pairing && esp_timer_get_time() < s_pair_until;
+    const bool mine = s_pair_conn == BLE_HS_CONN_HANDLE_NONE || s_pair_conn == h;
+    const bool ok = window && mine && (action == BLE_SM_IOACT_NUMCMP || action == BLE_SM_IOACT_DISP);
+    if (ok) {
+        s_pair_conn = h;  // from now on nobody else is offered a code
+        if (action == BLE_SM_IOACT_NUMCMP) {
+            s_code = event->passkey.params.numcmp % 1000000;
+            s_code_kind = BLE_CODE_COMPARE;
+            s_answered = false;
+        } else {
+            // A keyboard-only device: it types the code the Sticky shows.
+            s_code = esp_random() % 1000000;
+            s_code_kind = BLE_CODE_TYPE_THERE;
+            s_answered = true;
+            io.action = BLE_SM_IOACT_DISP;
+            io.passkey = s_code;
+        }
+    }
+    if (!ok && !window) s_refused_at = esp_timer_get_time();
+    unlock();
+    if (!ok) {
+        ESP_LOGW(TAG, "link %u: pairing refused (%s)", (unsigned)h,
+                 !window ? "pairing mode is off" : !mine ? "another device is pairing" : "no code possible");
+        if (action == BLE_SM_IOACT_NUMCMP) {
+            io.action = BLE_SM_IOACT_NUMCMP;
+            io.numcmp_accept = 0;
+            ble_sm_inject_io(h, &io);
+        }
+        ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
+    } else if (io.action == BLE_SM_IOACT_DISP) {
+        ESP_LOGI(TAG, "link %u: pairing - a code to type on the other device", (unsigned)h);
+        ble_sm_inject_io(h, &io);
+    } else {
+        ESP_LOGI(TAG, "link %u: pairing - both show a code, waiting for the owner's answer", (unsigned)h);
+        bsp_buzzer_tone(2000, 120);
+    }
+    advertise();  // stops: a code is up
+    return 0;
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
@@ -351,56 +593,22 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     struct ble_gap_conn_desc desc;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
-        if (event->connect.status != 0) {
-            ESP_LOGW(TAG, "connection failed (%d)", event->connect.status);
-            advertise();
-            return 0;
-        }
-        lock();
-        if (s_conn != BLE_HS_CONN_HANDLE_NONE) {
-            // Shouldn't happen (no advertising while connected).
-            unlock();
-            ESP_LOGW(TAG, "a second link (%u): refused", (unsigned)event->connect.conn_handle);
-            ble_gap_terminate(event->connect.conn_handle, BLE_ERR_CONN_LIMIT);
-            return 0;
-        }
-        s_conn = event->connect.conn_handle;
-        s_conn_since = esp_timer_get_time();
-        s_is_pc = false;
-        s_subscribed = false;
-        s_paired_now = false;
-        s_tune_tries = 0;
-        s_tune_at = 0;
-        unlock();
-        if (ble_gap_conn_find(event->connect.conn_handle, &desc) == 0) {
-            ESP_LOGI(TAG, "connected (link %u, address type %u, interval %u ms)",
-                     (unsigned)event->connect.conn_handle, (unsigned)desc.peer_id_addr.type,
-                     (unsigned)(desc.conn_itvl * 5 / 4));
-        }
-        s_adv_on = false;  // connecting ends advertising
-        return 0;
-    case BLE_GAP_EVENT_DISCONNECT: {
-        const uint16_t h = event->disconnect.conn.conn_handle;
-        lock();
-        const bool was_pc = h == s_conn && s_is_pc;
-        if (h == s_conn) {
-            s_conn = BLE_HS_CONN_HANDLE_NONE;
-            s_is_pc = false;
-            s_subscribed = false;
-            // A pairing that broke off before it finished.
-            if (s_pin_wanted || s_pin_entered) pair_failed_locked(s_pin_entered ? BLE_PAIR_WRONG_PIN : BLE_PAIR_STOPPED);
-        }
-        s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
-        unlock();
-        ESP_LOGI(TAG, "%s disconnected (%d: %s)", was_pc ? "computer" : "link", event->disconnect.reason,
-                 reason_text(event->disconnect.reason));
+        on_connect(event);
         advertise();
         return 0;
-    }
+    case BLE_GAP_EVENT_DISCONNECT:
+        on_disconnect(event);
+        advertise();
+        return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
-        s_adv_on = false;
         advertise();
         return 0;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        on_enc_change(event);
+        advertise();
+        return 0;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        return on_passkey(event);
     case BLE_GAP_EVENT_CONN_UPDATE:
         if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0) {
             ESP_LOGI(TAG, "link %u: interval %u.%02u ms, latency %u, timeout %u ms (%d)",
@@ -412,169 +620,127 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "link %u: MTU %u", (unsigned)event->mtu.conn_handle, (unsigned)event->mtu.value);
         return 0;
-    case BLE_GAP_EVENT_ENC_CHANGE: {
-        // Every outcome in the log (v0.18.6): what the pairing / reconnect
-        // ended as, so a failure on Tom's PC can be read from the flasher's
-        // log. SM errors: 0x500 + ours, 0x600 + the other side's.
-        if (ble_gap_conn_find(event->enc_change.conn_handle, &desc) == 0) {
-            const int st = event->enc_change.status;
-            ESP_LOGI(TAG, "link %u security: status %d%s%s, encrypted %d, code-checked %d, saved %d, key %u",
-                     (unsigned)event->enc_change.conn_handle, st,
-                     st >= 0x500 && st < 0x600 ? " (refused by the Sticky, SM error " :
-                     st >= 0x600 && st < 0x700 ? " (refused by the other side, SM error " : "",
-                     st >= 0x500 && st < 0x700 ? (st & 0xFF) == 3 ? "3: needs a code)" :
-                                                 (st & 0xFF) == 4 ? "4: codes didn't match)" :
-                                                 (st & 0xFF) == 5 ? "5: pairing not supported)" :
-                                                 (st & 0xFF) == 8 ? "8: unspecified)" :
-                                                 (st & 0xFF) == 12 ? "12: key not accepted)" : "other)" : "",
-                     desc.sec_state.encrypted, desc.sec_state.authenticated, desc.sec_state.bonded,
-                     (unsigned)desc.sec_state.key_size);
-        }
-        const uint16_t h = event->enc_change.conn_handle;
-        if (event->enc_change.status == 0 && ble_gap_conn_find(h, &desc) == 0 && desc.sec_state.bonded &&
-            desc.sec_state.authenticated) {
+    case BLE_GAP_EVENT_SUBSCRIBE: {
+        const uint16_t a = event->subscribe.attr_handle;
+        const char *what = a == s_kbd_handle ? "keyboard" : a == s_media_handle ? "media keys" : "other";
+        ESP_LOGI(TAG, "link %u: %s reports %s (%s)", (unsigned)event->subscribe.conn_handle, what,
+                 event->subscribe.cur_notify ? "on" : "off",
+                 event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE ? "remembered" :
+                 event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_WRITE ? "set by the host" : "link ended");
+        if (a == s_kbd_handle) {
             lock();
-            // A new pairing only on the link whose code the owner confirmed.
-            const bool new_pairing = s_pairing && s_pin_entered;
-            const bool nearby = s_pair_nearby;
-            if (new_pairing) {
-                s_just_paired = !nearby;
-                s_pairing = false;
-                s_pin_wanted = false;
-                s_pin_entered = false;
-                s_pair_result = BLE_PAIR_OK;
-            }
+            link_t *l = find_link(event->subscribe.conn_handle);
+            if (l) l->kbd_on = event->subscribe.cur_notify;
             unlock();
-            if (new_pairing && nearby) {
-                nearby_capture(&desc);
-                ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
-                return 0;
-            }
-            if (s_pairing) {
-                // A saved computer came back while a new device is being
-                // added: it waits (one link: the new device needs the Sticky
-                // free) and reconnects by itself once the window closes.
-                ESP_LOGI(TAG, "a saved computer came back during the pairing window: asked to wait");
-                ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
-                return 0;
-            }
-            lock();
-            s_is_pc = true;
-            s_paired_now = new_pairing;
-            s_secure_since = esp_timer_get_time();
-            unlock();
-            if (new_pairing) trim_computers(&desc.peer_id_addr);
-            ESP_LOGI(TAG, "computer ready: secure link (%s)", new_pairing ? "just paired" : "saved computer");
-        } else if (event->enc_change.status == 0 && ble_gap_conn_find(h, &desc) == 0) {
-            // Encrypted without a code (Just Works): never kept.
-            ESP_LOGW(TAG, "pairing without a code: refused, forgetting it");
-            lock();
-            pair_failed_locked(BLE_PAIR_NO_CODE);
-            unlock();
-            ble_store_util_delete_peer(&desc.peer_id_addr);
-            ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
-        } else {
-            lock();
-            if (s_pin_wanted || s_pin_entered || s_pairing) {
-                // SM error 4 = the codes differed; 13 = nobody answered within 30 s.
-                const int st = event->enc_change.status & 0xFF;
-                pair_failed_locked(st == 4 ? BLE_PAIR_WRONG_PIN : st == 13 ? BLE_PAIR_TIMEOUT : BLE_PAIR_STOPPED);
-            }
-            unlock();
-            ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
         }
         return 0;
     }
-    case BLE_GAP_EVENT_PASSKEY_ACTION: {
-        // A device pairs: only while the owner's pairing window is open, and
-        // only with a code: numeric comparison with Windows and Android (both
-        // show the code; nothing is typed), or - from a device that only has
-        // a keyboard - the Sticky shows a code to type there. Nothing is sent
-        // until the owner answers on the Sticky (never auto-accepted, unlike
-        // the example: that answer is what stops a stranger pairing). One
-        // link only, so no other device can be pairing at the same time.
-        struct ble_sm_io io = {0};
-        lock();
-        const bool open = s_pairing && esp_timer_get_time() < s_pair_until;
-        const uint8_t action = event->passkey.params.action;
-        const bool ok = open && event->passkey.conn_handle == s_conn &&
-                        (action == BLE_SM_IOACT_NUMCMP || action == BLE_SM_IOACT_DISP);
-        if (ok) {
-            s_pin_wanted = true;
-            s_pin_entered = false;
-            if (action == BLE_SM_IOACT_NUMCMP) {
-                s_code = event->passkey.params.numcmp % 1000000;
-                s_code_kind = BLE_CODE_COMPARE;
-            } else {
-                s_code = esp_random() % 1000000;
-                s_code_kind = BLE_CODE_TYPE_THERE;
-                s_pin_entered = true;  // nothing to answer here: the device checks it
-                io.action = BLE_SM_IOACT_DISP;
-                io.passkey = s_code;
-            }
-        }
-        unlock();
-        if (!ok) {
-            ESP_LOGW(TAG, "pairing refused (%s, action %d)", open ? "no code" : "pairing mode off", action);
-            ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_AUTH_FAIL);
-        } else if (io.action == BLE_SM_IOACT_DISP) {
-            ESP_LOGI(TAG, "pairing: showing a code to type on the other device");
-            ble_sm_inject_io(event->passkey.conn_handle, &io);
-        } else {
-            ESP_LOGI(TAG, "pairing: both show a code, waiting for the owner's answer on the Sticky");
-            bsp_buzzer_tone(2000, 120);
-        }
-        return 0;
-    }
-    case BLE_GAP_EVENT_SUBSCRIBE:
-        // Logged only (see the top of this file: typing no longer waits for it).
-        ESP_LOGI(TAG, "link %u: reports at handle %u %s (reason %d)", (unsigned)event->subscribe.conn_handle,
-                 (unsigned)event->subscribe.attr_handle, event->subscribe.cur_notify ? "on" : "off",
-                 event->subscribe.reason);
-        if (event->subscribe.cur_notify) s_subscribed = true;
-        return 0;
-    case BLE_GAP_EVENT_NOTIFY_TX:
-        // A key report that the radio could not send (sent ones aren't logged
-        // here: send_report logs each one).
-        if (event->notify_tx.status != 0 && event->notify_tx.status != BLE_HS_EDONE) {
-            ESP_LOGW(TAG, "report at handle %u not sent (%d)", (unsigned)event->notify_tx.attr_handle,
-                     event->notify_tx.status);
-        }
-        return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
-        // A saved computer pairs again (it forgot us): allowed while pairing.
-        if (s_pairing && ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
-            ESP_LOGI(TAG, "a saved computer pairs again: its old pairing is replaced");
+        // A saved device pairs again (it forgot the Sticky): only in the window.
+        if (!s_pairing) s_refused_at = esp_timer_get_time();
+        if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0 && s_pairing) {
+            ESP_LOGI(TAG, "a saved device pairs again: its old pairing is replaced");
             ble_store_util_delete_peer(&desc.peer_id_addr);
             return BLE_GAP_REPEAT_PAIRING_RETRY;
         }
-        ESP_LOGW(TAG, "a saved computer tried to pair again outside pairing mode: refused");
+        ESP_LOGW(TAG, "a saved device tried to pair again outside pairing mode: refused (open Pair with Computer)");
         return BLE_GAP_REPEAT_PAIRING_IGNORE;
     default:
         return 0;
     }
 }
 
+// Records the input reports' handles: the Report Reference descriptor of each
+// report characteristic holds (report ID, type); its argument points to the
+// characteristic's value handle (ble_svc_hid.c, as esp_hid reads it).
+static void register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
+{
+    if (s_prev_register_cb) s_prev_register_cb(ctxt, arg);
+    if (ctxt->op != BLE_GATT_REGISTER_OP_DSC || ble_uuid_u16(ctxt->dsc.dsc_def->uuid) != 0x2908 ||
+        ctxt->dsc.dsc_def->arg == NULL) {
+        return;
+    }
+    struct os_mbuf *om = NULL;
+    uint8_t ref[2] = {0};
+    if (ble_att_svr_read_local(ctxt->dsc.handle, &om) == 0) {
+        ble_hs_mbuf_to_flat(om, ref, sizeof ref, NULL);
+        os_mbuf_free_chain(om);
+    }
+    const uint16_t val = *(const uint16_t *)ctxt->dsc.dsc_def->arg;
+    if (ref[1] == ESP_HID_REPORT_TYPE_INPUT && ref[0] == REPORT_ID_KEYBOARD) s_kbd_handle = val;
+    if (ref[1] == ESP_HID_REPORT_TYPE_INPUT && ref[0] == REPORT_ID_CONSUMER) s_media_handle = val;
+}
+
+static volatile bool s_host_synced;
+
+// esp_hid's event task (4 KB stack) only flags that the host is up; the
+// start-up work (NVS, logs, advertising) runs on our own task.
 static void hidd_event(void *handler_args, esp_event_base_t base, int32_t id, void *event_data)
 {
     (void)handler_args;
     (void)base;
     (void)event_data;
-    if ((esp_hidd_event_t)id == ESP_HIDD_START_EVENT) {
-        // v0.20.0: one link, so no more connected phones - each becomes a
-        // listened-for one (its address key is kept) and its pairing goes.
-        ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
-        int count = 0;
-        if (ble_store_util_bonded_peers(all, &count, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) == 0) {
-            for (int i = 0; i < count; i++) {
-                if (ble_nearby_is_linked(all[i].val)) ble_store_util_delete_peer(&all[i]);
-            }
+    if ((esp_hidd_event_t)id == ESP_HIDD_START_EVENT) s_host_synced = true;
+}
+
+static void host_started(void)
+{
+    // Phones once kept connected (v0.17 - v0.19) are listened for now: their
+    // pairings go, their address keys stay.
+    ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    int count = 0;
+    if (ble_store_util_bonded_peers(all, &count, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) == 0) {
+        for (int i = 0; i < count; i++) {
+            if (ble_nearby_is_linked(all[i].val)) ble_store_util_delete_peer(&all[i]);
         }
-        const int changed = ble_nearby_unlink_all();
-        if (changed > 0) ESP_LOGI(TAG, "%d connected phone(s) now listened for instead", changed);
-        s_started = true;
-        advertise();
-        ble_nearby_host_ready();
+    }
+    const int changed = ble_nearby_unlink_all();
+    if (changed > 0) ESP_LOGI(TAG, "%d connected phone(s) now listened for instead", changed);
+    choose_address();
+    ESP_LOGI(TAG, "Bluetooth ready: keyboard report at %u, media at %u, %d computer(s) saved",
+             (unsigned)s_kbd_handle, (unsigned)s_media_handle, bonded(all, MYNEWT_VAL(BLE_STORE_MAX_BONDS)));
+    s_started = true;
+    advertise();
+    ble_nearby_host_ready();
+}
+
+// Which address the Sticky uses. A wiped Sticky (flasher "Erase device")
+// loses its pairings but the computer keeps its own: it then keeps trying
+// the old keys, never pairs again and "Add device" no longer lists the
+// Sticky until it is removed there (docs/BLUETOOTH.md, stale bonds). So a
+// Sticky with no saved computers picks a new random static address, kept in
+// NVS: after a wipe it is a new device to the computer and pairs at once.
+// A Sticky that already has saved computers on its public address keeps it
+// (their pairings stay valid).
+static void choose_address(void)
+{
+    nvs_handle_t nvs;
+    uint8_t addr[6];
+    size_t len = sizeof addr;
+    bool have = false;
+    if (nvs_open(NVS_NS, NVS_READONLY, &nvs) == ESP_OK) {
+        have = nvs_get_blob(nvs, "addr", addr, &len) == ESP_OK && len == sizeof addr;
+        nvs_close(nvs);
+    }
+    if (!have) {
+        ble_addr_t peers[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+        if (bonded(peers, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) > 0) {
+            ESP_LOGI(TAG, "address: public (saved computers use it)");
+            return;
+        }
+        ble_addr_t fresh;
+        if (ble_hs_id_gen_rnd(0, &fresh) != 0) return;  // 0 = static random
+        memcpy(addr, fresh.val, sizeof addr);
+        if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+            nvs_set_blob(nvs, "addr", addr, sizeof addr);
+            nvs_commit(nvs);
+            nvs_close(nvs);
+        }
+        ESP_LOGI(TAG, "address: a new one (no saved computers)");
+    }
+    if (ble_hs_id_set_rnd(addr) == 0) {
+        s_own_addr_type = BLE_OWN_ADDR_RANDOM;
+        ESP_LOGI(TAG, "address: ...%02X:%02X (random static)", addr[1], addr[0]);
     }
 }
 
@@ -585,35 +751,44 @@ static void host_task(void *param)
     nimble_port_freertos_deinit();
 }
 
-// Housekeeping every second: close the pairing window when it runs out,
-// drop a link that never became secure, tune the computer's link.
-static void tick(void *arg)
+// Every second: close the pairing window when it runs out, drop links that
+// never secured, tune the computer's link, keep advertising right.
+static void tick(void)
 {
-    (void)arg;
-    lock();
     const int64_t now = esp_timer_get_time();
-    uint16_t drop = BLE_HS_CONN_HANDLE_NONE;
+    uint16_t drop[LINKS_MAX];
+    int ndrop = 0;
+    lock();
     if (s_pairing && now >= s_pair_until) {
-        const bool waiting = s_pin_wanted;
-        s_pairing = false;
+        const uint16_t pc = s_pair_conn;
+        pair_end_locked(pc != BLE_HS_CONN_HANDLE_NONE ? BLE_PAIR_TIMEOUT : BLE_PAIR_NOTHING);
+        if (pc != BLE_HS_CONN_HANDLE_NONE) drop[ndrop++] = pc;
         s_pair_nearby = false;
-        if (s_pair_result == BLE_PAIR_NONE) s_pair_result = waiting ? BLE_PAIR_TIMEOUT : BLE_PAIR_NOTHING;
-        if (waiting && !s_is_pc) drop = s_conn;
-        s_pin_wanted = false;
-        s_pin_entered = false;
     }
-    const bool showing = s_pairing && (s_pin_wanted || s_pin_entered);
-    // A link that never secured goes after 20 s, unless a code is on screen.
-    if (drop == BLE_HS_CONN_HANDLE_NONE && s_conn != BLE_HS_CONN_HANDLE_NONE && !s_is_pc && !showing &&
-        now - s_conn_since > SECURE_WITHIN_US) {
-        drop = s_conn;
-        ESP_LOGW(TAG, "dropping a link that never secured");
+    for (int i = 0; i < LINKS_MAX; i++) {
+        const link_t *l = &s_link[i];
+        if (l->h == BLE_HS_CONN_HANDLE_NONE || l->secure || l->h == s_pair_conn) continue;
+        if (now - l->since > UNSECURED_DROP_US && ndrop < LINKS_MAX) drop[ndrop++] = l->h;
     }
     unlock();
-    if (drop != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(drop, BLE_ERR_AUTH_FAIL);
-    tune_link(now);
-    advertise();  // starts / stops / changes speed as needed
+    for (int i = 0; i < ndrop; i++) {
+        ESP_LOGW(TAG, "link %u: never secured (or the code timed out): dropped", (unsigned)drop[i]);
+        ble_gap_terminate(drop[i], BLE_ERR_AUTH_FAIL);
+    }
+    tune_links(now);
+    advertise();
     ble_nearby_tick();
+}
+
+static void tick_task(void *arg)
+{
+    (void)arg;
+    while (!s_host_synced) vTaskDelay(pdMS_TO_TICKS(50));
+    host_started();
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        tick();
+    }
 }
 
 esp_err_t ble_keyboard_start(void)
@@ -621,6 +796,7 @@ esp_err_t ble_keyboard_start(void)
     if (s_mux) return ESP_OK;
     s_mux = xSemaphoreCreateMutex();
     if (s_mux == NULL) return ESP_ERR_NO_MEM;
+    for (int i = 0; i < LINKS_MAX; i++) s_link[i].h = BLE_HS_CONN_HANDLE_NONE;
     load_settings();
 
     esp_err_t err = esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
@@ -632,14 +808,15 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "Bluetooth did not start: %s", esp_err_to_name(err));
         return err;
     }
-    // The example's security, with Display + Yes/No instead of its
-    // display-only fixed code: numeric comparison with Windows and Android
-    // (Tom: no typing; Display Only made Windows pair without any code).
+    // Security: LE Secure Connections only, MITM (a code), bonding. Display +
+    // Yes/No: Windows and Android then show the same code as the Sticky
+    // (numeric comparison - nothing typed); a keyboard-only device types the
+    // Sticky's code. Display Only made Windows pair without a code (v0.18.5).
     ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 1;
     ble_hs_cfg.sm_sc = 1;
-    ble_hs_cfg.sm_sc_only = 1;  // and only LE Secure Connections (legacy pairing can be sniffed)
+    ble_hs_cfg.sm_sc_only = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     err = esp_hidd_dev_init(&s_config, ESP_HID_TRANSPORT_BLE, hidd_event, &s_dev);
@@ -647,15 +824,19 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "HID did not start: %s", esp_err_to_name(err));
         return err;
     }
+    // esp_hidd_dev_init set its own registration callback; ours wraps it.
+    s_prev_register_cb = ble_hs_cfg.gatts_register_cb;
+    ble_hs_cfg.gatts_register_cb = register_cb;
+    ble_svc_gap_device_appearance_set(APPEARANCE_KEYBOARD);
     ble_store_config_init();
-    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;  // full: the oldest computer goes
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     s_fast_adv_until = esp_timer_get_time() + 30 * 1000000LL;
     err = esp_nimble_enable(host_task);
     if (err != ESP_OK) return err;
 
-    const esp_timer_create_args_t timer = {.callback = tick, .name = "ble_kbd"};
-    esp_timer_handle_t handle;
-    if (esp_timer_create(&timer, &handle) == ESP_OK) esp_timer_start_periodic(handle, 1000 * 1000);
+    // Its own task, not an esp_timer callback: the work below calls into
+    // NimBLE and logs, which needs more stack than the shared timer task has.
+    if (xTaskCreate(tick_task, "ble_tick", 6144, NULL, 2, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     bsp_register_wipe_hook(ble_keyboard_cancel);
     return ESP_OK;
 }
@@ -665,68 +846,65 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     memset(out, 0, sizeof *out);
     if (s_mux == NULL) return;
     lock();
-    const uint16_t conn = s_conn;
+    const link_t *pc = computer_link();
     out->started = s_started;
-    out->connected = conn != BLE_HS_CONN_HANDLE_NONE && !s_pairing;
+    out->secure = pc != NULL;
+    out->connected = pc != NULL || (links_used() > 0 && !s_pairing);
     out->pairing = s_pairing;
-    out->code_kind = s_pairing && s_pin_wanted ? s_code_kind : BLE_CODE_NONE;
-    out->code = s_pairing && s_pin_wanted ? s_code : 0;
-    out->code_answered = s_pairing && s_pin_entered;
+    out->code_kind = s_pairing ? s_code_kind : BLE_CODE_NONE;
+    out->code = s_pairing && s_code_kind != BLE_CODE_NONE ? s_code : 0;
+    out->code_answered = s_pairing && s_answered;
     out->pair_result = s_pair_result;
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
     out->pairing_nearby = s_pairing && s_pair_nearby;
-    out->pairing_keep = false;
     out->nearby_added = s_nearby_added;
     out->nearby_full = s_nearby_full;
     out->typing = s_keys != NULL;
-    const bool pc = s_is_pc;
+    out->pair_refused_recently = !s_pairing && s_refused_at != 0 &&
+                                 esp_timer_get_time() - s_refused_at < 10 * 1000000LL;
     unlock();
-    out->secure = pc && link_secure(conn);
 }
 
-// Opens or closes a pairing window (for a computer, or a trusted nearby
-// phone). Closing it while a pairing is under way drops that link. A
-// connected computer steps aside for the window (one link: the new device
-// needs the Sticky free; the computer reconnects by itself afterwards).
+// Opens or closes a pairing window. A connected computer stays connected;
+// closing the window while a code is up ends that pairing.
 static esp_err_t pairing_window(bool open, bool nearby)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
     lock();
-    const bool busy = s_pin_wanted || s_pin_entered;
-    const uint16_t conn = s_conn;
-    const bool conn_is_pc = s_is_pc;
-    s_pairing = open;
-    s_pair_nearby = open && nearby;
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
-    s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
-    s_pin_wanted = false;
-    s_pin_entered = false;
+    const uint16_t pending = s_pair_conn;
     if (open) {
+        s_pairing = true;
+        s_pair_nearby = nearby;
+        s_pair_until = esp_timer_get_time() + BLE_KEYBOARD_PAIR_SECONDS * 1000000LL;
+        s_pair_conn = BLE_HS_CONN_HANDLE_NONE;
+        s_code_kind = BLE_CODE_NONE;
+        s_answered = false;
         s_pair_result = BLE_PAIR_NONE;
         s_just_paired = false;
         s_nearby_added = false;
         s_nearby_full = false;
+    } else {
+        pair_end_locked(BLE_PAIR_STOPPED);
+        s_pair_nearby = false;
     }
+    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     unlock();
-    if (conn != BLE_HS_CONN_HANDLE_NONE && ((open && conn_is_pc) || (!open && busy && !conn_is_pc))) {
-        ESP_LOGI(TAG, "%s", open ? "pairing window: the connected computer steps aside" : "pairing cancelled");
-        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    if (!open && pending != BLE_HS_CONN_HANDLE_NONE) {
+        ESP_LOGI(TAG, "pairing cancelled on the Sticky");
+        ble_gap_terminate(pending, BLE_ERR_REM_USER_CONN_TERM);
     }
     ESP_LOGI(TAG, "pairing window %s (%s)", open ? "open" : "closed", nearby ? "phone" : "computer");
     advertise();
     return ESP_OK;
 }
 
-esp_err_t ble_keyboard_pair(bool open)
-{
-    return pairing_window(open, false);
-}
+esp_err_t ble_keyboard_pair(bool open) { return pairing_window(open, false); }
 
 esp_err_t ble_keyboard_pair_nearby(bool open, bool keep)
 {
-    (void)keep;  // v0.20.0: phones are listened for, never kept connected
+    (void)keep;  // phones are listened for, never kept connected (Connect Phone is paused)
     return pairing_window(open, true);
 }
 
@@ -734,20 +912,27 @@ esp_err_t ble_keyboard_answer_code(bool yes)
 {
     if (s_mux == NULL) return ESP_ERR_INVALID_STATE;
     lock();
-    const bool waiting = s_pairing && s_pin_wanted && !s_pin_entered && s_code_kind == BLE_CODE_COMPARE;
-    const uint16_t conn = waiting ? s_conn : BLE_HS_CONN_HANDLE_NONE;
+    const bool waiting = s_pairing && s_pair_conn != BLE_HS_CONN_HANDLE_NONE && s_code_kind == BLE_CODE_COMPARE &&
+                         !s_answered;
+    const uint16_t h = waiting ? s_pair_conn : BLE_HS_CONN_HANDLE_NONE;
     if (waiting) {
-        s_pin_entered = yes;
-        if (!yes) pair_failed_locked(BLE_PAIR_WRONG_PIN);
+        if (yes) {
+            s_answered = true;
+        } else {
+            pair_end_locked(BLE_PAIR_WRONG_PIN);
+        }
     }
     unlock();
-    if (conn == BLE_HS_CONN_HANDLE_NONE) return ESP_ERR_INVALID_STATE;
-    struct ble_sm_io io = {0};
-    io.action = BLE_SM_IOACT_NUMCMP;
-    io.numcmp_accept = yes ? 1 : 0;
-    const int rc = ble_sm_inject_io(conn, &io);
-    ESP_LOGI(TAG, "pairing: owner answered %s (%d)", yes ? "Yes, connect" : "No, don't connect", rc);
-    if (!yes) ble_gap_terminate(conn, BLE_ERR_AUTH_FAIL);
+    if (h == BLE_HS_CONN_HANDLE_NONE) return ESP_ERR_INVALID_STATE;
+    struct ble_sm_io io = {.action = BLE_SM_IOACT_NUMCMP, .numcmp_accept = yes ? 1 : 0};
+    const int rc = ble_sm_inject_io(h, &io);
+    ESP_LOGI(TAG, "pairing: the owner tapped %s (%d)", yes ? "Yes, connect" : "No, don't connect", rc);
+    if (!yes) ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
+    if (yes && rc != 0) {
+        lock();
+        if (h == s_pair_conn) pair_end_locked(BLE_PAIR_STOPPED);
+        unlock();
+    }
     return rc == 0 ? ESP_OK : ESP_FAIL;
 }
 
@@ -755,20 +940,27 @@ int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[B
 {
     if (!s_started) return 0;
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
-    const int count = pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS);
-    struct ble_gap_conn_desc desc;
-    const uint16_t conn = s_is_pc ? s_conn : BLE_HS_CONN_HANDLE_NONE;
-    const bool have = conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(conn, &desc) == 0;
+    const int count = bonded(peers, BLE_KEYBOARD_MAX_HOSTS);
     for (int i = 0; i < count; i++) {
         for (int b = 0; b < 6; b++) addr[i][b] = peers[i].val[5 - b];
-        connected[i] = have && ble_addr_cmp(&desc.peer_id_addr, &peers[i]) == 0;
+        connected[i] = false;
+    }
+    for (int k = 0; k < LINKS_MAX; k++) {
+        lock();
+        const uint16_t h = s_link[k].secure && s_link[k].computer ? s_link[k].h : BLE_HS_CONN_HANDLE_NONE;
+        unlock();
+        struct ble_gap_conn_desc desc;
+        if (h == BLE_HS_CONN_HANDLE_NONE || ble_gap_conn_find(h, &desc) != 0) continue;
+        for (int i = 0; i < count; i++) {
+            if (ble_addr_cmp(&desc.peer_id_addr, &peers[i]) == 0) connected[i] = true;
+        }
     }
     return count;
 }
 
-// Forgets a bonded device and drops its link. ble_gap_unpair refuses
-// (BLE_HS_EBUSY) while the Sticky advertises or scans: both are stopped
-// around it, and the store records are deleted directly if it still fails.
+// Forgets a bonded device and drops its link. ble_gap_unpair() also takes its
+// key out of the radio's address list, but refuses while advertising or
+// scanning (BLE_HS_EBUSY): both are paused around it.
 esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
@@ -776,13 +968,12 @@ esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type)
     memcpy(a.val, addr, 6);
     ble_nearby_pause_scan(true);
     if (ble_gap_adv_active()) ble_gap_adv_stop();
-    s_adv_on = false;
     int rc = ble_gap_unpair(&a);
     if (rc != 0) {
         struct ble_gap_conn_desc desc;
         if (ble_gap_conn_find_by_addr(&a, &desc) == 0) ble_gap_terminate(desc.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
         const int rc2 = ble_store_util_delete_peer(&a);
-        ESP_LOGW(TAG, "unpair: %d, deleted the records instead (%d)", rc, rc2);
+        ESP_LOGW(TAG, "forget: unpair %d, deleted the saved keys instead (%d)", rc, rc2);
         rc = rc2;
     } else {
         ESP_LOGI(TAG, "forgot a saved device");
@@ -795,86 +986,125 @@ esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type)
 esp_err_t ble_keyboard_forget(int index)
 {
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
-    const int count = s_started ? pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS) : 0;
+    const int count = s_started ? bonded(peers, BLE_KEYBOARD_MAX_HOSTS) : 0;
     if (index < 0 || index >= count) return ESP_ERR_NOT_FOUND;
     return ble_keyboard_unpair(peers[index].val, peers[index].type);
 }
 
 // --------------------------------------------------------------- typing ----
 //
-// As the example: each key is a press report and a release report through
-// esp_hidd_dev_input_set(). A report the stack has no room for is retried
-// (a release is never given up while the link lasts), every job starts and
-// ends with "all keys up". Every report is logged by number and outcome -
-// never which key (that would put the password in the log).
+// Each key is a press report and a release report, notified on the
+// computer's link only. A report the stack has no buffer for is retried (a
+// release is never given up while the link lasts); every job starts and ends
+// with "all keys up". The log counts reports - never which keys.
 
-#define SETTLE_US      (500LL * 1000)    // after the link became secure
+#define SETTLE_US      (300LL * 1000)    // after a saved computer's link is secure
 #define WAIT_READY_US  (10000LL * 1000)  // an early tap waits this long for the computer
-#define RETRY_FOR_US   (3000LL * 1000)   // keep retrying a report this long
+#define RETRY_FOR_US   (3000LL * 1000)   // keep retrying one report this long
 
-static uint32_t conn_interval_ms(void)
+typedef struct {
+    uint32_t sent, retried, failed;
+    int last_error;
+} report_stats_t;
+
+static report_stats_t s_stats;
+
+// The computer link to type to, if it can take key reports now.
+static uint16_t ready_link(bool *waiting_for_host)
+{
+    lock();
+    const link_t *l = computer_link();
+    uint16_t h = BLE_HS_CONN_HANDLE_NONE;
+    bool waiting = false;
+    if (l != NULL) {
+        const int64_t now = esp_timer_get_time();
+        if (l->kbd_on) {
+            h = l->h;
+        } else if (l->fresh) {
+            waiting = true;  // first pairing: the host is still setting the keyboard up
+        } else if (now - l->secure_at >= SETTLE_US) {
+            h = l->h;        // a saved computer: it remembers the keyboard is on
+        } else {
+            waiting = true;
+        }
+    }
+    unlock();
+    if (waiting_for_host) *waiting_for_host = waiting;
+    return h;
+}
+
+static bool link_alive(uint16_t h)
+{
+    lock();
+    const link_t *l = find_link(h);
+    const bool ok = l != NULL && l->secure && l->computer;
+    unlock();
+    return ok;
+}
+
+static uint32_t interval_ms(uint16_t h)
 {
     struct ble_gap_conn_desc desc;
-    if (ble_gap_conn_find(s_conn, &desc) != 0) return 15;
-    const uint32_t ms = (uint32_t)desc.conn_itvl * 5 / 4;  // 1.25 ms units
+    if (ble_gap_conn_find(h, &desc) != 0) return 15;
+    const uint32_t ms = (uint32_t)desc.conn_itvl * 5 / 4;
     return ms < 8 ? 8 : ms > 60 ? 60 : ms;
 }
 
-// The computer can take key reports: a bonded, code-checked, encrypted link.
-static bool pc_ready(void)
+static bool send_report(uint16_t h, uint16_t attr, const uint8_t *data, size_t len)
 {
-    lock();
-    const uint16_t conn = s_is_pc ? s_conn : BLE_HS_CONN_HANDLE_NONE;
-    unlock();
-    return link_secure(conn) && esp_hidd_dev_connected(s_dev);
+    const int64_t give_up = esp_timer_get_time() + RETRY_FOR_US;
+    bool retried = false;
+    while (true) {
+        if (!link_alive(h)) {
+            s_stats.failed++;
+            s_stats.last_error = BLE_HS_ENOTCONN;
+            return false;
+        }
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(data, len);
+        const int rc = om ? ble_gatts_notify_custom(h, attr, om) : BLE_HS_ENOMEM;  // om is freed by the stack
+        if (rc == 0) {
+            s_stats.sent++;
+            s_stats.retried += retried;
+            return true;
+        }
+        s_stats.last_error = rc;
+        if (esp_timer_get_time() > give_up || (rc != BLE_HS_ENOMEM && rc != BLE_HS_EBUSY)) {
+            s_stats.failed++;
+            return false;
+        }
+        retried = true;
+        vTaskDelay(pdMS_TO_TICKS(interval_ms(h)));
+    }
 }
 
-static uint32_t s_report_no;  // reports in this job (for the log)
-static ble_keyboard_done_cb_t s_done_cb;
+static bool send_keys(uint16_t h, uint8_t mod, uint8_t usage)
+{
+    uint8_t report[8] = {mod, 0, usage, 0, 0, 0, 0, 0};
+    const bool ok = send_report(h, s_kbd_handle, report, sizeof report);
+    memset(report, 0, sizeof report);
+    return ok;
+}
 
-void ble_keyboard_on_done(ble_keyboard_done_cb_t cb) { s_done_cb = cb; }
+static bool send_media(uint16_t h, uint16_t usage)
+{
+    if (s_media_handle == 0) return true;
+    const uint8_t report[2] = {(uint8_t)usage, (uint8_t)(usage >> 8)};
+    return send_report(h, s_media_handle, report, sizeof report);
+}
 
 static void done(const char *note)
 {
     if (s_done_cb) s_done_cb(note);
 }
 
-static bool send_report(uint8_t id, uint8_t *data, size_t len)
+static void finish_job(const char *note)
 {
-    const int64_t give_up = esp_timer_get_time() + RETRY_FOR_US;
-    int tries = 0;
-    s_report_no++;
-    while (true) {
-        if (!pc_ready()) {
-            ESP_LOGW(TAG, "report %u: no computer link", (unsigned)s_report_no);
-            return false;
-        }
-        tries++;
-        const esp_err_t err = esp_hidd_dev_input_set(s_dev, 0, id, data, len);
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "report %u: sent%s", (unsigned)s_report_no, tries > 1 ? " (retried)" : "");
-            return true;
-        }
-        if (esp_timer_get_time() > give_up) {
-            ESP_LOGW(TAG, "report %u: not sent after %d tries", (unsigned)s_report_no, tries);
-            return false;
-        }
-        vTaskDelay(pdMS_TO_TICKS(conn_interval_ms()));
-    }
-}
-
-static bool send_keys(uint8_t mod, uint8_t usage)
-{
-    uint8_t report[8] = {mod, 0, usage, 0, 0, 0, 0, 0};
-    const bool ok = send_report(REPORT_ID_KEYBOARD, report, sizeof report);
-    memset(report, 0, sizeof report);
-    return ok;
-}
-
-static bool send_consumer(uint16_t usage)
-{
-    uint8_t report[2] = {(uint8_t)usage, (uint8_t)(usage >> 8)};
-    return send_report(REPORT_ID_CONSUMER, report, sizeof report);
+    const bool cancelled = s_cancel;
+    lock();
+    wipe_keys_locked();
+    s_cancel = false;
+    unlock();
+    if (!cancelled && note) done(note);
 }
 
 static void type_task(void *arg)
@@ -883,43 +1113,45 @@ static void type_task(void *arg)
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         const int64_t asked = esp_timer_get_time();
-        const int64_t give_up = asked + WAIT_READY_US;
-        while (!pc_ready() && !s_cancel && esp_timer_get_time() < give_up) vTaskDelay(pdMS_TO_TICKS(50));
-        if (!pc_ready() || s_cancel) {
-            ESP_LOGW(TAG, "typing dropped: %s", s_cancel ? "cancelled" : "no computer connected within 10 s");
-            const bool cancelled = s_cancel;
-            lock();
-            wipe_keys();
-            s_cancel = false;
-            unlock();
-            if (!cancelled) done("Not typed: no computer connected");
-            continue;
-        }
-        // Right after a first pairing the computer is still setting the
-        // keyboard up: wait (up to 10 s) until it turns the reports on. A
-        // saved computer reconnecting doesn't do that again (it remembers),
-        // so then only a short settle.
-        while (s_paired_now && !s_subscribed && !s_cancel && pc_ready() && esp_timer_get_time() < give_up) {
+        uint16_t h = BLE_HS_CONN_HANDLE_NONE;
+        bool waiting_host = false;
+        while (!s_cancel && (h = ready_link(&waiting_host)) == BLE_HS_CONN_HANDLE_NONE &&
+               esp_timer_get_time() - asked < WAIT_READY_US) {
             vTaskDelay(pdMS_TO_TICKS(50));
         }
-        lock();
-        const int64_t settle = s_secure_since + SETTLE_US - esp_timer_get_time();
-        const bool sub = s_subscribed;
-        unlock();
-        if (settle > 0) vTaskDelay(pdMS_TO_TICKS((uint32_t)(settle / 1000) + 1));
-        ble_nearby_pause_scan(true);  // the scan shares the radio: not while typing
-        const uint32_t itvl = conn_interval_ms();
+        if (s_cancel) {
+            finish_job(NULL);
+            continue;
+        }
+        if (h == BLE_HS_CONN_HANDLE_NONE) {
+            // A freshly paired computer that never turned the keyboard on:
+            // try anyway (some hosts subscribe silently).
+            lock();
+            const link_t *l = computer_link();
+            h = l ? l->h : BLE_HS_CONN_HANDLE_NONE;
+            unlock();
+            if (h == BLE_HS_CONN_HANDLE_NONE) {
+                ESP_LOGW(TAG, "typing dropped: no computer connected within 10 s");
+                finish_job("Not typed: no computer connected");
+                continue;
+            }
+            ESP_LOGW(TAG, "the computer has not turned the keyboard on yet: typing anyway");
+        }
+        if (s_kbd_handle == 0) {
+            ESP_LOGE(TAG, "typing dropped: the keyboard report was not found in the HID service");
+            finish_job("Not typed: Bluetooth keyboard error");
+            continue;
+        }
+        ble_nearby_pause_scan(true);  // the radio is shared: no scanning while typing
+        const uint32_t itvl = interval_ms(h);
         // A key = press + release, then one connection interval (2 keys per
         // interval when it is 16 ms or more); Typing Slow = 60 ms gaps.
         const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
         const size_t per_gap = s_slow ? 1 : itvl >= 16 ? 2 : 1;
-        ESP_LOGI(TAG, "typing %u keys (link interval %u ms, waited %u ms, reports %s)", (unsigned)s_nkeys,
-                 (unsigned)itvl, (unsigned)((esp_timer_get_time() - asked) / 1000),
-                 sub ? "turned on this connection" : "remembered by the computer");
-        s_report_no = 0;
+        memset(&s_stats, 0, sizeof s_stats);
         const int64_t t0 = esp_timer_get_time();
         size_t sent = 0;
-        bool ok = send_keys(0, 0);  // start from all keys up
+        bool ok = send_keys(h, 0, 0);  // start from all keys up
         vTaskDelay(gap);
         for (size_t i = 0; ok && !s_cancel && s_keys != NULL && i < s_nkeys; i++) {
             const keystroke_t ks = s_keys[i];
@@ -928,43 +1160,46 @@ static void type_task(void *arg)
                 continue;
             }
             const bool media = ks.mod == KEY_MEDIA_MOD;
-            ok = media ? send_consumer(ks.usage) : send_keys(ks.mod, ks.usage);
+            ok = media ? send_media(h, ks.usage) : send_keys(h, ks.mod, ks.usage);
             if (media || s_slow) vTaskDelay(media ? pdMS_TO_TICKS(itvl > 20 ? itvl : 20) : gap);
-            const bool up = media ? send_consumer(0) : send_keys(0, 0);  // always let go
+            const bool up = media ? send_media(h, 0) : send_keys(h, 0, 0);  // always let go
             ok = ok && up;
             sent++;
             if (sent % per_gap == 0 || media) vTaskDelay(gap);
         }
-        const uint32_t ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
-        ESP_LOGI(TAG, "typed %u keys in %u ms (%u a second), %u reports", (unsigned)sent, (unsigned)ms,
-                 (unsigned)(ms ? sent * 1000 / ms : 0), (unsigned)s_report_no);
-        if (!ok) {
-            ESP_LOGW(TAG, "typing stopped: the link went away");
-            send_keys(0, 0);
-            send_consumer(0);
+        if (!ok && link_alive(h)) {
+            send_keys(h, 0, 0);
+            send_media(h, 0);
         }
+        const uint32_t ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+        ESP_LOGI(TAG, "typed %u keys in %u ms (link interval %u ms, waited %u ms): %u reports sent, %u retried, "
+                      "%u failed%s",
+                 (unsigned)sent, (unsigned)ms, (unsigned)itvl, (unsigned)((t0 - asked) / 1000),
+                 (unsigned)s_stats.sent, (unsigned)s_stats.retried, (unsigned)s_stats.failed,
+                 s_stats.failed ? " - see the error below" : "");
+        if (s_stats.failed) ESP_LOGW(TAG, "last report error: %d", s_stats.last_error);
         ble_nearby_pause_scan(false);
-        const bool cancelled = s_cancel;
-        lock();
-        wipe_keys();
-        s_cancel = false;
-        unlock();
-        if (!cancelled) done(ok ? "Typed" : "Typing stopped: Bluetooth link lost");
+        finish_job(ok ? "Typed" : "Typing stopped: Bluetooth link lost");
     }
 }
 
-// A computer may be about to be ready: one is connected, or one is saved.
+void ble_keyboard_on_done(ble_keyboard_done_cb_t cb) { s_done_cb = cb; }
+
+// A computer may be about to connect: one is connected, or one is saved.
 static bool pc_expected(void)
 {
-    if (s_conn != BLE_HS_CONN_HANDLE_NONE) return true;
+    lock();
+    const bool linked = links_used() > 0;
+    unlock();
+    if (linked) return true;
     ble_addr_t peers[BLE_KEYBOARD_MAX_HOSTS];
-    return pc_peers(peers, BLE_KEYBOARD_MAX_HOSTS) > 0;
+    return bonded(peers, BLE_KEYBOARD_MAX_HOSTS) > 0;
 }
 
 esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
 {
     if (!s_started) return ESP_ERR_INVALID_STATE;
-    const bool ready = pc_ready();
+    const bool ready = ready_link(NULL) != BLE_HS_CONN_HANDLE_NONE;
     if (!ready && !pc_expected()) {
         ESP_LOGW(TAG, "tap: no computer saved or connected");
         return ESP_ERR_INVALID_STATE;
@@ -975,7 +1210,6 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
         unlock();
         return ESP_ERR_INVALID_SIZE;
     }
-    // 6 KB: ESP_LOG through the log ring needs room (v0.19's 3 KB was tight).
     if (s_type_task == NULL && xTaskCreate(type_task, "type", 6144, NULL, 3, &s_type_task) != pdPASS) {
         s_type_task = NULL;
         unlock();
@@ -990,9 +1224,9 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
     s_nkeys = count;
     s_cancel = false;
     unlock();
-    ESP_LOGI(TAG, "tap: %u keys queued (computer %s)", (unsigned)count, ready ? "ready" : "not connected yet");
+    ESP_LOGI(TAG, "tap: %u keys queued (computer %s)", (unsigned)count, ready ? "ready" : "not ready yet");
     xTaskNotifyGive(s_type_task);
-    return ready ? ESP_OK : ESP_ERR_NOT_FINISHED;  // queued until the computer is ready
+    return ready ? ESP_OK : ESP_ERR_NOT_FINISHED;
 }
 
 esp_err_t ble_keyboard_type(const char *text)
@@ -1022,6 +1256,9 @@ void ble_keyboard_cancel(void)
     // the keys and wipe; if it doesn't, clear the copy here anyway.
     for (int i = 0; i < 20 && s_keys != NULL; i++) vTaskDelay(pdMS_TO_TICKS(10));
     lock();
-    clear_keys();  // the task may still hold the pointer: clear, don't free
+    if (s_keys) {
+        volatile uint8_t *p = (volatile uint8_t *)s_keys;
+        for (size_t i = 0; i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;  // the task may still hold it: clear only
+    }
     unlock();
 }

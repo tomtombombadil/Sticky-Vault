@@ -167,6 +167,12 @@ static void fill_view(ui_bluetooth_view_t *v)
         char name[HOST_NAME_MAX + 1] = "";
         if (connected_index >= 0) host_name(connected_index, addr[connected_index], name, sizeof name);
         snprintf(s_status, sizeof s_status, "Connected to %s. Ready to type.", name[0] ? name : "a saved computer");
+    } else if (st.pair_refused_recently) {
+        // Usually a computer that still has an old pairing (the Sticky was
+        // erased, or it was forgotten here): it retries every few seconds.
+        snprintf(s_status, sizeof s_status,
+                 "A computer is trying to pair. To let it, tap Pair with Computer. If it keeps trying, remove "
+                 "Sticky Vault from its Bluetooth devices first.");
     } else if (st.connected) {
         snprintf(s_status, sizeof s_status, "Connecting...");
     } else if (hosts > 0) {
