@@ -41,6 +41,16 @@ point says how sure it is:
   refuses. So the table's DisplayOnly row is wrong for Windows' Settings
   pairing: keep DisplayYesNo for computers too. Windows then shows the code
   with a Connect button - nothing to type; the Sticky's screen must say so.
+- [measured, Tom's PC + Sticky log, 2026-12-19] The entry above was a
+  guess, and probably wrong: in v0.21.0 Windows also said "Try again" at
+  once, and the Sticky's log showed Windows had NOT connected at all - so
+  that answer comes before any pairing and says nothing about the IO
+  capability. v0.15 (Display Only, public address) paired with this same
+  PC by typing the Sticky's code there. Tom wants one side to confirm and
+  chose one click on the PC: v0.22.0 pairs computers Just Works (no code),
+  only inside the Sticky's pairing window (a new pairing outside it is
+  deleted at once), and goes back to the public address (v0.21's random
+  static address was the one new thing when Windows stopped connecting).
 - [v0.19.0] The comparison is its own page on the Sticky: the code big and
   centred, "Does this code match the one on the computer?", No, don't
   connect / Yes, connect - like pairing two phones. Only one device can be
