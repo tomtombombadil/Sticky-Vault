@@ -266,7 +266,7 @@
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li><strong>Every tap clicks</strong> the moment your finger lands, on every screen, so you know the Sticky got it.</li>
     <li><strong>The Sticky keeps its own log</strong> (below: <em>Get the Sticky's log</em>), so a problem can be looked into afterwards without doing it again.</li>
-    <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair with Computer</em>, then on the computer open Bluetooth settings, Add device, Bluetooth, and click "Sticky Vault". The computer and the Sticky show the same 6-digit code - nothing to type. The Sticky asks "Does this code match the one on the computer?": tap <em>Yes, connect</em> and click Connect on the computer. Only one device can pair at a time. After that it connects by itself. If you paired it before an update that erased the Sticky, remove "Sticky Vault" from the computer's Bluetooth devices first. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops. v0.20.0: the keyboard is rebuilt on Espressif's own Bluetooth keyboard example, one connection at a time; typing starts as soon as a saved computer is connected, and the title bar says "Typed" when it is done (or why not).</li>
+    <li><strong>Bluetooth keyboard</strong>: on the Bluetooth page tap <em>Pair with Computer</em>, then on the computer open Bluetooth settings, Add device, Bluetooth, and click "Sticky Vault". The computer and the Sticky show the same 6-digit code - nothing to type. The Sticky asks "Does this code match the one on the computer?": tap <em>Yes, connect</em> and click Connect on the computer. Only one device can pair at a time. After that it connects by itself. If you paired it before an update that erased the Sticky, remove "Sticky Vault" from the computer's Bluetooth devices first. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Slow</em> helps remote desktops. The title bar says "Typed" when it is done (or why not). v0.21.0: the computer stays connected while another device pairs; keys go straight to the computer's own connection; after an erase the Sticky uses a new Bluetooth address, so the computer sees a new device and pairs at once; if a computer keeps trying to pair while pairing mode is off, the Bluetooth page says so.</li>
     <li><strong>New Password</strong>: a random password (16 to 32 characters) from the Sticky's hardware random generator, shown big and typed into a sign-up form with Type It. Save it in KeePassXC too: the Sticky doesn't keep it.</li>
     <li><strong>QR Code</strong> on a password's page: the password as a QR code for a phone's camera, gone again after 15 seconds. For Wi-Fi, set the entry's URL in KeePassXC to <code>wifi:</code> and the network name (for example <code>wifi:Home Network</code>): the phone then joins that Wi-Fi straight from the code.</li>
     <li><strong>Macro Pad</strong>: a grid of keys that each run a whole sequence on the paired computer: type long text (signatures, addresses, replies), open programs and websites, press key combinations, wait, media keys. Build them with <strong>Macro Pad keys</strong> above and send them over USB.</li>
@@ -374,7 +374,10 @@
         else resolve(line);
       };
       conn.onLine = line => {
-        if (onLine && onLine(line)) arm();
+        if (onLine && onLine(line)) {  // the answer is arriving: wait on, stop asking
+          arm();
+          clearInterval(again);
+        }
         if (final(line)) finish(line);
       };
       arm();
@@ -1081,13 +1084,34 @@
     $("log-start").textContent = "Stop";
     logLine("--- log started " + new Date().toISOString() + " ---");
   });
-  $("log-copy").addEventListener("click", () => navigator.clipboard.writeText(logOut.textContent));
+  // Copy / Download only what the box shows; an empty box says so instead of
+  // saving an empty file (Tom, 2026-12-19: the download was 0 bytes).
+  function logText() {
+    const text = logOut.textContent.trim();
+    if (!text) $("log-status").textContent = "Nothing to save yet: click Get the Sticky's log first.";
+    return text;
+  }
+  $("log-copy").addEventListener("click", async () => {
+    const text = logText();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text + "\n");
+      $("log-status").textContent = "Copied. Paste it into your message.";
+    } catch (e) {
+      $("log-status").textContent = "Couldn't copy: select the text in the box and press Ctrl+C.";
+    }
+  });
   $("log-download").addEventListener("click", () => {
+    const text = logText();
+    if (!text) return;
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([logOut.textContent.replace(/\n/g, "\r\n")], {type: "text/plain"}));
-    a.download = "sticky-log.txt";
+    a.href = URL.createObjectURL(new Blob([(text + "\n").replace(/\n/g, "\r\n")], {type: "text/plain"}));
+    a.download = "sticky-log-" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".txt";
+    document.body.appendChild(a);  // a link in the page: some browsers ignore a detached one
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    $("log-status").textContent = "Saved to your Downloads folder as " + a.download + ".";
   });
   // The log the Sticky kept (USB command "logdump"; v0.18.6).
   const LOG_END = "---- end of the Sticky's log ----";
@@ -1107,19 +1131,34 @@
     status.textContent = "Reading the log...";
     const lines = [];
     let inside = false;
-    try {
-      await request("logdump", line => line === LOG_END, {timeout: 15000, onLine: line => {
-        if (line === "---- the Sticky's log ----") { inside = true; return true; }
-        if (inside && line !== LOG_END) lines.push(line.replace(/\x1b\[[0-9;]*m/g, ""));
-        return true;
-      }});
+    const clean = line => line.replace(/\x1b\[[0-9;]*m/g, "");
+    const show = () => {
       logOut.textContent = lines.join("\n") + "\n--- read " + new Date().toISOString() + " ---\n";
       logOut.scrollTop = logOut.scrollHeight;
+    };
+    try {
+      // Asked again every 2 s until it starts: a Sticky that is just waking
+      // up or restarting misses the first request.
+      await request("logdump", line => line.includes(LOG_END), {timeout: 15000, resend: 2000, onLine: line => {
+        if (line.includes("---- the Sticky's log ----")) {
+          inside = true;
+          lines.length = 0;
+          return true;
+        }
+        if (inside && !line.includes(LOG_END)) lines.push(clean(line));
+        return inside;
+      }});
+      show();
       status.textContent = "Got " + lines.length + " lines. Copy or Download them and send them to the developer.";
     } catch (e) {
-      status.textContent = /No answer/.test(e.message)
-        ? "No answer. This needs Sticky Vault v0.18.6 or newer; the log on the card (vault/log.txt) can also be downloaded under Files on the Sticky."
-        : e.message;
+      if (lines.length) {
+        show();  // most of it arrived: keep it
+        status.textContent = "Got " + lines.length + " lines (the end didn't arrive). Copy or Download them.";
+      } else {
+        status.textContent = /No answer/.test(e.message)
+          ? "No answer from the Sticky. If its screen shows Locked, tap the AI button to wake it, then click Get the Sticky's log again."
+          : e.message;
+      }
     }
     if (opened) await disconnect();
   });

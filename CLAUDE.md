@@ -90,6 +90,33 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
+- **v0.21.0 - keyboard rewritten (Tom, 2026-12-19: "doesn't work worth
+  crap ... write the code correctly")**. Tom's v0.20 log: after an erase
+  his PC (still holding its old pairing) started a pairing every ~2 s
+  and the Sticky refused each (window closed) - the stale-bond loop.
+  Now: (1) a Sticky with no saved computers uses a random static address
+  kept in NVS (`kbd`/`addr`; `choose_address`), so after any erase the PC
+  sees a new device; one with saved computers on the public address keeps
+  it. (2) The Bluetooth page says "A computer is trying to pair..." when a
+  pairing was refused outside the window (`pair_refused_recently`).
+  (3) The HID database stays esp_hid's (it typed on Tom's PC in v0.15;
+  handles unchanged, pairings stay valid), but key reports are notified
+  by us (`ble_gatts_notify_custom`) to the computer's own link, handles
+  from the Report Reference descriptors (`register_cb` wraps esp_hid's
+  registration callback). Never `esp_hidd_dev_input_set()`: esp_hid
+  tracks only the LAST link and marks "not connected" when any link drops.
+  (4) Two links (`LINKS_MAX` 2): the computer stays connected while
+  another device pairs (v0.20 kicked it; Windows reconnected in a loop).
+  Advertising: none while any link is still securing or a code is up;
+  with a computer connected only in the pairing window. (5) Typing:
+  ready when the keyboard report is on (SUBSCRIBE incl. RESTORE), or a
+  saved computer's link has been secure 300 ms; after a first pairing it
+  waits up to 10 s for the subscribe, then types anyway. One log line per
+  job: reports sent / retried / failed + last error. (6) Housekeeping and
+  start-up run on our own `ble_tick` task (6 KB), not the esp_timer task
+  or esp_hid's 4 KB event task. Flasher (same release): Get the Sticky's
+  log resends `logdump` until it starts, keeps a partial log, and Copy /
+  Download refuse an empty box (Tom got a 0-byte file).
 - **v0.20.0 - the keyboard rebuilt on ESP-IDF's esp_hid_device example**
   (Tom, 2026-12-17: v0.19's password keys "click but do NOTHING"; told to
   stop patching and follow a proven reference, as close to stock as
