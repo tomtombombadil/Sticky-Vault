@@ -124,13 +124,17 @@ void ui_pair_code_show(const char *title, const char *code, const char *question
     lv_obj_set_width(s_pair.body, w - 2 * pad);
     lv_obj_set_style_text_align(s_pair.body, LV_TEXT_ALIGN_CENTER, 0);
 
+    // Two keys (No | Yes), or with yes == NULL only `no`, centred (Cancel
+    // while the code is typed on the other device).
     const lv_coord_t key_w = (w - 2 * pad - 24) / 2;
-    lv_obj_t *k = ui_tile(scr, yes, &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_yes);
-    lv_obj_set_size(k, key_w, key_h);
-    lv_obj_align(k, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
+    if (yes != NULL) {
+        lv_obj_t *k = ui_tile(scr, yes, &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_yes);
+        lv_obj_set_size(k, key_w, key_h);
+        lv_obj_align(k, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
+    }
     lv_obj_t *k2 = ui_tile(scr, no, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)on_no);
     lv_obj_set_size(k2, key_w, key_h);
-    lv_obj_align(k2, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
+    lv_obj_align(k2, yes != NULL ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_BOTTOM_MID, yes != NULL ? pad : 0, -pad);
     start_polling(scr, poll);
     ui_show(scr);
 }

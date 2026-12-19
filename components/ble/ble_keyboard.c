@@ -105,7 +105,9 @@ static esp_hid_device_config_t s_config = {
 typedef struct {
     uint16_t h;            // BLE_HS_CONN_HANDLE_NONE = free slot
     int64_t since;         // connected at
-    bool secure;           // bonded + authenticated (code-checked) + encrypted
+    bool secure;           // bonded + encrypted (+ code-checked for phones)
+    ble_addr_t known[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];  // saved peers when it connected
+    int nknown;
     bool computer;         // ...a saved computer: may be typed to
     bool fresh;            // ...paired on this link just now
     bool kbd_on;           // the host turned the keyboard report on (or it was restored)
@@ -447,6 +449,17 @@ static void on_connect(const struct ble_gap_event *event)
         slot->since = esp_timer_get_time();
     }
     unlock();
+    if (slot != NULL) {
+        // The saved peers as of now: encryption by one of them later is a
+        // reconnect, anything else a new pairing (NimBLE's enc event doesn't
+        // say which, and a phone's identity is only known after it).
+        ble_addr_t known[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+        const int n = bonded(known, MYNEWT_VAL(BLE_STORE_MAX_BONDS));
+        lock();
+        memcpy(slot->known, known, sizeof known);
+        slot->nknown = n < 0 ? 0 : n;
+        unlock();
+    }
     if (slot == NULL) {
         ESP_LOGW(TAG, "link %u refused: both links in use", (unsigned)h);
         ble_gap_terminate(h, BLE_ERR_CONN_LIMIT);
@@ -504,8 +517,38 @@ static void on_enc_change(const struct ble_gap_event *event)
         return;
     }
     if (!desc.sec_state.encrypted) return;
-    if (!desc.sec_state.authenticated || !desc.sec_state.bonded) {
-        // Encrypted without a code (Just Works) or not saved: never trusted.
+    // Computers pair with one click (Tom chose, 2026-12-19: "Just click
+    // Connect on the PC" - Just Works). The gate is the Sticky's pairing
+    // window: a NEW pairing counts only while the computer window is open,
+    // and only the first one; any other new pairing is forgotten at once and
+    // the link dropped (never typed to). Phones still need a code.
+    lock();
+    link_t *nl = find_link(h);
+    bool fresh_pair = nl != NULL;
+    for (int i = 0; nl != NULL && i < nl->nknown; i++) {
+        if (ble_addr_cmp(&nl->known[i], &desc.peer_id_addr) == 0) fresh_pair = false;
+    }
+    const bool window = s_pairing && esp_timer_get_time() < s_pair_until;
+    bool accept_new = false;
+    if (fresh_pair && window && !s_pair_nearby &&
+        (s_pair_conn == BLE_HS_CONN_HANDLE_NONE || s_pair_conn == h)) {
+        s_pair_conn = h;
+        s_answered = true;  // nothing to answer: the owner opened the window
+        accept_new = true;
+    }
+    unlock();
+    if (fresh_pair && !accept_new && !(window && s_pair_nearby)) {
+        ESP_LOGW(TAG, "link %u: a new pairing outside the pairing window - forgotten", (unsigned)h);
+        lock();
+        if (!window) s_refused_at = esp_timer_get_time();
+        unlock();
+        ble_store_util_delete_peer(&desc.peer_id_addr);
+        ble_gap_terminate(h, BLE_ERR_AUTH_FAIL);
+        return;
+    }
+    const bool need_code = s_pair_nearby && window && fresh_pair;
+    if (!desc.sec_state.bonded || (need_code && !desc.sec_state.authenticated)) {
+        // Not saved, or a phone that paired without a code: never trusted.
         ESP_LOGW(TAG, "link %u: pairing without a code - refused and forgotten", (unsigned)h);
         lock();
         if (h == s_pair_conn || s_pairing) pair_end_locked(BLE_PAIR_NO_CODE);
@@ -714,34 +757,18 @@ static void host_started(void)
 // (their pairings stay valid).
 static void choose_address(void)
 {
+    // Always the Sticky's own public address (v0.22.0). v0.21.0 used a new
+    // random address after an erase; Tom's PC then never connected while
+    // pairing was open (2026-12-19 log), while it always reached the public
+    // one. A computer still holding an old pairing is told on the Bluetooth
+    // page to remove "Sticky Vault" first. Forget v0.21's saved address.
     nvs_handle_t nvs;
-    uint8_t addr[6];
-    size_t len = sizeof addr;
-    bool have = false;
-    if (nvs_open(NVS_NS, NVS_READONLY, &nvs) == ESP_OK) {
-        have = nvs_get_blob(nvs, "addr", addr, &len) == ESP_OK && len == sizeof addr;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_erase_key(nvs, "addr") == ESP_OK) nvs_commit(nvs);
         nvs_close(nvs);
     }
-    if (!have) {
-        ble_addr_t peers[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
-        if (bonded(peers, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) > 0) {
-            ESP_LOGI(TAG, "address: public (saved computers use it)");
-            return;
-        }
-        ble_addr_t fresh;
-        if (ble_hs_id_gen_rnd(0, &fresh) != 0) return;  // 0 = static random
-        memcpy(addr, fresh.val, sizeof addr);
-        if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK) {
-            nvs_set_blob(nvs, "addr", addr, sizeof addr);
-            nvs_commit(nvs);
-            nvs_close(nvs);
-        }
-        ESP_LOGI(TAG, "address: a new one (no saved computers)");
-    }
-    if (ble_hs_id_set_rnd(addr) == 0) {
-        s_own_addr_type = BLE_OWN_ADDR_RANDOM;
-        ESP_LOGI(TAG, "address: ...%02X:%02X (random static)", addr[1], addr[0]);
-    }
+    s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
+    ESP_LOGI(TAG, "address: public");
 }
 
 static void host_task(void *param)
@@ -808,10 +835,8 @@ esp_err_t ble_keyboard_start(void)
         ESP_LOGE(TAG, "Bluetooth did not start: %s", esp_err_to_name(err));
         return err;
     }
-    // Security: LE Secure Connections only, MITM (a code), bonding. Display +
-    // Yes/No: Windows and Android then show the same code as the Sticky
-    // (numeric comparison - nothing typed); a keyboard-only device types the
-    // Sticky's code. Display Only made Windows pair without a code (v0.18.5).
+    // Security: LE Secure Connections only, MITM (a code), bonding. The IO
+    // capability is set per pairing window (pairing_window).
     ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 1;
@@ -889,7 +914,11 @@ static esp_err_t pairing_window(bool open, bool nearby)
         pair_end_locked(BLE_PAIR_STOPPED);
         s_pair_nearby = false;
     }
-    ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_DISP_YES_NO;
+    // Computers: no code (Just Works, Tom chose 2026-12-19: one click on
+    // the PC). Phones keep Display + Yes/No with MITM (numeric comparison).
+    const bool one_click = open && !nearby;
+    ble_hs_cfg.sm_io_cap = one_click ? BLE_SM_IO_CAP_NO_IO : BLE_SM_IO_CAP_DISP_YES_NO;
+    ble_hs_cfg.sm_mitm = one_click ? 0 : 1;
     unlock();
     if (!open && pending != BLE_HS_CONN_HANDLE_NONE) {
         ESP_LOGI(TAG, "pairing cancelled on the Sticky");

@@ -376,8 +376,10 @@ static void pair_poll(void)
         s_step = STEP_TYPE_THERE;
         snprintf(s_pair_heading, sizeof s_pair_heading, "%03u %03u", (unsigned)(st.code / 1000),
                  (unsigned)(st.code % 1000));
-        snprintf(s_pair_body, sizeof s_pair_body, "On the %s, type this code and press Enter.", other());
-        ui_pair_wait_show(title, s_pair_heading, s_pair_body, "Cancel", pair_cancel, NULL, NULL, pair_poll);
+        // One side confirms (Tom, 2026-12-19): the code is typed on the
+        // computer; nothing to tap here. Big and centred like the compare page.
+        snprintf(s_pair_body, sizeof s_pair_body, "Type this code on the %s, then press Enter.", other());
+        ui_pair_code_show(title, s_pair_heading, s_pair_body, NULL, NULL, "Cancel", pair_cancel, pair_poll);
     } else if (st.code_answered && st.code_kind == BLE_CODE_COMPARE && s_step != STEP_FINISHING) {
         s_step = STEP_FINISHING;
         snprintf(s_pair_body, sizeof s_pair_body,

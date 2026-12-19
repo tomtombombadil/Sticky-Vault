@@ -90,6 +90,19 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   lock-out); the master password always works. Limits to tell Tom: iPhones
   advertise all the time; some Android phones / watches only now and then,
   so they may not count as nearby.
+- **v0.22.0 (Tom, 2026-12-19, v0.21.0 test):** Windows never connected
+  while pairing was open (no connection in the Sticky's log, "Try again"
+  at once), and Tom: "Only one side should confirm the pairing". He chose
+  (card) "Just click Connect on the PC": computers pair with NO code
+  (Just Works, IO cap NoInputNoOutput, MITM off - set only while the
+  computer window is open; otherwise Display + Yes/No + MITM). The gate
+  is the window: a NEW pairing (peer not among the bonds saved when the
+  link connected, `link_t.known`) counts only while the computer window
+  is open, first one only; any other new pairing is deleted at once and
+  the link dropped. Phones keep code comparison. Back to the public
+  address always (v0.21's random static address is erased from NVS).
+  "Add a Phone" drops the phone right after it learns its key, which
+  Android shows as a failed pairing - to redo.
 - Audit fixes (v0.21.0, Tom asked for a full review 2026-12-19): an open
   vault now locks (secure sleep) after 5 idle minutes on USB power too -
   before, the cable kept it open forever; a locked Sticky on USB stays on.
@@ -224,7 +237,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - v0.18.6 (Tom, v0.18.5: Windows said "Try again" at once, no code):
   computers are back to Display + Yes/No (numeric comparison) - Windows
   offers Display + Yes/No, so a display-only Sticky got a code-less (Just
-  Works) pairing, which is refused. Never Display Only for computers again.
+  Works) pairing, which is refused. (Overturned in v0.22.0: that "Try again" came before any connection.)
   The screen says "Nothing to type", Connect on the PC + Codes Match here;
   a refused code-less pairing is explained on the Bluetooth page. Every link
   event is logged in words (disconnect reasons, security outcome + SM
@@ -324,7 +337,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   layout). Adding a layout = a table there plus a test.
 - Security: LE Secure Connections with a code (MITM): numeric comparison
   (both screens show it, the owner confirms on both), or passkey entry
-  from a keyboard-only device; bonding. Just Works is refused. Pairing is
+  from a keyboard-only device; bonding. Computers: Just Works since
+  v0.22.0 (Tom's choice), only inside the window. Pairing is
   refused unless a pairing page's 2-minute window is open
   (`ble_keyboard_pair`); Cancel closes it. Text is typed only over a
   bonded + encrypted + authenticated link; an unsecured link is dropped
