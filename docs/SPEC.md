@@ -30,11 +30,12 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
 ## Bluetooth keyboard
 
 - NimBLE as a BLE HID keyboard + consumer control, LE Secure Connections with
-  passkey (MITM) bonding, up to 3 saved computers, switched from the status bar.
+  passkey (MITM) bonding, up to 3 saved computers.
 - Built (v0.8.0): keyboard only (no consumer control yet). Pairing only while
-  the Bluetooth page's 2-minute window is open, the Sticky shows a 6-digit
-  code (v0.18.2: the other device shows the same one and the owner confirms
-  on both - numeric comparison; a keyboard-only device types it; MITM); up to 3 bonds, the oldest dropped; text is
+  the Bluetooth page's 2-minute window is open: the computer shows a 6-digit
+  code and the owner types it on the Sticky (v0.23.0; Tom, 2026-12-31: the
+  person holding the Sticky makes the connection); up to 3 bonds, the oldest
+  dropped; text is
   typed only over a bonded, encrypted, authenticated link; a link that isn't
   secure within 20 s is dropped. One computer connected at a time (the one
   that reconnects first). Layouts US, UK, German, French (dead keys typed as
@@ -86,7 +87,9 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   screen", USB command `owner <name>\t<contact>`, `owner?` reads them),
   printable ASCII, 48 characters each, shown under a black rule along the
   bottom of the lock screen.
-- **Bluetooth presence as a second unlock factor**: an option to unlock
+- **Bluetooth presence as a second unlock factor**: **taken out in
+  v0.23.0** (Tom, 2026-12-31: back to clean Bluetooth code first; may return
+  later). History: an option to unlock
   only while one of the owner's paired, trusted devices (PC, laptop,
   tablet, watch, phone) can be detected nearby, on top of the PIN.
   Built in v0.10.0 as "PIN Unlock Near Device" on the Bluetooth page: a

@@ -14,12 +14,10 @@ password on the on-screen keyboard and choose a PIN; after that the PIN opens
 it (5 wrong PINs and the master password is needed again). The home page has
 2FA Codes (from KeePassXC's TOTP entries), Passwords (hidden until Show
 Password, and Type keys), Bluetooth, Macro Pad (keys from `vault/macros.txt`) and Lock. Pair a
-computer on the **Bluetooth** page (the Sticky shows a 6-digit code to type
-on the computer); then Type Login (user name, Tab, password, Enter), Type
+computer on the **Bluetooth** page (the computer shows a 6-digit code to type
+on the Sticky); then Type Login (user name, Tab, password, Enter), Type
 User Name and Type Password on an entry, or a tap on a 2FA code, type it on
-that computer like a keyboard (US, UK, German or French layout). Turn on **PIN Unlock Near Device** there and
-the PIN works only while one of your paired devices is connected (the master
-password always works). Tap the **AI button** to
+that computer like a keyboard (US, UK, German or French layout). Tap the **AI button** to
 lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
 to restart. The screen is
 landscape, USB port on the right. Set

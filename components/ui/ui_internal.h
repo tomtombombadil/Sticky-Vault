@@ -27,6 +27,9 @@ void ui_call_user_cb(lv_event_t *e);
 lv_obj_t *ui_box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h, uint8_t grey,
                  lv_coord_t radius);
 void ui_style_keys(lv_obj_t *keys, const lv_font_t *font, lv_coord_t pad, lv_coord_t radius);
+// The number keypad (1-9, backspace, 0, OK) of the PIN and pairing pages;
+// cb gets LV_EVENT_VALUE_CHANGED. Place and size it afterwards.
+lv_obj_t *ui_keypad(lv_obj_t *scr, lv_event_cb_t cb);
 void ui_key_click(void);
 void ui_secure_zero(void *p, size_t n);
 // The bottom row: a black key (`label`), with < > page keys when `paged`

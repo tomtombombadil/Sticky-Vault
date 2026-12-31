@@ -199,6 +199,16 @@ static const char *const k_keypad_map[] = {
     LV_SYMBOL_BACKSPACE, "0", LV_SYMBOL_OK, "",
 };
 
+lv_obj_t *ui_keypad(lv_obj_t *scr, lv_event_cb_t cb)
+{
+    lv_obj_t *keys = lv_buttonmatrix_create(scr);
+    lv_buttonmatrix_set_map(keys, k_keypad_map);
+    lv_buttonmatrix_set_button_ctrl(keys, 11, LV_BUTTONMATRIX_CTRL_CHECKED);  // OK key: black
+    ui_style_keys(keys, &lv_font_montserrat_48, ui_landscape() ? 12 : 16, 14);
+    lv_obj_add_event_cb(keys, cb, LV_EVENT_VALUE_CHANGED, NULL);
+    return keys;
+}
+
 void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
 {
     ui_pin_wipe();
@@ -250,7 +260,7 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     } else {
         ui_box(scr, 0, band_y, w, 12, UI_DARK_GREY, 0);
     }
-    lv_obj_t *keys = lv_buttonmatrix_create(scr);  // last child (the preview finds it there)
+    lv_obj_t *keys = ui_keypad(scr, keypad_event);  // last child (the preview finds it there)
     if (wide) {
         lv_obj_set_pos(keys, w - keys_w, top);
         lv_obj_set_size(keys, keys_w, h - top);
@@ -258,10 +268,6 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
         lv_obj_set_pos(keys, 0, band_y + 12);
         lv_obj_set_size(keys, w, h - band_y - 12);
     }
-    lv_buttonmatrix_set_map(keys, k_keypad_map);
-    lv_buttonmatrix_set_button_ctrl(keys, 11, LV_BUTTONMATRIX_CTRL_CHECKED);  // OK key: black
-    ui_style_keys(keys, &lv_font_montserrat_48, wide ? 12 : pad, 14);
-    lv_obj_add_event_cb(keys, keypad_event, LV_EVENT_VALUE_CHANGED, NULL);
 
     update_dots();
     ui_show(scr);

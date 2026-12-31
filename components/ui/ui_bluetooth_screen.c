@@ -1,5 +1,4 @@
-// Sticky Vault - the device pages (Bluetooth, Nearby Devices): pairing
-// (with the passkey in big digits), the saved devices, four keys.
+// Sticky Vault - the Bluetooth page: status, the saved computers, three keys.
 // It knows nothing about Bluetooth itself: the app fills a view twice a
 // second and the page changes only the labels that differ, so a still page
 // is never refreshed.
@@ -14,8 +13,6 @@
 static struct {
     ui_bluetooth_actions_t actions;
     lv_obj_t *status;
-    lv_obj_t *passkey_box;
-    lv_obj_t *passkey;
     lv_obj_t *hosts_heading;
     lv_obj_t *host_row[UI_BT_MAX_HOSTS];
     lv_obj_t *host_text[UI_BT_MAX_HOSTS];
@@ -43,8 +40,6 @@ static void bt_update(lv_timer_t *timer)
     if (v.host_count > UI_BT_MAX_HOSTS) v.host_count = UI_BT_MAX_HOSTS;
 
     set_text(s_bt.status, v.status != NULL ? v.status : "");
-    set_hidden(s_bt.passkey_box, v.passkey == NULL);
-    if (v.passkey != NULL) set_text(s_bt.passkey, v.passkey);
 
     set_text(s_bt.hosts_heading, v.list_heading != NULL ? v.list_heading : "");
     for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
@@ -97,8 +92,8 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
     const bool wide = ui_landscape();
     const lv_coord_t pad = 16, gap = 12, key_h = wide ? 72 : 88;
 
-    // Four keys and Home / Back along the bottom; portrait in two rows.
-    const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? 5 : 3;
+    // The keys and Home along the bottom; portrait in two rows.
+    const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? UI_BT_KEYS + 1 : 2;
     const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
     const lv_coord_t keys_top = h - pad - rows * key_h - (rows - 1) * gap;
     for (lv_coord_t k = 0; k <= UI_BT_KEYS; k++) {
@@ -114,27 +109,19 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
         }
     }
 
-    // Left (portrait: top): what is going on, and the passkey while pairing.
+    // Left (portrait: top): what is going on.
     const lv_coord_t left_w = wide ? w / 2 - pad - 12 : w - 2 * pad;
     s_bt.status = ui_text(scr, "", &lv_font_montserrat_28);
     lv_label_set_long_mode(s_bt.status, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_bt.status, left_w);
     lv_obj_set_pos(s_bt.status, pad, top + 16);
 
-    // The passkey: big black digits in a black frame, under the status.
-    const lv_coord_t box_h = 96, box_y = wide ? keys_top - gap - 16 - box_h : top + 200;
-    s_bt.passkey_box = ui_box(scr, pad, box_y, left_w, box_h, UI_BLACK, 16);
-    lv_obj_t *inner = ui_box(s_bt.passkey_box, 4, 4, left_w - 8, box_h - 8, UI_WHITE, 12);
-    lv_obj_set_clickable(inner, false);
-    s_bt.passkey = ui_text(inner, "", &lv_font_montserrat_48);
-    lv_obj_center(s_bt.passkey);
-
     // A light grey band between the two halves (separation only).
     if (wide) ui_box(scr, w / 2 - 4, top, 8, keys_top - gap - top, UI_LIGHT_GREY, 0);
 
     // Right (portrait: below): the saved computers, each with Forget.
     const lv_coord_t list_x = wide ? w / 2 + 16 : pad, list_w = wide ? w / 2 - 16 - pad : w - 2 * pad;
-    const lv_coord_t list_y = wide ? top + 16 : box_y + box_h + 24;
+    const lv_coord_t list_y = wide ? top + 16 : top + 320;
     s_bt.hosts_heading = ui_text(scr, "", &lv_font_montserrat_20);
     lv_obj_set_pos(s_bt.hosts_heading, list_x, list_y);
     const lv_coord_t row_h = 84, forget_w = 120;

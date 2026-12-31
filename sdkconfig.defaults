@@ -31,27 +31,22 @@ CONFIG_BT_CONTROLLER_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
 CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
-CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 # GATT client (to read the host's Current Time Service) is built in by default.
 # NimBLE's per-link tables (slave_conn[], g_max_*[]) are indexed by the
-# controller's connection handle and sized MAX_CONNECTIONS + 1. The S3
-# controller numbers links by activity (advertising, the nearby scan and
-# links share BLE_MAX_ACT), so with a computer connected and the scan on a
-# phone got handle 3 - past the end of a 3-entry table, overwriting the next
-# variable and crashing the host task (v0.18.1, Tom's log). Keep the two
-# equal: links stay limited to 2 in ble_keyboard.c (LINKS_MAX).
+# controller's connection handle and sized MAX_CONNECTIONS + 1, but the S3
+# controller numbers links by activity (advertising and links share
+# BLE_MAX_ACT). A handle past the end overwrote memory and crashed v0.18.1:
+# keep the two equal. Links are limited to 2 in ble_keyboard.c (LINKS_MAX).
 CONFIG_BT_CTRL_BLE_MAX_ACT=5
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=5
-# Up to 3 saved computers (Tom's spec, trimmed in ble_keyboard.c) + 3 connected
-# phones + 1 spare while a 4th computer pairs; bonds kept in NVS. Two links:
-# the computer and a connected phone.
-CONFIG_BT_NIMBLE_MAX_BONDS=7
-# Each bonded HID host subscribes ~5 characteristics (CCCDs): the default 8
-# overflowed with a second bond (computer + phone) and the store's
-# round-robin then deleted the OLDEST bond. Room for all 7.
+# Up to 3 saved computers (trimmed in ble_keyboard.c) + 1 while another pairs;
+# bonds kept in NVS.
+CONFIG_BT_NIMBLE_MAX_BONDS=4
+# Each bonded computer subscribes to ~5 characteristics (CCCDs): the default 8
+# overflowed with a second one and NimBLE then deleted the OLDEST bond.
 CONFIG_BT_NIMBLE_MAX_CCCDS=48
-# The GAP callback saves a trusted phone to NVS on the host task (v0.17.0
-# crashed while a phone paired); 4096 was the default.
+# The GAP callback reads and writes NVS on the host task; 4096 was too tight.
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=7168
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_SECURITY_ENABLE=y

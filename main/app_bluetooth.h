@@ -12,14 +12,6 @@ void app_generator_show(ui_button_cb_t on_back);
 // The Macro Pad page (app_macros.c).
 void app_macros_show(ui_button_cb_t on_back);
 
-// PIN unlock needs a saved device connected (the Bluetooth page's setting).
-bool app_presence_required(void);
-// A saved device is connected over a secure link now.
-bool app_presence_ok(void);
-// From the main loop: in Auto Lock mode, locks and sleeps once no saved
-// device has been connected for a while (unlocked only).
-void app_presence_tick(void);
-
 // Types a, b, c, d one after the other (any may be NULL) on the paired
 // computer, e.g. user name, "\t", password, "\n". Returns a short note for
 // the title bar ("Typed", "No computer connected"...).

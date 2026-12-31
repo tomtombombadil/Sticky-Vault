@@ -2,10 +2,9 @@
 //
 // The Sticky's USB-C port is a USB-UART bridge (CH343), so it cannot act as a
 // USB keyboard; all typing goes over BLE HID (HID over GATT, NimBLE + the
-// esp_hid component). Pairing: the computer (or phone) and the Sticky show
-// the same 6-digit code, the owner clicks Connect there and taps Yes, connect
-// on the Sticky - no typing (LE Secure Connections, numeric comparison,
-// MITM protected; a keyboard-only device types the Sticky's code instead). It is only
+// esp_hid component). Pairing, like any Bluetooth keyboard: the computer shows
+// a 6-digit code and the owner types it on the Sticky, which completes the
+// connection (LE Secure Connections passkey entry, MITM protected). It is only
 // accepted while the owner has opened the pairing window on the Sticky. Up to
 // 3 computers are remembered. Text is typed only to a bonded, encrypted and
 // authenticated connection.
@@ -28,34 +27,23 @@ extern "C" {
 typedef enum {
     BLE_PAIR_NONE = 0,    // still open (or never opened)
     BLE_PAIR_OK,          // paired
-    BLE_PAIR_WRONG_PIN,   // the codes differed (or No was tapped)
+    BLE_PAIR_WRONG_PIN,   // the code typed was not the computer's
     BLE_PAIR_TIMEOUT,     // nobody answered in time
     BLE_PAIR_NO_CODE,     // the device tried to pair without a code (refused)
     BLE_PAIR_STOPPED,     // the device gave up or the link dropped
     BLE_PAIR_NOTHING,     // the window ran out without any device trying
 } ble_pair_result_t;
 
-typedef enum {
-    BLE_CODE_NONE = 0,
-    BLE_CODE_COMPARE,     // both show the code: the owner answers Yes / No on the Sticky
-    BLE_CODE_TYPE_THERE,  // the other device has only a keyboard: type the code there
-} ble_code_kind_t;
-
 typedef struct {
     bool started;
     bool connected;      // a computer is connected
     bool secure;         // ...over a bonded, authenticated, encrypted link
     bool pairing;        // the pairing window is open
-    ble_code_kind_t code_kind;  // a pairing code is up
-    uint32_t code;              // ...this one (6 digits)
-    bool code_answered;         // ...answered Yes, the devices are finishing
+    bool code_wanted;    // a computer shows a code: type it with ble_keyboard_enter_code()
+    bool code_sent;      // ...typed, the devices are finishing
     ble_pair_result_t pair_result;
     uint16_t pairing_left_s;
     bool just_paired;    // a new computer was added since the last pair() call
-    bool pairing_nearby; // the window is for a trusted nearby device (ble_nearby.h)
-    bool pairing_keep;   // ...a connected phone
-    bool nearby_added;   // ...one was added since pair_nearby() opened it
-    bool nearby_full;    // ...or the trusted list was full
     bool typing;
     bool pair_refused_recently;  // a device tried to pair outside the window (last 10 s)
 } ble_keyboard_status_t;
@@ -67,23 +55,11 @@ void ble_keyboard_status(ble_keyboard_status_t *out);
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
 esp_err_t ble_keyboard_pair(bool open);
 
-// The owner's answer to "Does your computer show this code?"
-// (status.code_kind == BLE_CODE_COMPARE).
-esp_err_t ble_keyboard_answer_code(bool yes);
-
-// Opens (or closes) the window for adding a trusted NEARBY phone: it pairs
-// like a computer. `keep`: a connected phone - the pairing stays, the phone
-// stays connected and is never typed to. Else the Sticky keeps only what
-// it needs to recognise the phone's signal (ble_nearby.h) and forgets the
-// pairing. A connected computer steps aside only if both links are busy.
-esp_err_t ble_keyboard_pair_nearby(bool open, bool keep);
+// The 6-digit code the computer shows (while status.code_wanted).
+esp_err_t ble_keyboard_enter_code(uint32_t code);
 
 // Saved computers: their Bluetooth addresses (6 bytes, most significant
 // first) and which one is connected. Returns how many.
-// Forgets a bonded device (address least significant byte first, NimBLE
-// order) and drops its link if connected.
-esp_err_t ble_keyboard_unpair(const uint8_t addr[6], uint8_t addr_type);
-
 int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[BLE_KEYBOARD_MAX_HOSTS]);
 esp_err_t ble_keyboard_forget(int index);
 

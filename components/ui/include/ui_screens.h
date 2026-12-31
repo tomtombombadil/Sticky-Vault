@@ -152,33 +152,30 @@ typedef void (*ui_poll_cb_t)(void);
 // second, outlined, at the bottom left when key2 is not NULL).
 void ui_pair_wait_show(const char *title, const char *heading, const char *body, const char *key,
                        ui_button_cb_t on_key, const char *key2, ui_button_cb_t on_key2, ui_poll_cb_t poll);
-// The pairing code page: the code very large and centred (Tom, 2026-12-17:
-// "show the code large and centered to draw the eye to it"), the question
-// under it, "No" outlined at the bottom left, "Yes" black at the bottom right.
-void ui_pair_code_show(const char *title, const char *code, const char *question, const char *yes,
-                       ui_button_cb_t on_yes, const char *no, ui_button_cb_t on_no, ui_poll_cb_t poll);
+// The pairing code page: the 6 digits the computer shows, typed on the PIN
+// page's keypad. on_submit gets the code once OK is tapped with all 6.
+typedef void (*ui_code_submit_cb_t)(uint32_t code);
+void ui_pair_pin_show(const char *title, const char *prompt, ui_code_submit_cb_t on_submit,
+                      ui_button_cb_t on_cancel, ui_poll_cb_t poll);
 // Changes the waiting page's heading / paragraph (NULL = keep; only redrawn if different).
 void ui_pair_wait_set(const char *heading, const char *body);
 
-// ---- Device pages (ui_bluetooth_screen.c) ----
-// One layout for the Bluetooth page and the Nearby Devices page: a status
-// on the left, up to
-// UI_BT_MAX_HOSTS devices on the right (a tap on one names it, Forget
-// removes it, a black dot marks the one connected / near now), four keys
-// and Home / Back along the bottom.
+// ---- Bluetooth page (ui_bluetooth_screen.c) ----
+// A status on the left, up to UI_BT_MAX_HOSTS computers on the right (a tap on
+// one names it, Forget removes it, a black dot marks the one connected),
+// three keys and Home along the bottom.
 
 #define UI_BT_MAX_HOSTS 3
-#define UI_BT_KEYS      4
+#define UI_BT_KEYS      3
 
 // What the page shows. Strings must stay valid until the next view call.
 typedef struct {
     const char *status;   // a sentence or two
-    const char *passkey;  // "123 456" in big digits while pairing, or NULL
     const char *list_heading;
     size_t host_count;
     const char *host[UI_BT_MAX_HOSTS];  // a line or two each
     bool host_connected[UI_BT_MAX_HOSTS];
-    const char *key[UI_BT_KEYS];        // the four keys' labels
+    const char *key[UI_BT_KEYS];        // the keys' labels
 } ui_bluetooth_view_t;
 
 typedef struct {

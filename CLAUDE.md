@@ -70,207 +70,15 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
-- Nearby Devices (v0.16.0, Connect Phone v0.17.0; Tom, 2026-12-16: "a user can be paired with
-  their PC, and detect their phone in their pocket as a second factor" -
-  replaces v0.10's "a paired computer must be connected"): a page from the
-  Bluetooth page's "Nearby Devices" key. Up to 3 trusted devices
-  (`components/ble/ble_nearby.c`, NVS `nearby`), heard by a passive scan
-  (observer role, 30 ms of every 100 ms, only while unlock needs it or the
-  page is open). A phone changes its address, so "Add a Phone" opens a
-  pairing window (`ble_keyboard_pair_nearby`; a connected computer steps
-  aside): the phone pairs with the passkey like a computer, the Sticky keeps
-  its identity address + IRK, deletes the bond and disconnects; the page
-  then tells the owner to Forget "Sticky Vault" on the phone. Its rotating
-  addresses are resolved with `ble_rpa.c` (Core spec ah(), host-tested
-  against the spec's sample data). "Add From Scan" lists fixed-address
-  devices (watches, tags) heard in the last 30 s. Modes (NVS
-  `unlock`/`presence`): 0 anywhere, 1 PIN only while one was heard in the
-  last 30 s (checked before the PIN, no try counted), 2 + `bsp_secure_sleep`
-  after 15 s unheard while unlocked (was 60; Tom, 2026-12-17: lock soon after the phone leaves). No trusted device = not required (no
-  lock-out); the master password always works. Limits to tell Tom: iPhones
-  advertise all the time; some Android phones / watches only now and then,
-  so they may not count as nearby.
-- **v0.22.0 (Tom, 2026-12-19, v0.21.0 test):** Windows never connected
-  while pairing was open (no connection in the Sticky's log, "Try again"
-  at once), and Tom: "Only one side should confirm the pairing". He chose
-  (card) "Just click Connect on the PC": computers pair with NO code
-  (Just Works, IO cap NoInputNoOutput, MITM off - set only while the
-  computer window is open; otherwise Display + Yes/No + MITM). The gate
-  is the window: a NEW pairing (peer not among the bonds saved when the
-  link connected, `link_t.known`) counts only while the computer window
-  is open, first one only; any other new pairing is deleted at once and
-  the link dropped. Phones keep code comparison. Back to the public
-  address always (v0.21's random static address is erased from NVS).
-  "Add a Phone" drops the phone right after it learns its key, which
-  Android shows as a failed pairing - to redo.
-- Audit fixes (v0.21.0, Tom asked for a full review 2026-12-19): an open
-  vault now locks (secure sleep) after 5 idle minutes on USB power too -
-  before, the cable kept it open forever; a locked Sticky on USB stays on.
-  The Wi-Fi clock sync waits while a pairing or typing is going on (shared
-  radio). A refused deep sleep restarts (the screen and card were already
-  off). The card is unmounted under the SPI lock before sleep.
-- **v0.21.0 - keyboard rewritten (Tom, 2026-12-19: "doesn't work worth
-  crap ... write the code correctly")**. Tom's v0.20 log: after an erase
-  his PC (still holding its old pairing) started a pairing every ~2 s
-  and the Sticky refused each (window closed) - the stale-bond loop.
-  Now: (1) a Sticky with no saved computers uses a random static address
-  kept in NVS (`kbd`/`addr`; `choose_address`), so after any erase the PC
-  sees a new device; one with saved computers on the public address keeps
-  it. (2) The Bluetooth page says "A computer is trying to pair..." when a
-  pairing was refused outside the window (`pair_refused_recently`).
-  (3) The HID database stays esp_hid's (it typed on Tom's PC in v0.15;
-  handles unchanged, pairings stay valid), but key reports are notified
-  by us (`ble_gatts_notify_custom`) to the computer's own link, handles
-  from the Report Reference descriptors (`register_cb` wraps esp_hid's
-  registration callback). Never `esp_hidd_dev_input_set()`: esp_hid
-  tracks only the LAST link and marks "not connected" when any link drops.
-  (4) Two links (`LINKS_MAX` 2): the computer stays connected while
-  another device pairs (v0.20 kicked it; Windows reconnected in a loop).
-  Advertising: none while any link is still securing or a code is up;
-  with a computer connected only in the pairing window. (5) Typing:
-  ready when the keyboard report is on (SUBSCRIBE incl. RESTORE), or a
-  saved computer's link has been secure 300 ms; after a first pairing it
-  waits up to 10 s for the subscribe, then types anyway. One log line per
-  job: reports sent / retried / failed + last error. (6) Housekeeping and
-  start-up run on our own `ble_tick` task (6 KB), not the esp_timer task
-  or esp_hid's 4 KB event task. Flasher (same release): Get the Sticky's
-  log resends `logdump` until it starts, keeps a partial log, and Copy /
-  Download refuse an empty box (Tom got a 0-byte file).
-- **v0.20.0 - the keyboard rebuilt on ESP-IDF's esp_hid_device example**
-  (Tom, 2026-12-17: v0.19's password keys "click but do NOTHING"; told to
-  stop patching and follow a proven reference, as close to stock as
-  possible). ONE Bluetooth link (the computer's, or a phone while it is
-  being added); no advertising while connected; key reports through the
-  stock `esp_hidd_dev_input_set()`; the example's security settings plus
-  `sm_sc_only` and our own owner-confirmed pairing window (the example
-  auto-accepts: never). Cause of "nothing typed": v0.18.4-v0.19 waited for
-  BLE_GAP_EVENT_SUBSCRIBE, which a saved Windows computer never sends again
-  on reconnect (it remembers; NimBLE's CCCD restore didn't fire) - taps
-  waited 10 s and were dropped with no message. Never gate typing on the
-  subscribe event again: only right after a first pairing it waits for it
-  (up to 10 s). The title bar now reports how a job ended ("Typed", "Not
-  typed: no computer connected", `ble_keyboard_on_done` ->
-  `app_type_done`). Every key report is logged by number and result,
-  never its key. Connect Phone is PAUSED (Tom chose, 2026-12-17): linked
-  `nearby` entries become listened-for at start (`ble_nearby_unlink_all`,
-  bonds deleted); the Nearby page has Add a Phone / Add From Scan / mode.
-  During any pairing window a saved computer that reconnects is dropped
-  until the window closes; opening the computer window drops the
-  connected computer. The notes below about two links describe v0.17-v0.19.
-- Three kinds of trusted device (Tom, 2026-12-17: Android user, no phone
-  app wanted, offer all three - "someone out there will refuse to pair
-  this with their phone"): **Connect Phone** (v0.17.0) pairs like a
-  keyboard and STAYS connected (bond kept, `linked` in the `nearby` entry;
-  the Sticky never types to it; present while connected + 2 s grace, so
-  Auto Lock acts within seconds; 2 s supervision timeout asked; on
-  Android the owner turns on "Use on-screen keyboard" once, or the phone
-  hides its own keyboard), **Listen For Phone** (the IRK flow above) and
-  **Add From Scan** (tags, watches). Two links (`LINKS_MAX`,
-  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2`): the computer and a connected
-  phone; a link's role is set once it is secure. No advertising while a
-  link is still new (pairing / securing) - v0.17.0 advertised again at once
-  on connect and Tom's PC pairing broke (Windows asked for the code, the
-  Sticky showed none); fixed v0.18.1. Also v0.18.1 (a phone pairing crashed v0.17.0):
-  `CONFIG_BT_NIMBLE_MAX_CCCDS=48` (default 8 overflowed with 2 HID hosts and
-  the round-robin store deleted the oldest bond) and a 7 KB NimBLE host
-  stack (the GAP callback writes NVS). The boot log names a crash /
-  watchdog / brownout that ended the last run. Reports are notified
-  to the computer's link only (`send_report`, handles from the Report
-  Reference descriptors) - esp_hid's `input_set` sends to whichever link
-  connected last, never use it. One computer at a time (a second one is
-  dropped; a newly paired one takes over).
-- v0.18.2 (Tom's v0.18.1 log): (1) the crash when a phone connected while
-  the PC was: NimBLE's `slave_conn[]` / `g_max_*[]` are indexed by the
-  controller's connection handle and sized MAX_CONNECTIONS + 1; the S3
-  controller numbers links by activity (adv + scan + links), so the phone
-  got handle 3 and `slave_conn[3] = 1` overwrote `ble_gap_update_entries`
-  (crash in `ble_gap_update_timer`). `CONFIG_BT_CTRL_BLE_MAX_ACT` and
-  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` must stay EQUAL (both 5); our own
-  limit is `LINKS_MAX` 2. (2) No advertising while the computer is
-  connected unless a pairing window is open or a Connect Phone is away
-  (`adv_wanted`, re-checked every second): Tom's PC dropped its link
-  ~12-15 s after each connect (reason 520) while the Sticky kept
-  advertising. (3) A saved computer coming back during the phone's window
-  keeps its link if the other one stays free (v0.18.1 kicked it every
-  second, crowding out the phone); a new pairing counts only on the link
-  its code was shown for (`s_pair_conn`). (4) IO capability Display +
-  Yes/No: phones and Windows show the same code as the Sticky (numeric
-  comparison) - the owner taps Codes Match / Codes Differ (the device
-  pages' first two keys) - because with display only Tom's Android phone
-  showed its own code and pairing failed (SM error 4). (5) Connection
-  parameters (`tune_link`, up to 4 tries 5 s apart): the computer 7.5-15 ms,
-  latency 0; a connected phone 30-50 ms, 2 s timeout.
-- v0.18.3 (Tom's v0.18.2 test): Forget left the computer saved -
-  `ble_gap_unpair` returns BLE_HS_EBUSY while advertising or scanning, so
-  never use it: `ble_keyboard_unpair` terminates the link and deletes the
-  store records itself (Forget on both pages). Code comparison: the Sticky
-  beeps and its text says to tap Codes Match AND click Connect on the
-  other device within 30 s (Tom only clicked on the PC; NimBLE's 30 s SM
-  timeout then failed it, status 13). Never auto-accept on the Sticky: its
-  own confirmation is what stops a stranger pairing during the window.
-  Flasher: Web Serial sets RTS off before DTR (both in one call reset the
-  Sticky through the auto-reset circuit when the log or files opened).
-- v0.18.4 (the research in `docs/BLUETOOTH.md` - read it before any BLE
-  change): typing waits until the PC link is secure AND the host has
-  subscribed to the keyboard report (BLE_GAP_EVENT_SUBSCRIBE, incl.
-  RESTORE; `kbd_sub`), +300 ms; a tap while a saved computer reconnects is
-  queued for up to 10 s (`ESP_ERR_NOT_FINISHED` -> "Types when the
-  computer connects"). Advertising: limited-discoverable only while a
-  pairing window is open, otherwise connectable non-discoverable; 20-30 ms
-  while pairing and for 30 s after start / a disconnect, else 100-150 ms.
-  `CONFIG_BT_NIMBLE_SM_LVL=2` (HID characteristics need encryption; 3
-  doesn't compile in IDF 5.4.2's ble_svc_hid.c). `ble_keyboard_unpair`
-  pauses the scan and advertising and calls `ble_gap_unpair` (clears the
-  radio's resolving list), records deleted directly if that fails.
-  `ble_nearby_pause_scan` while typing / unpairing (the pause doesn't count
-  as unheard); the nearby scan accepts radio-resolved identity addresses
-  (types 2 / 3). Not done yet: a fresh random identity address after the
-  bond store is wiped (docs/BLUETOOTH.md item 6).
-- v0.18.5 (Tom, v0.18.4: Windows showed the code with only Connect and he
-  expected to type it): the IO capability is set per window -
-  `ble_keyboard_pair` (computers) Display Only = passkey entry, the owner
-  types the Sticky's code on the PC; `ble_keyboard_pair_nearby` (phones)
-  Display + Yes/No = numeric comparison (Codes Match). NimBLE reads
-  `ble_hs_cfg.sm_io_cap` when each pairing starts. Bonds: 7 = 3 computers (oldest trimmed after a new one) + 3
-  phones + 1 spare; the Bluetooth page lists computers only. A phone app
-  (always-on link + clock) was offered and declined (Tom: no app).
-- v0.18.6 (Tom, v0.18.5: Windows said "Try again" at once, no code):
-  computers are back to Display + Yes/No (numeric comparison) - Windows
-  offers Display + Yes/No, so a display-only Sticky got a code-less (Just
-  Works) pairing, which is refused. (Overturned in v0.22.0: that "Try again" came before any connection.)
-  The screen says "Nothing to type", Connect on the PC + Codes Match here;
-  a refused code-less pairing is explained on the Bluetooth page. Every link
-  event is logged in words (disconnect reasons, security outcome + SM
-  error, connection parameters). Load off core 0 (Bluetooth): the nearby
-  scan uses the radio's duplicate filter, restarted every 5 s (it passed
-  every advertisement up, each AES-checked), and runs only for listened-for
-  devices (not Connect Phones); the touch task runs on core 1; advertising
-  beside a connected computer is 500-700 ms. PC link asks 11.25-15 ms, 5 s
-  timeout; 2 / 4 / 6 keys per interval.
-- Pairing rebuilt (v0.19.0; Tom, 2026-12-17: the v0.18 pairing "doesn't
-  work, is confusing, is WAY harder than it should be ... It should behave
-  like all their other bluetooth devices"; no typing on the Sticky, ideally
-  no typing at all): each step is its own page (`ui_pair_screen.c`,
-  `ui_pair_wait_show`) with fixed keys, driven by `pair_poll` in
-  `main/app_bluetooth.c`: Ready to pair (Cancel) -> the code page
-  (`ui_pair_code_show`: the code alone, 120 px, centred, then "Does this
-  code match the one on the computer?", keys "No, don't connect" |
-  "Yes, connect" - Tom's exact words, 2026-12-17) -> Pairing... -> "Paired"
-  and nothing else (Done) or Not paired with the reason (Try Again / Done).
-  The Bluetooth page's keys never change (Pair with Computer, Keyboard, Typing,
-  Nearby Devices); Connect Phone / Listen For Phone use the same pages.
-  IO capability Display + Yes/No for every window (numeric comparison with
-  Windows and Android; a keyboard-only device gets a code to type there).
-  Never Keyboard Only (Tom refused typing on the Sticky) and never Display
-  Only (Windows then pairs code-less). `ble_keyboard_answer_code`,
-  `status.code_kind / code / code_answered / pair_result`. Never auto-accept.
-  One pairing at a time (Tom: "Make sure the same code is not offered to
-  other nearby devices ... Another device connecting would be
-  catastrophic"): once a code is up for one link, other pairings are
-  refused, other new links dropped, advertising stops, and the window
-  closes after that one pairing whatever the outcome. The code font
-  `components/ui/ui_font_code_120.c` is digits + space only (Montserrat
-  SemiBold, OFL, via lv_font_conv).
+- An open vault locks (secure sleep) after 5 idle minutes on USB power too;
+  a locked Sticky on USB stays on. The Wi-Fi clock sync waits while a pairing
+  or typing is going on (shared radio). A refused deep sleep restarts (the
+  screen and card were already off). The card is unmounted under the SPI lock
+  before sleep.
+- No device-nearby second factor for now: Nearby Devices / Connect Phone /
+  "PIN Unlock Near Device" (v0.10 - v0.22) were taken out in v0.23.0 (Tom,
+  2026-12-31) to get back to clean Bluetooth code. They may come back later,
+  one at a time; the last version is in git (`git show 61d4553`).
 - Every tap clicks (Tom, 2026-12-17: "Every tap needs to provide
   feedback"): the touch task calls `ui_key_click()` the moment a tap is
   queued; screens never click themselves (only `ui_page_step` for Up /
@@ -328,40 +136,69 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   managed_components/lvgl <out>` renders the screens with the same rules.
   Re-render and look after any screen change.
 
-## Bluetooth keyboard (v0.8.0)
-- Read `docs/BLUETOOTH.md` (Windows / Android / NimBLE pitfalls, researched
-  2026-12-17) before changing any Bluetooth code, and keep it current.
+## Bluetooth keyboard (v0.8.0, pairing v0.23.0)
+- **The PC used for the hardware tests of v0.15 - v0.22 (2026-12-16 to 19)
+  had bad Bluetooth** (Tom, 2026-12-31). Dropped links, "Try again" with no
+  connection and other Windows behaviour from those tests prove nothing about
+  Windows or the Sticky. Don't bring back a workaround from that time without
+  seeing the problem on a good PC. Crashes found then were real.
+- Read `docs/BLUETOOTH.md` before changing any Bluetooth code, and keep it
+  current.
 - `components/ble`: `ble_keyboard.c` (NimBLE + esp_hid, HID report ID 1,
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
-- Security: LE Secure Connections with a code (MITM): numeric comparison
-  (both screens show it, the owner confirms on both), or passkey entry
-  from a keyboard-only device; bonding. Computers: Just Works since
-  v0.22.0 (Tom's choice), only inside the window. Pairing is
-  refused unless a pairing page's 2-minute window is open
-  (`ble_keyboard_pair`); Cancel closes it. Text is typed only over a
-  bonded + encrypted + authenticated link; an unsecured link is dropped
-  after 20 s. Max 3 computers (oldest dropped). The typed copy is wiped after
-  typing and by the wipe hook; never log what is typed.
+- **Pairing (Tom, 2026-12-31): the person holding the Sticky makes the
+  connection.** The computer shows a 6-digit code, the owner types it on the
+  Sticky's keypad (the unlock keypad) and taps OK; nothing to confirm on the
+  computer. That is IO capability Keyboard Only (passkey entry, MITM), set
+  once and never switched. Not code comparison (Windows then needs a click
+  too - Tom refused confirming on both sides) and never Just Works (no code:
+  anyone nearby could pair).
+  Pages (`ui_pair_screen.c`, driven by `pair_poll` in
+  `main/app_bluetooth.c`): Ready to pair -> the code keypad
+  (`ui_pair_pin_show`) -> Pairing... -> "Paired" and nothing else, or Not
+  paired with the reason (Try Again / Done). Keys never change meaning.
+- Security: LE Secure Connections only, bonding. Pairing is refused unless
+  the 2-minute window is open (`ble_keyboard_pair`); Cancel closes it. One
+  pairing at a time: once a code is wanted for one link other pairings are
+  refused and advertising stops, and the window closes after that one
+  pairing whatever the outcome. A pairing without a code is deleted. Text is
+  typed only over a bonded + encrypted + authenticated link; an unsecured
+  link is dropped after 20 s. Max 3 computers (oldest dropped). The typed
+  copy is wiped after typing and by the wipe hook; never log what is typed,
+  nor a pairing code. Nor how many keys a short job had (Tom, 2026-12-31): 64 or
+  fewer logs no count, time or report number, and no start line (`log_job`);
+  longer ones a range (65 to 512, over 512) and the speed.
+- Address: a Sticky with no saved computers makes a random static address
+  (NVS `kbd`/`addr`, `choose_address`), so after an erase a computer sees a
+  new device instead of retrying its old pairing. Changing the address
+  breaks saved pairings.
+- Key reports are notified by us (`ble_gatts_notify_custom`) to the
+  computer's own link. Never `esp_hidd_dev_input_set()`: esp_hid tracks only
+  the last link. Two links (`LINKS_MAX`): a computer stays connected while
+  another pairs. `CONFIG_BT_CTRL_BLE_MAX_ACT` and
+  `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` must stay EQUAL (a NimBLE table is
+  indexed by connection handle; v0.18.1 crashed).
+- Advertising: none while a link is securing or a code is wanted; with a
+  computer connected only in the pairing window. Discoverable only in the
+  window.
+- Forget: `ble_gap_unpair` refuses while advertising, so advertising is
+  stopped around it.
+- Typing: ready when the computer turned the keyboard report on (SUBSCRIBE,
+  incl. RESTORE), or a saved computer's link has been secure 300 ms; right
+  after a first pairing it waits up to 10 s, then types anyway. Never skip a
+  key release; every job starts and ends with all keys up. An early tap is
+  queued ("Types when the computer connects"). The title bar says how a job
+  ended (`ble_keyboard_on_done` -> `app_type_done`).
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
   when they differ. Type notes ("Typed", "No computer connected") go in the
   title bar (`ui_bar_note`).
-- Device names (v0.15.2, Tom: "Work PC", "My Phone"...): tap a saved
+- Device names (v0.15.2, Tom: "Work PC"...): tap a saved
   device's row to name it (our key grid, 20 characters, printable ASCII).
   NVS namespace `btnames`, key = the address as 12 hex digits; removed on
   Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
-- Reliable typing (v0.15.3, Tom's first test: the first Type repeated the
-  last letter ~100 times - a lost key release - and hung): reports go no
-  faster than the connection interval, a failed report is retried (never
-  skip a release while the link lasts), each job starts and ends with "all
-  keys up", typing waits 1.5 s after a link becomes secure, and NimBLE has
-  24 msys-1 buffers. Speed (v0.18.2, Tom: v0.18.1 was "like watching paint
-  dry"): a key's press and release are queued together, then one
-  connection interval (1, 2 or 4 keys per interval as it is <16, <32 or
-  longer ms); Slow = 60 ms gaps. The log says "typed N keys in M ms (K a
-  second, link interval I ms)" - counts only, never what was typed.
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
@@ -457,6 +294,11 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
 ## Toolchain
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
+- Building on Windows: git's line-ending conversion makes the LVGL download
+  fail its hash check ("component lvgl is corrupted"). Set
+  `$env:GIT_CONFIG_COUNT=1; $env:GIT_CONFIG_KEY_0="core.autocrlf";
+  $env:GIT_CONFIG_VALUE_0="false"` before `idf.py build`, and delete
+  `managed_components/lvgl` and the ComponentManager cache if it already failed.
 - CI (`.github/workflows/build.yml`) installs ESP-IDF from GitHub (cached;
   not the Docker image - Docker Hub rate limits failed builds) and builds
   every push, and keeps the
@@ -479,5 +321,6 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   Keep its "What this build does" list current with each change.
 - "The Sticky's log" on the flasher page (2026-12-17): Web Serial view of
   everything the firmware prints, with Copy - ask Tom for it when
-  something fails on his hardware. So logs must never hold secrets.
+  something fails on his hardware (or read it over the COM port with
+  `logdump` when the Sticky is plugged into this PC). So logs must never hold secrets.
 - Bump `VERSION` (semantic versioning) with every firmware change on main.
