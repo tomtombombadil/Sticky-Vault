@@ -191,6 +191,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   key release; every job starts and ends with all keys up. An early tap is
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
+- Key order (`press_key`): Shift (Ctrl...) down, key down, key up, Shift up,
+  one report per connection interval, as a precaution for slow apps and remote
+  desktops. Tom saw "User Name" arrive as "User name" once in Notepad
+  (2026-12-31); before this change 27 of 27 were right in a plain text box, so
+  lost Shift is not proven. Notepad 11 has an Autocorrect setting: check it.
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
   when they differ. Type notes ("Typed", "No computer connected") go in the

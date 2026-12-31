@@ -1000,6 +1000,26 @@ static void finish_job(const char *note)
     if (!cancelled && note) done(note);
 }
 
+// One key as a person presses it: Shift (Ctrl...) down, key down, key up, Shift
+// up, each in its own connection interval. Press and release used to go out
+// together, so Shift could be up again before the computer looked at it.
+// Everything is let go even after a failed report.
+static bool press_key(uint16_t h, keystroke_t ks, TickType_t gap)
+{
+    bool ok = true;
+    if (ks.mod != 0) {
+        ok = send_keys(h, ks.mod, 0);
+        vTaskDelay(gap);
+    }
+    ok = ok && send_keys(h, ks.mod, ks.usage);
+    vTaskDelay(gap);
+    if (ks.mod != 0) {
+        ok = send_keys(h, ks.mod, 0) && ok;
+        vTaskDelay(gap);
+    }
+    return send_keys(h, 0, 0) && ok;
+}
+
 // How a job went, without giving a password's length away (Tom, 2026-12-31;
 // the log is also kept unencrypted on the card). LOG_SHORT_KEYS or fewer: no
 // count, time or number of reports - each of them tells the length - and no
@@ -1058,10 +1078,8 @@ static void type_task(void *arg)
             continue;
         }
         const uint32_t itvl = interval_ms(h);
-        // A key = press + release, then one connection interval (2 keys per
-        // interval when it is 16 ms or more); Typing Slow = 60 ms gaps.
+        // One report per connection interval; Typing Slow = 60 ms apart.
         const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
-        const size_t per_gap = s_slow ? 1 : itvl >= 16 ? 2 : 1;
         memset(&s_stats, 0, sizeof s_stats);
         const int64_t t0 = esp_timer_get_time();
         size_t sent = 0;
@@ -1073,13 +1091,15 @@ static void type_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
                 continue;
             }
-            const bool media = ks.mod == KEY_MEDIA_MOD;
-            ok = media ? send_media(h, ks.usage) : send_keys(h, ks.mod, ks.usage);
-            if (media || s_slow) vTaskDelay(media ? pdMS_TO_TICKS(itvl > 20 ? itvl : 20) : gap);
-            const bool up = media ? send_media(h, 0) : send_keys(h, 0, 0);  // always let go
-            ok = ok && up;
+            if (ks.mod == KEY_MEDIA_MOD) {
+                ok = send_media(h, ks.usage);
+                vTaskDelay(gap);
+                ok = send_media(h, 0) && ok;  // always let go
+            } else {
+                ok = press_key(h, ks, gap);
+            }
+            vTaskDelay(gap);
             sent++;
-            if (sent % per_gap == 0 || media) vTaskDelay(gap);
         }
         if (!ok && link_alive(h)) {
             send_keys(h, 0, 0);
