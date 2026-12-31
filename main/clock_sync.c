@@ -225,7 +225,7 @@ void clock_sync_tick(void)
     // pairing is going on or text is being typed. Look again in 30 s.
     ble_keyboard_status_t bt;
     ble_keyboard_status(&bt);
-    if (bt.pairing || bt.code_kind != BLE_CODE_NONE || bt.typing) {
+    if (bt.pairing || bt.code_wanted || bt.typing) {
         s_next_us = t + 30LL * 1000 * 1000;
         return;
     }

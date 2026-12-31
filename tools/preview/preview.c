@@ -112,13 +112,12 @@ static void bt_view(ui_bluetooth_view_t *v)
     v->key[0] = "Pair with\nComputer";
     v->key[1] = "Keyboard\nUS";
     v->key[2] = "Typing\nNormal";
-    v->key[3] = "Nearby\nDevices";
     v->list_heading = "No saved computers";
     switch (s_bt_case) {
     case 0:
         v->status = "Tap Pair with Computer to use the Sticky as a keyboard: it types passwords and 2FA codes for you.";
         break;
-    case 1:
+    default:
         v->status = "Connected to Work PC. Ready to type.";
         v->list_heading = "Saved computers: tap one to name it";
         v->host_count = 2;
@@ -128,32 +127,10 @@ static void bt_view(ui_bluetooth_view_t *v)
         v->key[1] = "Keyboard\nGerman";
         v->key[2] = "Typing\nSlow";
         break;
-    // The Nearby Devices page.
-    case 2:
-        v->status = "Add your phone or a tag, then the PIN can unlock the Sticky only while it is nearby.";
-        v->list_heading = "No trusted devices yet";
-        v->key[0] = "Add a\nPhone";
-        v->key[1] = "Add From\nScan";
-        v->key[2] = "PIN Unlock\nAnywhere";
-        v->key[3] = NULL;
-        break;
-    default:
-        v->status = "The PIN works only while a trusted device is nearby, and the Sticky locks itself "
-                    "15 seconds after they are all gone. The master password always works.";
-        v->list_heading = "Trusted devices: tap one to name it";
-        v->host_count = 3;
-        v->host[0] = "My Phone\nHeard under a minute ago";
-        v->host_connected[0] = true;
-        v->host[1] = "Key Tag\nNear now";
-        v->host_connected[1] = true;
-        v->host[2] = "My Watch\nHeard 12 min ago";
-        v->key[0] = "Add a\nPhone";
-        v->key[1] = "Add From\nScan";
-        v->key[2] = "Near Device\n+ Auto Lock";
-        v->key[3] = NULL;
-        break;
     }
 }
+
+static void on_code(uint32_t code) { (void)code; }
 
 static bool fake_clock(int64_t *now)
 {
@@ -293,42 +270,36 @@ int main(int argc, char **argv)
     shot(dir, "qr_wifi");
 
     static const ui_bluetooth_actions_t bt = {
-        .title = "Bluetooth", .view = bt_view, .key = {on_button, on_button, on_button, on_button},
+        .title = "Bluetooth", .view = bt_view, .key = {on_button, on_button, on_button},
         .forget = on_select, .rename = on_select, .back_label = "Home", .on_back = on_button};
-    static const ui_bluetooth_actions_t near = {
-        .title = "Nearby Devices", .view = bt_view, .key = {on_button, on_button, on_button, NULL},
-        .forget = on_select, .rename = on_select, .back_label = "Back", .on_back = on_button};
-    for (s_bt_case = 0; s_bt_case < 4; s_bt_case++) {
-        static const char *names[] = {"bluetooth_new", "bluetooth_hosts", "nearby_new", "nearby_devices"};
-        ui_bluetooth_screen_show(s_bt_case < 2 ? &bt : &near);
-        shot(dir, names[s_bt_case]);
+    for (s_bt_case = 0; s_bt_case < 2; s_bt_case++) {
+        ui_bluetooth_screen_show(&bt);
+        shot(dir, s_bt_case == 0 ? "bluetooth_new" : "bluetooth_hosts");
     }
 
-    // The pairing pages (v0.19.0), each step its own page.
+    // The pairing pages, each step its own page.
     ui_pair_wait_show("Pair with Computer", "Ready to pair",
                       "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
-                      "Sticky Vault.\n\nPairing mode ends in 120 seconds.", "Cancel", on_button, NULL, NULL, NULL);
+                      "Sticky Vault. It then shows a code to type here.\n\nPairing mode ends in 120 seconds.",
+                      "Cancel", on_button, NULL, NULL, NULL);
     shot(dir, "pair_ready");
-    ui_pair_code_show("Pair with Computer", "482 913", "Does this code match the one on the computer?",
-                      "Yes, connect", on_button, "No, don't connect", on_button, NULL);
+    ui_pair_pin_show("Pair with Computer", "Type the code shown on the computer", on_code, on_button, NULL);
+    shot(dir, "pair_code_empty");
+    scr = lv_screen_active();
+    pad = lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 1);
+    for (uint32_t id = 0; id < 6; id++) {
+        lv_buttonmatrix_set_selected_button(pad, id);
+        lv_obj_send_event(pad, LV_EVENT_VALUE_CHANGED, NULL);
+    }
     shot(dir, "pair_code");
-    ui_pair_wait_show("Pair with Computer", "Pairing...",
-                      "If the computer still shows the code, click Connect (or Pair) on it.", "Cancel",
-                      on_button, NULL, NULL, NULL);
+    ui_pair_wait_show("Pair with Computer", "Pairing...", "", "Cancel", on_button, NULL, NULL, NULL);
     shot(dir, "pair_finishing");
     ui_pair_wait_show("Pair with Computer", "Paired", "", "Done", on_button, NULL, NULL, NULL);
     shot(dir, "pair_done");
     ui_pair_wait_show("Pair with Computer", "Not paired",
-                      "The code was not confirmed on both the computer and the Sticky within 30 seconds.", "Done",
-                      on_button, "Try Again", on_button, NULL);
+                      "That was not the code on the computer, so nothing was paired. Each try gets a new code.",
+                      "Done", on_button, "Try Again", on_button, NULL);
     shot(dir, "pair_failed");
-
-    ui_message_screen_show2("Device Needed",
-                            "The PIN unlocks the Sticky only while one of your trusted devices is nearby, "
-                            "and none is heard.\n\nBring your phone close, check its Bluetooth is on, wait "
-                            "a moment, then try again.",
-                            "Try Again", on_button, "Master Password", on_button);
-    shot(dir, "device_needed");
 
     static const char *const macros[] = {"Sign Off", "Out of Office", "Home Address", "Meeting Link",
                                          "Dated Notes", "Command Prompt", "Wi-Fi Details", "Network Check",

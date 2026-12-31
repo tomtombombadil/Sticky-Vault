@@ -12,7 +12,6 @@
 #include <time.h>
 
 #include "ble_keyboard.h"
-#include "ble_nearby.h"
 #include "bsp_sticky.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -99,7 +98,6 @@ void app_main(void)
         ESP_LOGE(TAG, "screen did not start");
     }
     log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
-    ble_nearby_init();
     ble_keyboard_on_done(app_type_done);
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
@@ -152,7 +150,6 @@ void app_main(void)
         }
         up_was = up;
         down_was = down;
-        app_presence_tick();
         log_ring_tick();
         clock_sync_tick();
 

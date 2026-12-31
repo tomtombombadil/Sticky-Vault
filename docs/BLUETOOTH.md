@@ -1,9 +1,13 @@
 # Bluetooth on the Sticky: what works, what bites
 
 A practical guide for the Sticky Vault's Bluetooth LE keyboard (HID over GATT)
-on Windows PCs and Android phones, with NimBLE on the ESP32-S3 (ESP-IDF
-v5.4.2). Written 2026-12-17 after the v0.17 - v0.18 hardware tests. Each
-point says how sure it is:
+on Windows PCs, with NimBLE on the ESP32-S3 (ESP-IDF v5.4.2). Written
+2026-12-17, corrected 2026-12-31.
+
+**The PC used for the tests of 2026-12-16 to 19 had bad Bluetooth.** What was
+"measured" on it has been taken out. Parts about phones describe features
+removed in v0.23.0, kept for when they come back. Each point says how sure it
+is:
 
 - **[source]** checked in the NimBLE / ESP-IDF v5.4.2 source we build with
   (`esp-nimble` commit `0225775`, the submodule of IDF v5.4.2).
@@ -15,52 +19,29 @@ point says how sure it is:
 
 ## 1. Pairing method and IO capabilities
 
-| Sticky IO cap | Windows (KeyboardDisplay) | Android (DisplayYesNo / KeyboardDisplay) |
-|---|---|---|
-| NoInputNoOutput | Just Works (one click, no code) | Just Works |
-| DisplayOnly | Passkey: Windows asks you to type the Sticky's code | Passkey entry; some phones show their own code instead and fail (Tom's phone, SM error 4) |
-| **DisplayYesNo (ours)** | **Numeric comparison**: both show the same code, confirm on both | **Numeric comparison** |
+| Sticky IO cap | What Windows does |
+|---|---|
+| **KeyboardOnly (ours, v0.23.0)** | **Passkey entry**: Windows shows a code, the owner types it on the Sticky |
+| DisplayYesNo | Numeric comparison: both show a code, confirm on BOTH |
+| DisplayOnly | Passkey entry the other way: type the Sticky's code in Windows |
+| NoInputNoOutput | Just Works: no code, no protection |
 
-- [spec] With LE Secure Connections and both sides able to show a code and
-  answer yes/no, the method is numeric comparison. Both sides must confirm
-  **within the 30 s Security Manager timeout**, counted from the start of
-  pairing - not from when the code appears. A missed tap on either side ends
-  in SM timeout / "try connecting your device again".
-- Just Works is what the popular Arduino `ESP32-BLE-Keyboard` libraries use
-  and why they "just pair". For a device that types passwords it is not good
-  enough (no protection against a man in the middle while pairing). Keep
-  MITM + Secure Connections only; the owner-opened pairing window plus the
-  code comparison is the protection.
-- [spec] Microsoft: accessories should support Secure Connections and never
-  accept an encryption key under 8 octets; use the largest (16). NimBLE with
+- [source] With our side KeyboardOnly, NimBLE's responder table
+  (`ble_sm_sc_resp_ioa` in `ble_sm_sc.c`) gives BLE_SM_IOACT_INPUT for every
+  peer that has a display or a keyboard, and no code only for a peer with
+  neither. That last one is refused (`on_enc_change`).
+- Tom, 2026-12-31: one side confirms, and it is the person holding the
+  Sticky. With numeric comparison Windows always needs its own click, so the
+  code is typed on the Sticky, like on any Bluetooth keyboard. A stranger's
+  computer that connects in the window shows its code on its own screen.
+- [spec] The Security Manager gives up 30 s after the last pairing message,
+  so the code has to be typed within about 30 s.
+- Just Works is what popular Arduino keyboard libraries use. Not for a device
+  that types passwords.
+- [spec] Microsoft: support Secure Connections, 16-octet keys. NimBLE with
   `sm_sc_only = 1` does this.
-- [measured, Tom's Windows PC, 2026-12-17] DisplayOnly on the Sticky
-  (v0.18.5) did NOT give Windows' "type the code" box: Windows answered
-  "Try again" at once, with no code anywhere - it paired as Just Works
-  (Windows offered DisplayYesNo for this pairing), which the Sticky
-  refuses. So the table's DisplayOnly row is wrong for Windows' Settings
-  pairing: keep DisplayYesNo for computers too. Windows then shows the code
-  with a Connect button - nothing to type; the Sticky's screen must say so.
-- [measured, Tom's PC + Sticky log, 2026-12-19] The entry above was a
-  guess, and probably wrong: in v0.21.0 Windows also said "Try again" at
-  once, and the Sticky's log showed Windows had NOT connected at all - so
-  that answer comes before any pairing and says nothing about the IO
-  capability. v0.15 (Display Only, public address) paired with this same
-  PC by typing the Sticky's code there. Tom wants one side to confirm and
-  chose one click on the PC: v0.22.0 pairs computers Just Works (no code),
-  only inside the Sticky's pairing window (a new pairing outside it is
-  deleted at once), and goes back to the public address (v0.21's random
-  static address was the one new thing when Windows stopped connecting).
-- [v0.19.0] The comparison is its own page on the Sticky: the code big and
-  centred, "Does this code match the one on the computer?", No, don't
-  connect / Yes, connect - like pairing two phones. Only one device can be
-  pairing: once its code is up, other pairings are refused, other new
-  links dropped and advertising stopped. A numeric-comparison code comes
-  from that link's own key exchange (both sides' public keys and nonces),
-  so it is new each time and no other device would show it. Tom refused typing on the Sticky (Keyboard Only), and
-  Display Only gives Windows no PIN box (code-less pairing, refused).
-- Never auto-accept the comparison on the Sticky. Beep and show clear text
-  ("Does this code match the one on the computer?").
+- One device pairs at a time: once a code is wanted, other pairings are
+  refused and advertising stops.
 
 ## 2. GATT security level: let the HID service demand encryption
 
@@ -74,10 +55,8 @@ point says how sure it is:
   The normal flow is: host reads the Report Map, gets "Insufficient
   Authentication", and starts pairing / encryption itself. That is how
   Windows and Android expect a keyboard to behave.
-- Recommendation: `CONFIG_BT_NIMBLE_SM_LVL=3` (authenticated + encrypted;
-  level 4 is not handled by `ble_svc_hid.c`'s `#if`). Attribute handles do
-  not change, so existing pairings stay valid. [test] Pair a PC and the phone
-  again after the change to be sure.
+- We use `CONFIG_BT_NIMBLE_SM_LVL=2` (3 doesn't compile in IDF 5.4.2's
+  `ble_svc_hid.c`); `ble_keyboard.c` itself refuses unauthenticated links.
 
 ## 3. Bonds that only one side still has (stale bonds)
 
@@ -96,11 +75,7 @@ Two cases, both look like "it won't connect":
      old entry is harmless. [reported] Windows caches LE devices by address
      (Microsoft Q&A: `FromBluetoothAddressAsync` returns null after unpair
      until the address changes).
-   - **Done in v0.21.0** (`choose_address` in `ble_keyboard.c`). Seen on
-     Tom's PC (log, 2026-12-19): after an erase Windows started a new
-     pairing every ~2 s on its own (numeric comparison, action 4) and the
-     Sticky refused each because the window was closed. The Bluetooth page
-     now says so.
+   - **Done in v0.21.0** (`choose_address` in `ble_keyboard.c`).
 2. **The PC/phone forgot, the Sticky did not.** [source] NimBLE raises
    `BLE_GAP_EVENT_REPEAT_PAIRING`; returning `RETRY` after deleting the old
    bond lets it pair again. We allow that only while the pairing window is
@@ -142,9 +117,7 @@ Two cases, both look like "it won't connect":
   Outside the window advertise **connectable but non-discoverable**
   (`disc_mode = NON`, no discoverable flag) so saved PCs and phones can
   reconnect but Windows' *Add a device* and Android's *Pair new device* don't
-  list a Sticky that will refuse them. [test] Today the Sticky advertises
-  general-discoverable all the time; adding it in Windows while the window is
-  closed is a sure "try connecting your device again".
+  list a Sticky that will refuse them.
 - Reconnection speed: [reported] Apple's QA1931 (the only published numbers)
   - 20 ms for the first 30 s, then 152.5 ms / 211.25 ms / 318.75 ms ... Do a
   fast burst (20-30 ms for 30 s) after boot, wake and every disconnect, then
@@ -156,9 +129,7 @@ Two cases, both look like "it won't connect":
   last AD element). Only during the window.
 - Don't advertise while a link is still pairing / securing (v0.17 broke
   Windows pairing that way) - keep.
-- Advertising while a PC is connected: only when a second link is really
-  wanted. Keep the rule from v0.18.2 [test - Tom's PC dropped with 520 while
-  we advertised; not confirmed to be the cause].
+- Advertising while a PC is connected: only in the pairing window.
 
 ## 6. Typing: when is the PC really listening?
 
@@ -301,20 +272,9 @@ Two cases, both look like "it won't connect":
 - [CircuitPython issue 10739: ESP32-S3 HID won't reconnect until Windows forgets it](https://github.com/adafruit/circuitpython/issues/10739)
 - [morserino32-trainer: Windows drivers raise DTR and RTS on open](https://github.com/cdaller/morserino32-trainer)
 
-## v0.20.0: rebuilt on ESP-IDF's esp_hid_device example
+## Subscriptions after a reconnect
 
-- Typing must not wait for BLE_GAP_EVENT_SUBSCRIBE. A bonded Windows host
-  writes the keyboard report's CCCD once, at the first pairing, and never
-  again on reconnects; NimBLE is supposed to restore it from its store
-  (reason RESTORE) but on Tom's PC it didn't (stored under the address the
-  PC used then - Windows uses changing private addresses), so v0.18.4 -
-  v0.19.0 dropped every tap after 10 s. `ble_gatts_notify_custom` /
-  `esp_hidd_dev_input_set` send whatever NimBLE's CCCD state is, and the
-  host accepts them. Only right after a first pairing does the Sticky wait
-  for the subscribe (Windows is still loading the keyboard driver).
-- One link, as the example: `esp_hidd_dev_input_set` notifies the link that
-  connected last, so a second link (Connect Phone) would steal the key
-  reports. Connect Phone is paused.
-- Logged: every connect / disconnect (reason in words), security outcome,
-  connection parameters, MTU, subscribe, each key report's number and
-  result (never the key), failed notifications (BLE_GAP_EVENT_NOTIFY_TX).
+On a good PC (log of 2026-12-31, v0.21.0) NimBLE restores a saved computer's
+subscriptions as soon as the link is encrypted ("keyboard reports on
+(remembered)"). `ble_gatts_notify_custom` sends whatever that state is, so a
+saved computer is also typed to 300 ms after its link is secure.
