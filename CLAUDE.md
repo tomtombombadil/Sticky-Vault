@@ -81,6 +81,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
   before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
   not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.
+  It locks when the phone leaves (v0.27.0, `main/phone_away.c`, NVS `lock`/`phone`): by
+  signal strength, as the link held all through Tom's house; the limits come from his
+  walk, which is the host test. Only if the phone was near since the unlock.
   The phone app can lock it too (byte 2 to the answer characteristic, only from a
   device registered as running the app; Tom: pulled into a meeting). Lock only, never
   unlock that way.

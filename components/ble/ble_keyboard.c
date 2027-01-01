@@ -939,6 +939,9 @@ static void app_ready(uint16_t h)
 // How strong the phone's signal is here, for locking when it leaves: the link itself
 // held from the 2nd floor to the basement (Tom, 2027-01-01). Averaged over about 5 s;
 // a log line when it moved by 4 dB, at most every 5 s.
+static volatile int s_signal;
+int ble_keyboard_phone_signal(void) { return s_signal; }
+
 static void signal_tick(int64_t now)
 {
     static uint16_t was = BLE_HS_CONN_HANDLE_NONE;
@@ -951,10 +954,15 @@ static void signal_tick(int64_t now)
     }
     unlock();
     int8_t rssi;
-    if (h == BLE_HS_CONN_HANDLE_NONE || ble_gap_conn_rssi(h, &rssi) != 0 || rssi == 127) return;
+    if (h == BLE_HS_CONN_HANDLE_NONE || ble_gap_conn_rssi(h, &rssi) != 0 || rssi == 127) {
+        was = BLE_HS_CONN_HANDLE_NONE;
+        s_signal = 0;
+        return;
+    }
     const bool fresh = h != was;
     was = h;
     avg16 = fresh ? rssi * 16 : avg16 + (rssi * 16 - avg16) / 4;
+    s_signal = avg16 / 16;
     const int moved = avg16 > told ? avg16 - told : told - avg16;
     if (fresh || (moved >= 4 * 16 && now - told_at >= 5 * 1000000LL)) {
         told = avg16;

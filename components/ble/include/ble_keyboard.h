@@ -96,6 +96,8 @@ typedef void (*ble_keyboard_lock_cb_t)(void);
 void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb);
 // What the app shows: locked or not. Call at every change.
 void ble_keyboard_tell_locked(bool locked);
+// The phone's signal here in dBm, averaged over a few seconds; 0 = not connected.
+int ble_keyboard_phone_signal(void);
 
 // The phone app's test: logs the numbers so far; forgets which devices run it.
 void ble_app_test_report(void);

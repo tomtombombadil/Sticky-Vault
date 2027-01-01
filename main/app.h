@@ -17,6 +17,9 @@ void app_lock(void);
 // The Auto-Lock setting (on USB power): this long without a tap, 0 = never.
 int64_t app_auto_lock_us(void);
 
+// Once a second from the main loop: true = the phone has left, lock (phone_away.h).
+bool app_phone_left(void);
+
 // UTC now from the RTC; false if the clock was never set.
 bool app_clock_now(int64_t *now);
 

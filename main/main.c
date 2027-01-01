@@ -224,6 +224,16 @@ void app_main(void)
         if (last_button > last_activity) {
             last_activity = last_button;
         }
+        static int64_t phone_at;
+        if (now - phone_at >= 1000 * 1000LL) {
+            phone_at = now;
+            if (app_phone_left()) {
+                ESP_LOGI(TAG, "the phone left: locking");
+                bsp_buzzer_tone(1000, 60);
+                lock_up();
+                cleared = esp_timer_get_time();
+            }
+        }
         ble_keyboard_tell_locked(!vault_is_unlocked());
         // Picked up from the desk: the 5 minutes on battery start now.
         const bool usb = bsp_external_power();

@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "kdbx.h"
+#include "phone_away.h"
 #include "nvs.h"
 #include "totp.h"
 #include "ui_display.h"
@@ -530,6 +531,13 @@ static const struct {
 #define IDLE_CHOICES (sizeof k_idle / sizeof k_idle[0])
 #define LOCK_NS "lock"
 static size_t s_idle = 1;
+// When the phone with the app leaves (Tom, 2027-01-01).
+static const struct {
+    int limit;
+    const char *name;
+} k_away[] = {{AWAY_ROOM_DBM, "Leaves the room"}, {AWAY_FLOOR_DBM, "Leaves the floor"}, {0, "Off"}};
+#define AWAY_CHOICES (sizeof k_away / sizeof k_away[0])
+static size_t s_away;
 
 static void load_idle(void)
 {
@@ -538,12 +546,14 @@ static void load_idle(void)
     loaded = true;
     nvs_handle_t nvs;
     uint16_t minutes;
+    uint8_t away;
     if (nvs_open(LOCK_NS, NVS_READONLY, &nvs) != ESP_OK) return;
     if (nvs_get_u16(nvs, "minutes", &minutes) == ESP_OK) {
         for (size_t i = 0; i < IDLE_CHOICES; i++) {
             if (k_idle[i].minutes == minutes) s_idle = i;
         }
     }
+    if (nvs_get_u8(nvs, "phone", &away) == ESP_OK && away < AWAY_CHOICES) s_away = away;
     nvs_close(nvs);
 }
 
@@ -553,6 +563,8 @@ int64_t app_auto_lock_us(void)
     return k_idle[s_idle].minutes * 60 * 1000000LL;
 }
 
+static void show_auto_lock(void);
+
 static void pick_idle(size_t index)
 {
     s_idle = index;
@@ -561,15 +573,48 @@ static void pick_idle(size_t index)
         if (nvs_set_u16(nvs, "minutes", k_idle[index].minutes) == ESP_OK) nvs_commit(nvs);
         nvs_close(nvs);
     }
-    show_home();
+    show_auto_lock();
+}
+
+static void pick_away(size_t index)
+{
+    s_away = index;
+    nvs_handle_t nvs;
+    if (nvs_open(LOCK_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u8(nvs, "phone", (uint8_t)index) == ESP_OK) nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    show_auto_lock();
+}
+
+bool app_phone_left(void)
+{
+    static phone_away_t state;
+    load_idle();
+    return phone_away_step(&state, vault_is_unlocked(), ble_keyboard_phone_signal(), k_away[s_away].limit);
+}
+
+static void pick_auto_lock(size_t index)
+{
+    if (index == 0) {
+        const char *names[IDLE_CHOICES];
+        for (size_t i = 0; i < IDLE_CHOICES; i++) names[i] = k_idle[i].name;
+        ui_choice_screen_show("Lock After No Taps For", names, IDLE_CHOICES, s_idle, pick_idle, show_auto_lock);
+    } else {
+        const char *names[AWAY_CHOICES];
+        for (size_t i = 0; i < AWAY_CHOICES; i++) names[i] = k_away[i].name;
+        ui_choice_screen_show("Lock When My Phone", names, AWAY_CHOICES, s_away, pick_away, show_auto_lock);
+    }
 }
 
 static void show_auto_lock(void)
 {
-    const char *names[IDLE_CHOICES];
-    for (size_t i = 0; i < IDLE_CHOICES; i++) names[i] = k_idle[i].name;
     load_idle();
-    ui_choice_screen_show("Lock After No Taps For", names, IDLE_CHOICES, s_idle, pick_idle, show_home);
+    char text[2][40];
+    snprintf(text[0], sizeof text[0], "No taps for: %s", k_idle[s_idle].name);
+    snprintf(text[1], sizeof text[1], "My phone: %s", k_away[s_away].name);
+    const char *const labels[2] = {text[0], text[1]};
+    ui_choice_screen_show("Auto-Lock", labels, 2, SIZE_MAX, pick_auto_lock, show_home);
 }
 
 bool app_busy(void)
