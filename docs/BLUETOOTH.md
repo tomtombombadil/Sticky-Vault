@@ -287,3 +287,20 @@ On a good PC (log of 2026-12-31, v0.21.0) NimBLE restores a saved computer's
 subscriptions as soon as the link is encrypted ("keyboard reports on
 (remembered)"). `ble_gatts_notify_custom` sends whatever that state is, so a
 saved computer is also typed to 300 ms after its link is secure.
+
+## The phone app's service (a test, branch claude/phone-test)
+
+- Registered after the keyboard's services (handles 57 to 62), so the keyboard's stay at
+  38 / 45 and no computer pairs again. [measured]
+- [measured] Windows 11 doesn't see a service added later to a saved device until it gets
+  "Service Changed". The Sticky sends it once per device for the new handles only; Windows
+  then shows it within 2 s and typing goes on. Not `ble_svc_gatt_changed()`: it forgets the
+  range at a restart.
+- NimBLE reports the confirmation of an indication only with its client code built in
+  (`BLE_GATTC`, off here): a link still up 3 s later counts as told.
+- A remembered notification switch comes back on before the app listens. So the app writes
+  "ready" (one byte 1) at every connection and the Sticky asks only then.
+- [measured, a PC standing in for the phone] With another device chosen, the app's link
+  stays, gets no typing, and after a drop is back and answered in under 1 s. Answers take
+  about 30 ms. [test] Everything on a real phone: locked, in a pocket, after hours. Android
+  may also hide its on-screen keyboard while the app keeps the Sticky connected.
