@@ -315,6 +315,7 @@ code-checked, encrypted links only):
 |---|---|
 | 16 random bytes: are you there? | the same 16 bytes |
 | `10` + `1` locked / `0` unlocked | nothing |
+| `11` + `1` this phone is a key / `0` it isn't | nothing |
 | `20` + 16 bytes: the Phone Key's question | `21` + 16 bytes, or `03` = I have no key |
 | `23` + 16 bytes: the same, and make the key if there is none | as above |
 | | `01`: the app listens now; `02`: lock the Sticky |

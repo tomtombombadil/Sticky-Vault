@@ -2,13 +2,16 @@ package io.github.tomtombombadil.stickyvault;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -24,6 +27,7 @@ public final class MainActivity extends Activity {
     private TextView history;
     private Button power;
     private Button lock;
+    private TextView key;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -49,12 +53,22 @@ public final class MainActivity extends Activity {
         lock.setTextColor(0xFFFFFFFF);
         lock.setMinHeight(8 * pad);
         lock.setOnClickListener(v -> startForegroundService(LinkService.lockIntent(this)));
+        key = new TextView(this);
+        key.setTextSize(22);
+        key.setTextColor(0xFFFFFFFF);
+        key.setGravity(Gravity.CENTER_VERTICAL);
+        key.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.key, 0, 0, 0);
+        key.setCompoundDrawablePadding(pad);
+        key.setPadding(pad, pad, pad, pad);
+        key.setOnClickListener(v -> {
+            if (LinkService.isOn(this) && LinkService.notAKey()) explainKey();
+        });
         final Button bluetooth = new Button(this);
         bluetooth.setText("Bluetooth settings");
         bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         history = new TextView(this);
         history.setPadding(0, pad, 0, 0);
-        for (View v : new View[] {lock, status, what, power, bluetooth, history}) page.addView(v);
+        for (View v : new View[] {lock, key, status, what, power, bluetooth, history}) page.addView(v);
         final ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         scroll.setPadding(pad, pad, pad, pad);
@@ -83,6 +97,23 @@ public final class MainActivity extends Activity {
         LinkService.onChange = null;
         timer.removeCallbacks(measure);
         super.onPause();
+    }
+
+    private void explainKey() {
+        new AlertDialog.Builder(this)
+                .setTitle("Make this phone a key")
+                .setMessage("The Sticky then opens only with your PIN and this phone nearby.\n\n"
+                        + "First make sure you know your master password. It opens the Sticky if this phone is lost, its "
+                        + "battery is empty or you uninstall this app.\n\n"
+                        + "On the Sticky:\n"
+                        + "1. Unlock it.\n"
+                        + "2. On the home page, tap Lock Settings.\n"
+                        + "3. Tap Unlock with.\n"
+                        + "4. Tap Add Phone. If another device is a key already, tap Add Another Phone or Tablet and "
+                        + "keep that device nearby.\n"
+                        + "5. Enter your PIN. The Sticky restarts, and the key here turns green.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void measure() {
@@ -123,10 +154,14 @@ public final class MainActivity extends Activity {
         lock.setEnabled(on);
         lock.setText(on ? LinkService.lockButton() : "Off\nTap Start below");
         lock.setBackgroundTintList(ColorStateList.valueOf(on ? LinkService.lockColor() : 0xFF616161));
+        key.setText(on ? LinkService.keyText() : "Key: off");
+        final GradientDrawable box = new GradientDrawable();
+        box.setCornerRadius(key.getPaddingStart() / 2f);
+        box.setColor(on ? LinkService.keyColor() : 0xFF616161);
+        key.setBackground(box);
         status.setText((on ? LinkService.state : "Off")
                 + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
                 + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
-                + (PhoneKey.exists() ? "\nThis phone has a key" : "")
                 + "\nAnswers: " + LinkService.answers);
         history.setText(String.join("\n", LinkService.history));
     }

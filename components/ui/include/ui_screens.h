@@ -24,7 +24,9 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit);
 
 // The lock screen of a Sticky that is on: the keypad, with a padlock and the owner's
 // details beside it. ui_pin_screen_set_note() works here too.
-void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit);
+// on_start: the first digit was typed. The PIN stays on the screen after OK, until you show
+// another page.
+void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit, ui_button_cb_t on_start);
 
 // Show a short message under the PIN boxes (e.g. "Wrong PIN").
 void ui_pin_screen_set_note(const char *note);

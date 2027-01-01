@@ -25,14 +25,6 @@ final class PhoneKey {
 
     private PhoneKey() {}
 
-    static boolean exists() {
-        try {
-            return load() != null;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     private static SecretKey load() throws Exception {
         final KeyStore store = KeyStore.getInstance(STORE);
         store.load(null);

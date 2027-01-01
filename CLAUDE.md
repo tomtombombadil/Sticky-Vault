@@ -192,6 +192,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   After adding one the Sticky restarts: the start wipes deleted settings for real
   (`nvs_scrub.c`, before `nvs_flash_init`; ESP-IDF 5.4 only marks them), else the old PIN-only record
   would undo it. Raising `GATT_LAYOUT` or a new address doesn't lose the key, a reinstalled app does.
+- **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
+  phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
+  (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw
+  (`ui_display_quick_page`). The half of the key waits in RAM 30 s at most. The log says "unlock: key N ms, file N ms".
 - **Pairing (Tom, 2026-12-31): the person holding the Sticky makes the
   connection.** The computer shows a 6-digit code, the owner types it on the
   Sticky's keypad (the unlock keypad) and taps OK; nothing to confirm on the

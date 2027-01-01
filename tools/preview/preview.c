@@ -357,12 +357,12 @@ int main(int argc, char **argv)
     ui_set_owner("Tom Bombadil", "555-0100 or tom.bombadil@example.com");
     ui_lock_screen_preview();
     shot(dir, "lock_owner");
-    ui_unlock_screen_show(on_pin);
+    ui_unlock_screen_show(on_pin, on_button);
     shot(dir, "unlock_owner");
     ui_pin_screen_set_note("Wrong PIN. 4 tries left.");
     shot(dir, "unlock_wrong");
     ui_set_owner("", "");
-    ui_unlock_screen_show(on_pin);
+    ui_unlock_screen_show(on_pin, on_button);
     shot(dir, "unlock_plain");
     ui_set_owner("", "555-0100");
     ui_lock_screen_preview();

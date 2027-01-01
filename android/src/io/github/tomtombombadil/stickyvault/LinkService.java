@@ -54,16 +54,36 @@ public final class LinkService extends Service {
     static int answers;
     static String lockResult = "";  // only a Lock tap that failed
     private static final byte STATUS = 0x10;
+    private static final byte KEY_STATUS = 0x11;
     private static final int UNKNOWN = -1, UNLOCKED = 0, LOCKED = 1;
     private static int lockState = UNKNOWN;  // what the Sticky said last...
     private static String lockSince = "";    // ...and when
     private static boolean live;             // it is connected, so that is how it is now
+    // Is this phone half of the key? Only the Sticky knows: it may have been turned off there.
+    private static int keyState = UNKNOWN;   // UNKNOWN, 0 or 1
     static int signal;                       // dBm, 0 = not measured
 
     /** Green "Locked", red "Unlocked", grey when the app can't know (Tom, 2027-01-01). */
     static int lockColor() {
         if (!live || lockState == UNKNOWN) return 0xFF616161;
         return lockState == LOCKED ? 0xFF1B7F3B : 0xFFC62828;
+    }
+
+    static int keyColor() {
+        if (!live || keyState == UNKNOWN) return 0xFF616161;
+        return keyState == 1 ? 0xFF1B7F3B : 0xFFC62828;
+    }
+
+    /** Connected, and the Sticky says this phone is not a key. */
+    static boolean notAKey() {
+        return live && keyState == 0;
+    }
+
+    static String keyText() {
+        if (live && keyState == 1) return "This phone is a key";
+        if (live && keyState == 0) return "Not a key\nTap to see how";
+        if (live) return "Key: unknown\nThe Sticky needs 0.28.2";
+        return keyState == UNKNOWN ? "Key: not connected" : "Key: not connected\nLast seen " + (keyState == 1 ? "on" : "off");
     }
 
     static String lockButton() {
@@ -358,6 +378,16 @@ public final class LinkService extends Service {
             if (!ASK.equals(c.getUuid())) return;
             if (value.length == 2 && value[0] == STATUS) {
                 main.post(() -> status(g, value[1] == 1 ? LOCKED : UNLOCKED));
+                return;
+            }
+            if (value.length == 2 && value[0] == KEY_STATUS) {
+                main.post(() -> {
+                    if (g != gatt) return;
+                    final int now = value[1] == 1 ? 1 : 0;
+                    if (now != keyState) note(now == 1 ? "This phone is a key to the Sticky" : "This phone is not a key to the Sticky");
+                    keyState = now;
+                    changed();
+                });
                 return;
             }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);

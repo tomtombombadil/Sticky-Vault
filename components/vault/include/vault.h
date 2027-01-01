@@ -70,6 +70,10 @@ kdbx_status_t vault_unlock_password(const char *password);
 // after vault_unlock_password() succeeded.
 esp_err_t vault_set_pin(const char *pin);
 
+// The owner starts typing the PIN: reads the file and asks the phone (Phone Key) in the
+// background, so that both are there when the PIN is. Returns at once.
+void vault_prepare(void);
+
 // Unlocks with the PIN. *status = why the file failed (VAULT_PIN_FILE_ERROR).
 vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_status_t *status);
 

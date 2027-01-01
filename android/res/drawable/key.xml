@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A key: a ring, a shaft and two teeth. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="36dp" android:viewportWidth="48" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,2 A10,10 0 1,0 21.5,15 L30,15 L30,20 L34,20 L34,15 L39,15 L39,21 L43,21 L43,15 L46,15 L46,9 L21.5,9 A10,10 0 0,0 12,2 Z M12,7.5 A4.5,4.5 0 1,1 12,16.5 A4.5,4.5 0 1,1 12,7.5 Z" />
+</vector>

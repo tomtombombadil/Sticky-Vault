@@ -805,6 +805,7 @@ static void app_ask(uint16_t h)
 }
 
 static void app_ready(uint16_t h);
+static void app_key_status(uint16_t h);
 
 // Two bytes on the ask characteristic: "status", then 1 = locked, 0 = unlocked. (A
 // question is 16 bytes.) Only to devices that run the app.
@@ -887,6 +888,41 @@ static bool key_message(uint16_t h, const uint8_t *got, size_t len)
     }
     unlock();
     return ok;
+}
+
+// Two bytes, 0x11 and 1 = this phone is a key, 0 = it isn't: what the app shows.
+#define KEY_STATUS 0x11
+static uint8_t s_key_id[BLE_PHONES_MAX][7];
+static int s_keys;
+
+static void app_key_status(uint16_t h)
+{
+    uint8_t v[2] = {KEY_STATUS, 0};
+    lock();
+    const link_t *l = find_link(h);
+    const bool app = l != NULL && l->secure && l->app;
+    for (int i = 0; i < s_keys && app; i++) {
+        if (same_id(&l->peer, s_key_id[i])) v[1] = 1;
+    }
+    unlock();
+    struct os_mbuf *om = app ? ble_hs_mbuf_from_flat(v, sizeof v) : NULL;
+    if (om != NULL) ble_gatts_notify_custom(h, s_ask_handle, om);
+}
+
+void ble_keyboard_tell_keys(const uint8_t id[][7], int n)
+{
+    if (n > BLE_PHONES_MAX) n = BLE_PHONES_MAX;
+    uint16_t to[LINKS_MAX];
+    int links = 0;
+    if (s_mux != NULL) lock();  // before the start: nobody else is here yet
+    const bool same = n == s_keys && memcmp(s_key_id, id, (size_t)n * sizeof s_key_id[0]) == 0;
+    memcpy(s_key_id, id, (size_t)n * sizeof s_key_id[0]);
+    s_keys = n;
+    for (int i = 0; i < LINKS_MAX && s_started && !same; i++) {
+        if (s_link[i].h != BLE_HS_CONN_HANDLE_NONE && s_link[i].secure && s_link[i].app) to[links++] = s_link[i].h;
+    }
+    if (s_mux != NULL) unlock();
+    for (int i = 0; i < links; i++) app_key_status(to[i]);
 }
 
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7])
@@ -1082,6 +1118,7 @@ static void app_ready(uint16_t h)
     }
     app_ask(h);
     app_status(h);
+    app_key_status(h);
 }
 
 // How strong the phone's signal is here, for locking when it leaves: the link itself

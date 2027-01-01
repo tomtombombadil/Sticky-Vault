@@ -21,6 +21,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lvgl.h"
 #include "kdbx.h"
 #include "phone_away.h"
 #include "nvs.h"
@@ -56,8 +57,17 @@ bool app_clock_now(int64_t *now)
 
 // --------------------------------------------------------- start / probe ---
 
+// The phones' apps show whether they are a key.
+static void tell_keys(void)
+{
+    uint8_t id[VAULT_PHONES_MAX][7] = {{0}};
+    const int n = vault_phones(id);
+    ble_keyboard_tell_keys(id, n);
+}
+
 void app_start(void)
 {
+    tell_keys();
     switch (vault_probe()) {
     case VAULT_NO_CARD:
         ui_message_screen_show("Sticky Vault",
@@ -120,13 +130,33 @@ static void unlock_task(void *arg)
     vTaskDelete(NULL);
 }
 
+// A normal unlock is over before a page that says "wait" could be drawn, and drawing one
+// keeps the card waiting: the screen has the same bus (Tom, 2027-01-01: "a normal unlock
+// needs to be very fast"). So only when it takes longer.
+#define BUSY_AFTER_MS 1500
+static lv_timer_t *s_busy_timer;
+
+static void show_busy(lv_timer_t *t)
+{
+    (void)t;
+    s_busy_timer = NULL;  // it ran once: LVGL deletes it
+    if (!s_job_running) return;
+    ui_busy_screen_show("Sticky Vault", s_job.kind != JOB_PASSWORD && vault_phones(NULL) > 0 && !vault_is_unlocked()
+                                            ? "Asking your phone and opening the vault..."
+                                            : "Opening the vault...");
+}
+
 static void run_job(job_kind_t kind, const char *secret)
 {
+    if (s_job_running) return;  // the keypad is still up
     s_job.kind = kind;
     snprintf(s_job.secret, sizeof(s_job.secret), "%s", secret);
-    ui_busy_screen_show("Sticky Vault", kind == JOB_PHONE_ADD || (kind != JOB_PASSWORD && vault_phones(NULL) > 0)
-                                            ? "Asking your phone..."
-                                            : "Opening the vault...");
+    if (kind == JOB_PIN) {
+        s_busy_timer = lv_timer_create(show_busy, BUSY_AFTER_MS, NULL);
+        if (s_busy_timer != NULL) lv_timer_set_repeat_count(s_busy_timer, 1);
+    } else {
+        ui_busy_screen_show("Sticky Vault", kind == JOB_PASSWORD ? "Opening the vault..." : "Asking your phone...");
+    }
     s_job_running = true;
     if (xTaskCreate(unlock_task, "unlock", 16384, NULL, 2, NULL) != pdPASS) {
         s_job_running = false;
@@ -174,6 +204,7 @@ static void on_confirm_pin(const char *pin, size_t length)
                                show_home);
         return;
     }
+    tell_keys();  // a new PIN starts without phones
     if (vault_phone_went_off()) {
         ui_message_screen_show("Phone Key", "Your phone is no longer half of the key: the new PIN opens the Sticky alone.\n\n"
                                "Add your phone again under Lock Settings.", "Home", show_home);
@@ -221,7 +252,7 @@ static void on_pin(const char *pin, size_t length)
 
 static void show_pin_entry(const char *note)
 {
-    ui_unlock_screen_show(on_pin);
+    ui_unlock_screen_show(on_pin, vault_prepare);
     if (note == NULL && dev_mode_on()) note = "Dev Mode is on: USB is open.";
     if (note != NULL) {
         ui_pin_screen_set_note(note);
@@ -261,6 +292,8 @@ static void phone_job_done(void);
 
 static void job_done(void)
 {
+    if (s_busy_timer != NULL) lv_timer_delete(s_busy_timer);
+    s_busy_timer = NULL;
     if (s_lock_after) {
         wipe(s_job.secret, sizeof(s_job.secret));
         app_lock();
@@ -287,6 +320,7 @@ static void job_done(void)
     switch (s_job.pin_result) {
     case VAULT_PIN_OK:
         show_home();
+        ui_display_quick_page();
         break;
     case VAULT_PIN_WRONG:
         snprintf(note, sizeof(note), "Wrong PIN. %d %s left.", s_job.tries_left,

@@ -40,11 +40,29 @@ static uint8_t s_pending_transformed[32];
 static bool s_pending;
 static uint32_t s_kdf_ms;  // How long the last key derivation took (0 = reused).
 
+// Got ready while the PIN is typed (vault_prepare): the phones' half of the key and the
+// file, still encrypted. Kept until the PIN is there, PREPARED_MS at most.
+#define PREPARED_MS 30000
+static struct {
+    SemaphoreHandle_t mux;     // held by whoever reads or changes the rest
+    SemaphoreHandle_t done;    // the phone answered, or didn't
+    bool running, asked;
+    volatile bool drop;
+    vault_pin_result_t result;  // asked: what get_half said
+    uint8_t half[PHONE_HALF];
+    uint8_t tag[16];           // of the record it is for
+    uint8_t *file;
+    size_t file_len;
+} s_prep;
+
+static void drop_prepared(void);
+
 static void take(void) { xSemaphoreTakeRecursive(s_mux, portMAX_DELAY); }
 static void give(void) { xSemaphoreGiveRecursive(s_mux); }
 
 void vault_lock(void)
 {
+    drop_prepared();
     if (s_mux) take();
     if (s_unlocked) kp_db_free(&s_db);
     s_unlocked = false;
@@ -81,7 +99,9 @@ esp_err_t vault_init(void)
 {
     wipe_deleted_records();
     s_mux = xSemaphoreCreateRecursiveMutex();
-    if (s_mux == NULL) return ESP_ERR_NO_MEM;
+    s_prep.mux = xSemaphoreCreateMutex();
+    s_prep.done = xSemaphoreCreateBinary();
+    if (s_mux == NULL || s_prep.mux == NULL || s_prep.done == NULL) return ESP_ERR_NO_MEM;
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_LOGW(TAG, "NVS reformatted (%s)", esp_err_to_name(err));
@@ -190,7 +210,12 @@ static kdbx_status_t open_file(const uint8_t composite[32], uint8_t fingerprint[
 {
     uint8_t *file = NULL;
     size_t len = 0;
-    kdbx_status_t status = read_file(&file, &len);
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    file = s_prep.file;
+    len = s_prep.file_len;
+    s_prep.file = NULL;
+    xSemaphoreGive(s_prep.mux);
+    kdbx_status_t status = file != NULL ? KDBX_OK : read_file(&file, &len);
     if (status != KDBX_OK) return status;
     kdbx_header_t header;
     status = kdbx_parse_header(file, len, &header);
@@ -315,7 +340,7 @@ static vault_pin_result_t phone_result(vault_phone_result_t r)
 }
 
 // The phones' half of the key, from whichever of them answers first.
-static vault_pin_result_t get_half(const pin_record_t *rec, uint8_t half[PHONE_HALF])
+static vault_pin_result_t ask_half(const pin_record_t *rec, uint8_t half[PHONE_HALF])
 {
     vault_phone_question_t q[PIN_PHONES];
     size_t slot[PIN_PHONES], n = 0, which = 0;
@@ -332,6 +357,92 @@ static vault_pin_result_t get_half(const pin_record_t *rec, uint8_t half[PHONE_H
     else if (which >= n || !phone_slot_open(&rec->phone[slot[which]], answer, half)) out = VAULT_PIN_PHONE_NEW;
     kdbx_wipe(answer, sizeof answer);
     return out;
+}
+
+static void prepare_task(void *arg)
+{
+    (void)arg;
+    uint8_t *file = NULL;
+    size_t len = 0;
+    if (read_file(&file, &len) == KDBX_OK) {
+        xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+        if (!s_prep.drop) {
+            free(s_prep.file);
+            s_prep.file = file;
+            s_prep.file_len = len;
+            file = NULL;
+        }
+        xSemaphoreGive(s_prep.mux);
+        free(file);
+    }
+    pin_record_t rec;
+    if (read_record(&rec) && rec.version == PIN_AND_PHONE) {
+        uint8_t half[PHONE_HALF] = {0};
+        const vault_pin_result_t r = ask_half(&rec, half);
+        xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+        if (!s_prep.drop) {
+            s_prep.asked = true;
+            s_prep.result = r;
+            memcpy(s_prep.half, half, sizeof half);
+            memcpy(s_prep.tag, rec.tag, sizeof s_prep.tag);
+        }
+        xSemaphoreGive(s_prep.mux);
+        kdbx_wipe(half, sizeof half);
+    }
+    xSemaphoreGive(s_prep.done);
+    // Nobody finished typing: forget it.
+    for (int ms = 0; ms < PREPARED_MS && !s_prep.drop; ms += 100) vTaskDelay(pdMS_TO_TICKS(100));
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    kdbx_wipe(s_prep.half, sizeof s_prep.half);
+    s_prep.asked = false;
+    free(s_prep.file);
+    s_prep.file = NULL;
+    s_prep.running = false;
+    xSemaphoreGive(s_prep.mux);
+    vTaskDelete(NULL);
+}
+
+// The task may still be waiting for the phone: it wipes when that is over.
+static void drop_prepared(void)
+{
+    if (s_prep.mux == NULL) return;
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    s_prep.drop = true;
+    kdbx_wipe(s_prep.half, sizeof s_prep.half);
+    s_prep.asked = false;
+    free(s_prep.file);
+    s_prep.file = NULL;
+    xSemaphoreGive(s_prep.mux);
+}
+
+void vault_prepare(void)
+{
+    if (s_unlocked) return;
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    if (!s_prep.running) {
+        s_prep.drop = s_prep.asked = false;
+        xSemaphoreTake(s_prep.done, 0);
+        s_prep.running = xTaskCreate(prepare_task, "prepare", 8192, NULL, 4, NULL) == pdPASS;
+    }
+    xSemaphoreGive(s_prep.mux);
+}
+
+// The half got ready while the PIN was typed, or else asked for now.
+static vault_pin_result_t get_half(const pin_record_t *rec, uint8_t half[PHONE_HALF])
+{
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    const bool running = s_prep.running;
+    xSemaphoreGive(s_prep.mux);
+    // Also when it was dropped meanwhile: only one may ask the phone at a time.
+    if (running && xSemaphoreTake(s_prep.done, pdMS_TO_TICKS(15000)) == pdTRUE) xSemaphoreGive(s_prep.done);
+    xSemaphoreTake(s_prep.mux, portMAX_DELAY);
+    const bool ready = s_prep.asked && memcmp(s_prep.tag, rec->tag, sizeof s_prep.tag) == 0;
+    const vault_pin_result_t r = s_prep.result;
+    if (ready) memcpy(half, s_prep.half, PHONE_HALF);
+    kdbx_wipe(s_prep.half, sizeof s_prep.half);
+    s_prep.asked = false;
+    xSemaphoreGive(s_prep.mux);
+    return ready ? r : ask_half(rec, half);
 }
 
 // Opens the PIN record: the phone first (without it no PIN is checked and no try
@@ -523,10 +634,18 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
     *status = KDBX_OK;
     pin_record_t rec;
     uint8_t half[PHONE_HALF], secret[PIN_SECRET];
+    const int64_t t0 = esp_timer_get_time();
     const vault_pin_result_t r = open_record(pin, &rec, half, secret, tries_left);
-    if (r != VAULT_PIN_OK) return r;
+    if (r != VAULT_PIN_OK) {
+        drop_prepared();
+        return r;
+    }
+    const int64_t t1 = esp_timer_get_time();
     bool changed = false;
     *status = open_file(secret, secret + 32, secret + 64, &changed);
+    drop_prepared();
+    ESP_LOGI(TAG, "unlock: key %u ms, file %u ms", (unsigned)((t1 - t0) / 1000),
+             (unsigned)((esp_timer_get_time() - t1) / 1000));
     if (*status == KDBX_OK && changed) {
         // New KDF salt in the file: keep the new key.
         store_record(&rec, pin, rec.version == PIN_AND_PHONE ? half : NULL, secret);

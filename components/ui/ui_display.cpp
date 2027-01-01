@@ -59,6 +59,7 @@ SemaphoreHandle_t s_frame_mutex = nullptr;
 TaskHandle_t s_refresh_task = nullptr;
 std::atomic<int64_t> s_last_frame_us{0};
 std::atomic<bool> s_full_requested{true};
+std::atomic<bool> s_has_page{false};  // false: only LVGL's own empty screen so far
 
 GT911 s_touch;
 portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -218,6 +219,9 @@ void refresh_task(void *)
             }
             continue;
         }
+        // At the start LVGL draws an empty screen before the first page is there: that
+        // cost 1.7 s of every wake-up.
+        if (!s_has_page) continue;
         wait_for_settled_frame();
 
         xSemaphoreTake(s_frame_mutex, portMAX_DELAY);
@@ -239,6 +243,7 @@ void refresh_task(void *)
             bsp_spi_unlock();
             continue;
         }
+        const int64_t t0 = now_us();
         const esp_err_t err = seeed_epaper_panel_refresh_area(
             panel, &whole, s_sending, kMonoStride, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
             full ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL);
@@ -248,6 +253,8 @@ void refresh_task(void *)
             s_full_requested = true;
             continue;
         }
+        // How long a page takes. Never each quick redraw: that would count the PIN's digits.
+        if (full) ESP_LOGI(kTag, "page drawn in %u ms", static_cast<unsigned>((now_us() - t0) / 1000));
         std::swap(s_sending, s_on_panel);
         have_panel_frame = true;
         partial_count = full ? 0 : partial_count + 1;
@@ -488,7 +495,13 @@ extern "C" esp_err_t ui_display_start(ui_orientation_t orientation)
     return ESP_OK;
 }
 
-extern "C" void ui_display_request_full_refresh(void) { s_full_requested = true; }
+extern "C" void ui_display_request_full_refresh(void)
+{
+    s_full_requested = true;
+    s_has_page = true;
+}
+
+extern "C" void ui_display_quick_page(void) { s_full_requested = false; }
 
 extern "C" void ui_display_suspend_touch(void) { s_touch_suspended = true; }
 

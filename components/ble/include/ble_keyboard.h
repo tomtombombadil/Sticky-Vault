@@ -107,6 +107,9 @@ typedef struct {
     uint8_t id[7];
     uint8_t question[16];
 } ble_phone_question_t;
+// Which devices are a key now: each app shows whether its phone is one. Call at the start
+// and after every change.
+void ble_keyboard_tell_keys(const uint8_t id[][7], int n);
 // The connected devices that run the app. Returns how many.
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7]);
 // Asks each its question, as soon as it is connected; the first answer counts (*which).
