@@ -168,6 +168,7 @@ public final class LinkService extends Service {
     }
 
     private void lock() {
+        if (live && lockState == LOCKED) return;  // nothing to do
         final BluetoothGattService service = ready && gatt != null ? gatt.getService(SERVICE) : null;
         final BluetoothGattCharacteristic to = service == null ? null : service.getCharacteristic(ANSWER);
         if (to == null) tell("NOT locked: the Sticky is out of reach");
@@ -202,15 +203,17 @@ public final class LinkService extends Service {
     private Notification notification() {
         final PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        final Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.status)
                 .setContentTitle("Sticky Vault Test")
                 .setContentText(lockResult.isEmpty() ? "Sticky: " + lockText() : lockResult)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "Lock the Sticky", PendingIntent.getForegroundService(
-                        this, 1, lockIntent(this), PendingIntent.FLAG_IMMUTABLE)).build())
-                .setOngoing(true)
-                .build();
+                .setOngoing(true);
+        if (!(live && lockState == LOCKED)) {
+            builder.addAction(new Notification.Action.Builder(null, "Lock the Sticky", PendingIntent.getForegroundService(
+                    this, 1, lockIntent(this), PendingIntent.FLAG_IMMUTABLE)).build());
+        }
+        return builder.build();
     }
 
     /** wait: Android watches for the Sticky, also with the screen off. Else: now. */
