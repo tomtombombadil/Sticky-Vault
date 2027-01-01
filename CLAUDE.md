@@ -77,7 +77,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   the PIN after days without use: he isn't sure, don't build it.
 - Security keys (YubiKey; Tom asked 2027-01-01): not on the Sticky's USB port, a
   CH343 serial bridge that can't be a USB host; native USB (GPIO 19/20) goes to
-  the microphone. Possible through the phone app or the PC page. Not decided.
+  the microphone. Possible through the phone app (NFC) or the PC page. Tom has
+  several USB/NFC keys (YubiKey, Feitian, another brand): so the FIDO2 standard
+  (hmac-secret), never a YubiKey-only way, and more than one key per Sticky.
+  After unlocking with a phone; not decided yet.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
 - An open vault locks (secure sleep) after 5 idle minutes on USB power too;
