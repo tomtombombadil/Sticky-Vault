@@ -142,11 +142,11 @@ static bool s_has_target;
 
 // Settings.
 static keymap_t s_layout = KEYMAP_US_ANSI;
-static ble_speed_t s_speed = BLE_SPEED_FASTEST;
+static ble_speed_t s_speed = BLE_SPEED_NORMAL;
 
 // Typing jobs, oldest first; [0] is the one being typed. Every tap clicks, so
 // every tap has to type (Tom, 2026-12-31): quick ones wait their turn here.
-#define JOBS_MAX 8
+#define JOBS_MAX 32
 typedef struct {
     keystroke_t *keys;
     size_t n;

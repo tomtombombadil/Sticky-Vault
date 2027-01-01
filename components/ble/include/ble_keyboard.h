@@ -77,7 +77,7 @@ esp_err_t ble_keyboard_forget(int index);
 // the saved layout and speed. The text is copied and the copy wiped after
 // typing. ESP_ERR_INVALID_STATE: no secure connection; ESP_ERR_NOT_SUPPORTED:
 // the layout can't type some character (nothing is typed then);
-// ESP_ERR_INVALID_SIZE: too many waiting. While one is typed up to 7 more wait
+// ESP_ERR_INVALID_SIZE: too many waiting. While one is typed up to 31 more wait
 // their turn; they are dropped if the link is lost or on ble_keyboard_cancel().
 esp_err_t ble_keyboard_type(const char *text);
 // Sends key presses as they are (from macro_compile(); a KEY_WAIT_MOD step
@@ -94,8 +94,8 @@ keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);
 
 // Typing speed. A character is two key reports; the computer listens once per
-// connection interval (usually 15 ms). Normal sends one report each time, Fast
-// two, Fastest (the default) four; Slow one every 60 ms. The slower ones are a
+// connection interval (usually 15 ms). Normal (the default) sends one report each
+// time, Fast two, Fastest four; Slow one every 60 ms. The slower ones are a
 // fallback, should letters ever go missing.
 typedef enum {
     BLE_SPEED_SLOW = 0,  // about 8 characters a second
