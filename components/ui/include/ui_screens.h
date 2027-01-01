@@ -22,6 +22,10 @@ typedef void (*ui_pin_submit_cb_t)(const char *pin, size_t length);
 // "Enter your PIN". 4 to 8 digits. Each key gives a short click.
 void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit);
 
+// The lock screen of a Sticky that is on: the keypad, with a padlock and the owner's
+// details beside it. ui_pin_screen_set_note() works here too.
+void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit);
+
 // Show a short message under the PIN boxes (e.g. "Wrong PIN").
 void ui_pin_screen_set_note(const char *note);
 
@@ -45,11 +49,12 @@ typedef struct {
     ui_button_cb_t generator;  // New Password
     ui_button_cb_t lock;       // Lock
     ui_button_cb_t dev_mode;   // Dev Mode
+    ui_button_cb_t auto_lock;  // Auto-Lock
 } ui_home_actions_t;
 
 // `status` = one or two lines under the title bar, e.g. "Battery 82%".
-// `dev_mode` = it is on (its key turns black).
-void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions);
+// `dev_mode` = it is on (its key turns black). `auto_lock` = "30 minutes"...
+void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_lock, const ui_home_actions_t *actions);
 
 // The 2FA page: each entry's name, its code in big digits and a bar for the
 // time left. Codes change when due; the bar moves in 5-second steps, so the

@@ -74,8 +74,15 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
-- An open vault locks (secure sleep) after 5 idle minutes on USB power too;
-  a locked Sticky on USB stays on. The Wi-Fi clock sync waits while a pairing
+- **Always ready on USB (v0.26.0, Tom 2027-01-01)**: it sits on a desk, unlocked
+  maybe twice a day, so on USB power it never sleeps. The AI button, face down, the Lock
+  key and Auto-Lock lock it where it is (`app_lock`: the wipe hooks, then the keypad;
+  no restart, Bluetooth stays). Auto-Lock: home page key, NVS `lock`/`minutes`, default
+  30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
+  before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
+  not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.
+  A keypad is shown only while it works: the unlock page is keypad + padlock + owner,
+  the sleep screen has no keypad (Tom: a dead keypad frustrates). The Wi-Fi clock sync waits while a pairing
   or typing is going on (shared radio). A refused deep sleep restarts (the
   screen and card were already off). The card is unmounted under the SPI lock
   before sleep.
@@ -140,7 +147,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   companion; `UI_LANDSCAPE`). Layouts derive from
   `lv_display_get_*_resolution()` and `ui_landscape()` (portrait still
   renders: `preview <out> portrait`).
-- AI button: a tap (on release, under 1 s) locks and sleeps, a tap wakes
+- AI button: a tap (on release, under 1 s) locks (on battery: and sleeps; a tap wakes)
   (Tom, 2026-12-16; was a 2-second hold). Held 3 s: "Restarting..." screen,
   wipe hooks, `bsp_restart()` (latch held through the reset), like a phone
   (Tom, 2026-12-16). The press that woke or restarted the board is ignored
