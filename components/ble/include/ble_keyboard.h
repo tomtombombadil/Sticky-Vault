@@ -90,6 +90,10 @@ void ble_keyboard_cancel(void);  // stops typing and wipes the copy (a wipe hook
 typedef void (*ble_keyboard_done_cb_t)(const char *note);
 void ble_keyboard_on_done(ble_keyboard_done_cb_t cb);
 
+// The phone app's test: logs the numbers so far; forgets which devices run it.
+void ble_app_test_report(void);
+void ble_app_test_reset(void);
+
 keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);
 
