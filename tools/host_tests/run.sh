@@ -60,3 +60,8 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/components/bl
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/main" \
    "$HERE/test_phone_away.c" "$ROOT/main/phone_away.c" -o "$OUT/test_phone_away"
 "$OUT/test_phone_away"
+
+# The PIN record with and without a phone, and the cleaner for deleted records.
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$MBED/include" -I"$L" -I"$V" \
+   "$HERE/test_pin_record.c" "$V/pin_record.c" "$V/nvs_scrub.c" "$OUT/libmbedcrypto.a" -o "$OUT/test_pin_record"
+"$OUT/test_pin_record"

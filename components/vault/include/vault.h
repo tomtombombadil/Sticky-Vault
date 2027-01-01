@@ -43,6 +43,11 @@ typedef enum {
     VAULT_PIN_WRONG,      // *tries_left more tries.
     VAULT_PIN_ERASED,     // Out of tries: the master password is needed.
     VAULT_PIN_FILE_ERROR, // PIN right, but the file couldn't be opened (see status).
+    // Phone Key: the PIN was not checked and no try counted.
+    VAULT_PIN_NO_PHONE,   // No answer from the phone.
+    VAULT_PIN_PHONE_NEW,  // The phone lost its key (the app was installed again).
+    VAULT_PIN_PHONE_APP,  // The app on the phone is too old.
+    VAULT_PIN_FAILED,     // vault_phone_*: not done, nothing changed.
 } vault_pin_result_t;
 
 // Once at start (after bsp_init): NVS, the wipe hook.
@@ -78,6 +83,33 @@ uint32_t vault_last_kdf_ms(void);
 // The last time the key derivation ran (kept across restarts), in ms; 0 if
 // never. Shown on the home page so the KeePass rounds can be tuned.
 uint32_t vault_full_unlock_ms(void);
+
+// ---- Phone Key: a phone (or tablet) with the app is half of the key (pin_record.h) ----
+// Any one of up to VAULT_PHONES_MAX opens it, together with the PIN. The master password
+// always works without. After adding one or turning it off, restart: the start wipes the
+// old record, which would open with the PIN alone.
+
+#define VAULT_PHONES_MAX 4
+
+typedef enum { VAULT_PHONE_OK, VAULT_PHONE_ABSENT, VAULT_PHONE_NO_KEY, VAULT_PHONE_OLD_APP } vault_phone_result_t;
+typedef struct {
+    uint8_t id[7];  // whom to ask: ble_keyboard_apps()
+    uint8_t question[16];
+} vault_phone_question_t;
+// Asks all of them at once; the first answer counts (*which). make: the phone may make
+// its key now. Blocks until answered or too late.
+typedef vault_phone_result_t (*vault_phone_ask_t)(const vault_phone_question_t *q, size_t n, bool make, size_t *which,
+                                                  uint8_t answer[16]);
+void vault_on_phone_ask(vault_phone_ask_t ask);
+
+int vault_phones(uint8_t id[VAULT_PHONES_MAX][7]);  // How many are a key (id may be NULL).
+// Both need the PIN and, when it is on already, a phone that is a key.
+vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tries_left);
+vault_pin_result_t vault_phone_off(const char *pin, int *tries_left);
+// Opened with the master password, but the PIN and phones stay as they are.
+void vault_keep_pin(void);
+// True once after it went off by itself (wrong PINs, a changed master password).
+bool vault_phone_went_off(void);
 
 void vault_lock(void);  // Zeroes and frees everything that was decrypted.
 bool vault_is_unlocked(void);

@@ -135,7 +135,7 @@ static uint8_t s_own_addr_type = BLE_OWN_ADDR_PUBLIC;
 
 // Advertising as it runs now.
 static bool s_adv_fast, s_adv_disc;
-#define APPS_MAX 4
+#define APPS_MAX BLE_PHONES_MAX
 static ble_addr_t s_adv_for[APPS_MAX + 1];  // the only devices it accepts (outside the window)
 static int s_adv_for_n;
 
@@ -782,7 +782,7 @@ static void battery_send(uint16_t h)
 // Measures how fast and how reliably a phone answers (docs/SPEC.md, step 2).
 // The app writes one byte 1 to "answer" when it listens; "ask" then notifies 16
 // random bytes, which it writes back to "answer". Only
-// over a paired, code-checked, encrypted link. Nothing is unlocked by it.
+// over a paired, code-checked, encrypted link. The Phone Key uses the same two (KEY_ASK).
 // Registered after the keyboard's services, so their handles don't move.
 // 5f7a0001-6c1e-4b0e-9a55-53746963 6b79: service, ...0002 ask, ...0003 answer.
 #define APP_UUID(n) BLE_UUID128_INIT(0x79, 0x6b, 0x63, 0x69, 0x74, 0x53, 0x55, 0x9a, 0x0e, 0x4b, 0x1e, 0x6c, n, 0x00, 0x7a, 0x5f)
@@ -838,12 +838,155 @@ void ble_keyboard_tell_locked(bool locked)
 static ble_keyboard_lock_cb_t s_lock_cb;
 void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb) { s_lock_cb = cb; }
 
+// Phone Key: 0x20 + 16 bytes asks for the phone's answer, 0x23 + 16 also lets it make its
+// key. Back: 0x21 + 16, or the one byte 3 = "I have no key". 17 bytes fit the smallest
+// Bluetooth packet. An app from before 0.5 sends the question back as it came.
+#define KEY_ASK      0x20
+#define KEY_ANSWER   0x21
+#define KEY_ASK_MAKE 0x23
+#define KEY_LEN      (1 + 16)
+static struct {
+    size_t n;  // 0 = nobody is asked
+    bool make;
+    struct {
+        ble_phone_question_t q;
+        uint16_t h;  // asked on this link...
+        int64_t at;  // ...at
+        bool no_key, old_app;
+    } to[BLE_PHONES_MAX];
+    int which;  // who answered, -1 = nobody yet
+    uint8_t answer[16];
+} s_key;
+
+static bool same_id(const ble_addr_t *a, const uint8_t id[7])
+{
+    bool same = a->type == id[0];
+    for (int b = 0; b < 6; b++) same = same && a->val[5 - b] == id[1 + b];
+    return same;
+}
+
+// A phone's message. True if it was expected from this link.
+static bool key_message(uint16_t h, const uint8_t *got, size_t len)
+{
+    bool ok = false;
+    lock();
+    const link_t *l = find_link(h);
+    for (size_t i = 0; i < s_key.n && l != NULL && l->secure && l->app; i++) {
+        if (s_key.to[i].h != h || !same_id(&l->peer, s_key.to[i].q.id)) continue;
+        ok = true;
+        if (len == 1) {
+            s_key.to[i].no_key = true;
+        } else if (got[0] == KEY_ANSWER) {
+            if (s_key.which < 0) {
+                memcpy(s_key.answer, got + 1, sizeof s_key.answer);
+                s_key.which = (int)i;
+            }
+        } else {
+            s_key.to[i].old_app = true;
+        }
+    }
+    unlock();
+    return ok;
+}
+
+int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7])
+{
+    int n = 0;
+    if (!s_started) return 0;
+    lock();
+    for (int i = 0; i < LINKS_MAX && n < BLE_PHONES_MAX; i++) {
+        const link_t *l = &s_link[i];
+        if (l->h == BLE_HS_CONN_HANDLE_NONE || !l->secure || !l->app) continue;
+        id[n][0] = l->peer.type;
+        for (int b = 0; b < 6; b++) id[n][1 + b] = l->peer.val[5 - b];
+        n++;
+    }
+    unlock();
+    return n;
+}
+
+ble_phone_result_t ble_keyboard_phone_ask(const ble_phone_question_t *q, size_t n, bool make, uint32_t timeout_ms,
+                                          size_t *which, uint8_t answer[16])
+{
+    const int64_t start = esp_timer_get_time();
+    if (n == 0 || n > BLE_PHONES_MAX) return BLE_PHONE_ABSENT;
+    while (!s_started) {  // right after the start
+        if (esp_timer_get_time() - start > timeout_ms * 1000LL) return BLE_PHONE_ABSENT;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    lock();
+    memset(&s_key, 0, sizeof s_key);
+    for (size_t i = 0; i < n; i++) {
+        s_key.to[i].q = q[i];
+        s_key.to[i].h = BLE_HS_CONN_HANDLE_NONE;
+    }
+    s_key.which = -1;
+    s_key.make = make;
+    s_key.n = n;
+    unlock();
+    ble_phone_result_t result = BLE_PHONE_ABSENT;
+    for (;;) {
+        const int64_t now = esp_timer_get_time();
+        uint16_t send_h[BLE_PHONES_MAX];
+        uint8_t send[BLE_PHONES_MAX][KEY_LEN];
+        size_t sends = 0, no = 0;
+        bool no_key = false, old_app = false;
+        lock();
+        const bool got = s_key.which >= 0;
+        if (got) {
+            *which = (size_t)s_key.which;
+            memcpy(answer, s_key.answer, sizeof s_key.answer);
+        }
+        for (size_t i = 0; i < n && !got; i++) {
+            no_key = no_key || s_key.to[i].no_key;
+            old_app = old_app || s_key.to[i].old_app;
+            if (s_key.to[i].no_key || s_key.to[i].old_app) {
+                no++;
+                continue;
+            }
+            for (int k = 0; k < LINKS_MAX; k++) {
+                const link_t *l = &s_link[k];
+                if (l->h == BLE_HS_CONN_HANDLE_NONE || !l->secure || !l->app || !same_id(&l->peer, q[i].id)) continue;
+                // Again after a while: the app may not have listened yet.
+                if (s_key.to[i].h == l->h && now - s_key.to[i].at < 1500 * 1000LL) continue;
+                s_key.to[i].h = send_h[sends] = l->h;
+                s_key.to[i].at = now;
+                send[sends][0] = make ? KEY_ASK_MAKE : KEY_ASK;
+                memcpy(send[sends] + 1, q[i].question, 16);
+                sends++;
+            }
+        }
+        unlock();
+        if (got) {
+            result = BLE_PHONE_OK;
+            break;
+        }
+        result = no_key ? BLE_PHONE_NO_KEY : old_app ? BLE_PHONE_OLD_APP : BLE_PHONE_ABSENT;
+        if (no == n || now - start > timeout_ms * 1000LL) break;
+        for (size_t i = 0; i < sends; i++) {
+            struct os_mbuf *om = ble_hs_mbuf_from_flat(send[i], KEY_LEN);
+            if (om != NULL) ble_gatts_notify_custom(send_h[i], s_ask_handle, om);
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    lock();
+    memset(&s_key, 0, sizeof s_key);
+    unlock();
+    ESP_LOGI(TAG, "phone key: %s after %u ms",
+             result == BLE_PHONE_OK        ? "answered"
+             : result == BLE_PHONE_NO_KEY  ? "the phone has no key"
+             : result == BLE_PHONE_OLD_APP ? "the app is too old"
+                                           : "no answer",
+             (unsigned)((esp_timer_get_time() - start) / 1000));
+    return result;
+}
+
 static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr;
     (void)arg;
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
-    uint8_t got[16];
+    uint8_t got[KEY_LEN];
     uint16_t len = 0;
     const int rc = ble_hs_mbuf_to_flat(ctxt->om, got, sizeof got, &len);
     if (rc == 0 && len == 1 && got[0] == 1) {  // "ready": the app listens now
@@ -860,12 +1003,17 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
         s_lock_cb();
         return 0;
     }
-    if (rc != 0 || len != sizeof got) {
+    if (rc == 0 && ((len == 1 && got[0] == 3) || len == KEY_LEN)) {
+        const bool expected = key_message(h, got, len);
+        memset(got, 0, sizeof got);
+        return expected ? 0 : BLE_ATT_ERR_UNLIKELY;
+    }
+    if (rc != 0 || len != sizeof s_pt.ask) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
     const int64_t now = esp_timer_get_time();
     lock();
-    const bool ok = s_pt.waiting && s_pt.h == h && memcmp(got, s_pt.ask, sizeof got) == 0;
+    const bool ok = s_pt.waiting && s_pt.h == h && memcmp(got, s_pt.ask, sizeof s_pt.ask) == 0;
     if (!ok) {
         unlock();
         return BLE_ATT_ERR_UNLIKELY;

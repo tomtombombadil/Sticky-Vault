@@ -222,9 +222,9 @@ int main(int argc, char **argv)
     shot(dir, "busy");
 
     const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button, on_button, on_button, on_button};
-    ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", false, "30 minutes", &actions);
+    ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", false, &actions);
     shot(dir, "home");
-    ui_home_screen_show("42 passwords  -  Battery 82%", true, "30 minutes", &actions);
+    ui_home_screen_show("42 passwords  -  Battery 82%", true, &actions);
     shot(dir, "home_dev_mode");
 
     static const uint8_t key[] = "12345678901234567890";
@@ -332,6 +332,19 @@ int main(int argc, char **argv)
     shot(dir, "typing_speed");
     static const char *const typing[] = {"Speed: Fastest", "After the user name: Nothing", "After the password: Enter",
                                          "After a 2FA code: Nothing"};
+    static const char *const locks[] = {"Lock after no taps: 30 minutes", "Lock when phone: Leaves the floor", "Unlock with: PIN + phone"};
+    ui_choice_screen_show("Lock Settings", locks, 3, SIZE_MAX, on_select, on_button);
+    shot(dir, "lock_settings");
+    ui_message_screen_show2("Phone Key", "The Sticky then opens only with your PIN and your phone nearby. Someone who steals "
+                            "the Sticky can't open it, even if they find out the PIN.\n\nWithout the phone, your "
+                            "master password opens it. Do you still know it?", "Add Phone", on_button, "Back", on_button);
+    shot(dir, "phone_key");
+    ui_message_screen_show2("Phone Key", "The vault is open. Keep your PIN and phone as they are?\n\n"
+                            "If the phone is lost, or its app was installed again, tap New PIN. Then you can "
+                            "add a phone again.", "Keep", on_button, "New PIN", on_button);
+    shot(dir, "phone_keep");
+    ui_busy_screen_show("Sticky Vault", "Done: the Sticky now opens with your PIN and your phone.\n\nWiping the old key and restarting...");
+    shot(dir, "phone_done");
     ui_choice_screen_show("Typing Settings", typing, 4, SIZE_MAX, on_select, on_button);
     shot(dir, "typing_settings");
 

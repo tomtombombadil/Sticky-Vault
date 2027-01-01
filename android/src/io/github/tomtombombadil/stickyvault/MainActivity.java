@@ -32,9 +32,11 @@ public final class MainActivity extends Activity {
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         final TextView what = new TextView(this);
-        what.setText("Lock your Sticky with the button above, or with the button in this app's notification. The app can't "
-                + "unlock it and keeps no secrets. It also measures how fast your phone answers.\n\n1. Pair the Sticky in Bluetooth settings.\n2. Tap Start.\n3. Close the app and use the "
-                + "phone as always.");
+        what.setText("Lock your Sticky with the button above, or with the button in this app's notification.\n\n"
+                + "This phone can also be half of the Sticky's key, so that the PIN alone no longer opens it: on the "
+                + "Sticky, Lock Settings, Unlock With. The key never leaves this phone. If you uninstall the app it "
+                + "is gone, and the Sticky needs your master password.\n\n1. Pair the Sticky in Bluetooth settings.\n"
+                + "2. Tap Start.\n3. Close the app and use the phone as always.");
         what.setTextSize(16);
         status = new TextView(this);
         status.setTextSize(18);
@@ -124,6 +126,7 @@ public final class MainActivity extends Activity {
         status.setText((on ? LinkService.state : "Off")
                 + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
                 + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
+                + (PhoneKey.exists() ? "\nThis phone has a key" : "")
                 + "\nAnswers: " + LinkService.answers);
         history.setText(String.join("\n", LinkService.history));
     }

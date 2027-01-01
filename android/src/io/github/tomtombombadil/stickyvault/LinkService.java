@@ -29,6 +29,7 @@ import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
@@ -36,8 +37,8 @@ import java.util.UUID;
 /**
  * Keeps a Bluetooth link to the paired Sticky and sends back what it asks.
  *
- * A test (docs/SPEC.md, step 2): how fast and how reliably does a phone answer
- * with its screen off and the app closed? It holds no secret and unlocks nothing.
+ * It shows whether the Sticky is locked, can lock it, and can be half of its key (PhoneKey):
+ * the Sticky asks for that only after its owner typed the PIN there.
  */
 @SuppressWarnings("deprecation")  // the older GATT calls also work on Android 10 to 12
 public final class LinkService extends Service {
@@ -97,6 +98,9 @@ public final class LinkService extends Service {
     private boolean up;     // Android told us the Sticky is connected
     private boolean ready;  // ...and the app can answer
     private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
+    private static final int KEY = 4;
+    // The Phone Key's messages: see KEY_ASK in components/ble/ble_keyboard.c.
+    private static final byte KEY_ASK = 0x20, KEY_ANSWER = 0x21, KEY_ASK_MAKE = 0x23, NO_KEY = 3;
     private static final String DO_LOCK = "lock";
     private int sending = ANSWERING;  // what the message on its way is
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
@@ -137,7 +141,7 @@ public final class LinkService extends Service {
         c.startForegroundService(new Intent(c, LinkService.class));
     }
 
-    /** Asks the Sticky to lock. All the app can do: it never unlocks. */
+    /** Asks the Sticky to lock. */
     static Intent lockIntent(Context c) {
         return new Intent(c, LinkService.class).setAction(DO_LOCK);
     }
@@ -357,7 +361,39 @@ public final class LinkService extends Service {
                 return;
             }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
+            if (value.length == 17) {
+                if (value[0] == KEY_ASK || value[0] == KEY_ASK_MAKE) half(g, back, value);
+                return;
+            }
             main.post(() -> send(g, back, value, ANSWERING, 0));
+        }
+
+        /** The security chip may take a moment: not on the main thread. */
+        private void half(BluetoothGatt g, BluetoothGattCharacteristic back, byte[] question) {
+            new Thread(() -> {
+                byte[] message;
+                String problem = null;
+                try {
+                    final byte[] answer = PhoneKey.answer(Arrays.copyOfRange(question, 1, 17), question[0] == KEY_ASK_MAKE);
+                    if (answer == null) {
+                        message = new byte[] {NO_KEY};
+                        problem = "The Sticky asked for a key this phone doesn't have";
+                    } else {
+                        message = new byte[17];
+                        message[0] = KEY_ANSWER;
+                        System.arraycopy(answer, 0, message, 1, 16);
+                    }
+                } catch (Exception e) {
+                    message = null;
+                    problem = "The phone's key store failed: " + e.getClass().getSimpleName();
+                }
+                final byte[] out = message;
+                final String bad = problem;
+                main.post(() -> {
+                    if (bad != null) note(bad);
+                    if (out != null) send(g, back, out, out.length == 1 ? ANSWERING : KEY, 0);
+                });
+            }).start();
         }
 
         private void status(BluetoothGatt g, int now) {
@@ -409,6 +445,11 @@ public final class LinkService extends Service {
                     // That it is locked now, the Sticky says itself (status).
                     if (status != BluetoothGatt.GATT_SUCCESS) tell("NOT locked: the Sticky refused (" + status + ")");
                     else Toast.makeText(LinkService.this, "Sent: lock", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (what == KEY) {
+                    note(status == BluetoothGatt.GATT_SUCCESS ? "Gave the Sticky this phone's half of the key"
+                            : "The Sticky didn't take the key (" + status + ")");
                     return;
                 }
                 if (what == READY) {

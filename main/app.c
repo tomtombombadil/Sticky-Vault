@@ -10,6 +10,7 @@
 #include "app.h"
 #include "app_bluetooth.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,8 @@ static const char *TAG = "app";
 static void show_home(void);
 static void show_pin_entry(const char *note);
 static void show_password_entry(const char *note);
+
+static void show_keep_phone(void);
 
 static void wipe(void *p, size_t n)
 {
@@ -78,7 +81,7 @@ void app_start(void)
 
 // ------------------------------------------------------- unlocking task ---
 
-typedef enum { JOB_PASSWORD, JOB_PIN } job_kind_t;
+typedef enum { JOB_PASSWORD, JOB_PIN, JOB_PHONE_ADD, JOB_PHONE_OFF } job_kind_t;
 
 static struct {
     job_kind_t kind;
@@ -86,6 +89,7 @@ static struct {
     kdbx_status_t status;
     vault_pin_result_t pin_result;
     int tries_left;
+    uint8_t phone[7];  // JOB_PHONE_ADD: which one
 } s_job;
 
 static bool s_job_running;
@@ -99,8 +103,12 @@ static void unlock_task(void *arg)
     (void)arg;
     if (s_job.kind == JOB_PASSWORD) {
         s_job.status = vault_unlock_password(s_job.secret);
-    } else {
+    } else if (s_job.kind == JOB_PIN) {
         s_job.pin_result = vault_unlock_pin(s_job.secret, &s_job.tries_left, &s_job.status);
+    } else if (s_job.kind == JOB_PHONE_ADD) {
+        s_job.pin_result = vault_phone_add(s_job.secret, s_job.phone, &s_job.tries_left);
+    } else {
+        s_job.pin_result = vault_phone_off(s_job.secret, &s_job.tries_left);
     }
     if (s_job.kind == JOB_PASSWORD) {
         wipe(s_job.secret, sizeof(s_job.secret));
@@ -116,7 +124,9 @@ static void run_job(job_kind_t kind, const char *secret)
 {
     s_job.kind = kind;
     snprintf(s_job.secret, sizeof(s_job.secret), "%s", secret);
-    ui_busy_screen_show("Sticky Vault", "Opening the vault...");
+    ui_busy_screen_show("Sticky Vault", kind == JOB_PHONE_ADD || (kind != JOB_PASSWORD && vault_phones(NULL) > 0)
+                                            ? "Asking your phone..."
+                                            : "Opening the vault...");
     s_job_running = true;
     if (xTaskCreate(unlock_task, "unlock", 16384, NULL, 2, NULL) != pdPASS) {
         s_job_running = false;
@@ -162,6 +172,11 @@ static void on_confirm_pin(const char *pin, size_t length)
         ESP_LOGE(TAG, "PIN not stored");
         ui_message_screen_show("Sticky Vault", "The PIN could not be saved. The vault is open for now.", "Home",
                                show_home);
+        return;
+    }
+    if (vault_phone_went_off()) {
+        ui_message_screen_show("Phone Key", "Your phone is no longer half of the key: the new PIN opens the Sticky alone.\n\n"
+                               "Add your phone again under Lock Settings.", "Home", show_home);
         return;
     }
     show_home();
@@ -215,14 +230,46 @@ static void show_pin_entry(const char *note)
 
 // ----------------------------------------------------- unlocking result ---
 
+static atomic_bool s_restart;
+bool app_restart_wanted(void) { return atomic_load(&s_restart); }
+
+// The start wipes deleted records for good (nvs_scrub.h). The main loop does it.
+static void restart_soon(const char *why)
+{
+    ui_busy_screen_show("Sticky Vault", why);
+    atomic_store(&s_restart, true);
+}
+
+static void pin_again(void) { show_pin_entry(NULL); }
+static void use_password(void) { show_password_entry(NULL); }
+
+static const char *phone_trouble(vault_pin_result_t r)
+{
+    switch (r) {
+    case VAULT_PIN_NO_PHONE:
+        return "Your phone isn't answering. Is it here, with Bluetooth on and the Sticky Vault app running?";
+    case VAULT_PIN_PHONE_NEW:
+        return "The app on your phone doesn't have its key. That happens when it was installed again.";
+    case VAULT_PIN_PHONE_APP:
+        return "The app on your phone is too old for the Phone Key. Install the newest one.";
+    default:
+        return NULL;
+    }
+}
+
+static void phone_job_done(void);
+
 static void job_done(void)
 {
     if (s_lock_after) {
+        wipe(s_job.secret, sizeof(s_job.secret));
         app_lock();
         return;
     }
     if (s_job.kind == JOB_PASSWORD) {
-        if (s_job.status == KDBX_OK) {
+        if (s_job.status == KDBX_OK && vault_phones(NULL) > 0) {
+            show_keep_phone();
+        } else if (s_job.status == KDBX_OK) {
             show_choose_pin();
         } else if (s_job.status == KDBX_ERR_KEY) {
             show_password_entry("Wrong master password. Try again.");
@@ -232,6 +279,10 @@ static void job_done(void)
         return;
     }
     wipe(s_job.secret, sizeof(s_job.secret));
+    if (s_job.kind != JOB_PIN) {
+        phone_job_done();
+        return;
+    }
     char note[48];
     switch (s_job.pin_result) {
     case VAULT_PIN_OK:
@@ -243,7 +294,16 @@ static void job_done(void)
         show_pin_entry(note);
         break;
     case VAULT_PIN_ERASED:
-        show_password_entry("Too many wrong PINs: the master password is needed.");
+        restart_soon("Too many wrong PINs: the master password is needed.\n\nWiping the PIN and restarting...");
+        break;
+    case VAULT_PIN_NO_PHONE:
+    case VAULT_PIN_PHONE_NEW:
+    case VAULT_PIN_PHONE_APP:
+        ui_message_screen_show2("Phone Key", phone_trouble(s_job.pin_result), "Try Again", pin_again,
+                                "Master Password", use_password);
+        break;
+    case VAULT_PIN_FAILED:  // not from unlocking
+        show_pin_entry(NULL);
         break;
     case VAULT_PIN_FILE_ERROR:
         if (s_job.status == KDBX_ERR_KEY) {
@@ -253,6 +313,150 @@ static void job_done(void)
         }
         break;
     }
+}
+
+// ------------------------------------------------------------ Phone Key ---
+// The phone is half of the key (Tom, 2027-01-01; components/vault/pin_record.h).
+
+static void show_phone_key(void);
+
+// For the vault: 10 s, as a phone may have to connect first after a wake-up.
+vault_phone_result_t app_phone_ask(const vault_phone_question_t *q, size_t n, bool make, size_t *which,
+                                   uint8_t answer[16])
+{
+    ble_phone_question_t to[BLE_PHONES_MAX];
+    if (n > BLE_PHONES_MAX) return VAULT_PHONE_ABSENT;
+    for (size_t i = 0; i < n; i++) {
+        memcpy(to[i].id, q[i].id, sizeof to[i].id);
+        memcpy(to[i].question, q[i].question, sizeof to[i].question);
+    }
+    switch (ble_keyboard_phone_ask(to, n, make, 10000, which, answer)) {
+    case BLE_PHONE_OK: return VAULT_PHONE_OK;
+    case BLE_PHONE_NO_KEY: return VAULT_PHONE_NO_KEY;
+    case BLE_PHONE_OLD_APP: return VAULT_PHONE_OLD_APP;
+    default: return VAULT_PHONE_ABSENT;
+    }
+}
+
+static void keep_phone(void)
+{
+    vault_keep_pin();
+    show_home();
+}
+
+// The vault was opened with the master password while a Phone Key is on.
+static void show_keep_phone(void)
+{
+    ui_message_screen_show2("Phone Key",
+                            "The vault is open. Keep your PIN and phone as they are?\n\n"
+                            "If the phone is lost, or its app was installed again, tap New PIN. Then you can "
+                            "add a phone again.",
+                            "Keep", keep_phone, "New PIN", show_choose_pin);
+}
+
+static void on_phone_pin(const char *pin, size_t length)
+{
+    (void)length;
+    run_job(s_job.kind, pin);
+}
+
+static void ask_phone_pin(job_kind_t kind, const char *note)
+{
+    s_job.kind = kind;
+    ui_pin_screen_show("Enter your PIN", on_phone_pin);
+    ui_pin_screen_set_note(note != NULL ? note : kind == JOB_PHONE_ADD ? "To add the phone" : "To turn the Phone Key off");
+}
+
+static void phone_job_done(void)
+{
+    char note[48];
+    switch (s_job.pin_result) {
+    case VAULT_PIN_OK:
+        restart_soon(s_job.kind == JOB_PHONE_ADD
+                         ? "Done: the Sticky now opens with your PIN and your phone.\n\nWiping the old key and restarting..."
+                         : "The Phone Key is off: your PIN opens the Sticky alone.\n\nRestarting...");
+        break;
+    case VAULT_PIN_WRONG:
+        snprintf(note, sizeof note, "Wrong PIN. %d %s left.", s_job.tries_left, s_job.tries_left == 1 ? "try" : "tries");
+        ask_phone_pin(s_job.kind, note);
+        break;
+    case VAULT_PIN_ERASED:
+        restart_soon("Too many wrong PINs: the master password is needed.\n\nWiping the PIN and restarting...");
+        break;
+    default: {
+        const char *why = phone_trouble(s_job.pin_result);
+        char text[240];
+        snprintf(text, sizeof text, "%s\n\nNothing was changed.", why != NULL ? why : "That didn't work.");
+        ui_message_screen_show("Phone Key", text, "Back", show_phone_key);
+        break;
+    }
+    }
+}
+
+static uint8_t s_new_phone[BLE_PHONES_MAX][7];
+
+static void pick_phone(size_t index)
+{
+    memcpy(s_job.phone, s_new_phone[index], sizeof s_job.phone);
+    ask_phone_pin(JOB_PHONE_ADD, NULL);
+}
+
+static void add_phone(void)
+{
+    uint8_t app[BLE_PHONES_MAX][7], key[VAULT_PHONES_MAX][7];
+    const int apps = ble_keyboard_apps(app), keys = vault_phones(key);
+    char name[BLE_PHONES_MAX][32];
+    const char *names[BLE_PHONES_MAX];
+    size_t n = 0;
+    for (int i = 0; i < apps; i++) {
+        bool is_key = false;
+        for (int k = 0; k < keys; k++) is_key = is_key || memcmp(app[i], key[k], 7) == 0;
+        if (is_key) continue;
+        memcpy(s_new_phone[n], app[i], 7);
+        app_device_name(app[i] + 1, name[n], sizeof name[n]);
+        names[n] = name[n];
+        n++;
+    }
+    if (vault_probe() != VAULT_HAS_PIN) {
+        ui_message_screen_show("Phone Key", "Choose a PIN first: lock the Sticky and unlock it again.", "Back", show_phone_key);
+    } else if (keys >= VAULT_PHONES_MAX) {
+        ui_message_screen_show("Phone Key", "4 devices are the most.", "Back", show_phone_key);
+    } else if (n == 0) {
+        ui_message_screen_show("Phone Key",
+                               keys > 0 ? "No other phone or tablet with the Sticky Vault app is connected."
+                                        : "No phone with the Sticky Vault app is connected.\n\nOpen the app on your phone, tap "
+                                          "Start and wait until it says Connected.",
+                               "Back", show_phone_key);
+    } else if (n == 1) {
+        pick_phone(0);
+    } else {
+        ui_choice_screen_show("Which One?", names, n, SIZE_MAX, pick_phone, show_phone_key);
+    }
+}
+
+static void pick_phone_key(size_t index)
+{
+    if (index == 0) add_phone();
+    else ask_phone_pin(JOB_PHONE_OFF, NULL);
+}
+
+static void show_auto_lock(void);
+
+static void show_phone_key(void)
+{
+    const int keys = vault_phones(NULL);
+    if (keys == 0) {
+        ui_message_screen_show2("Phone Key",
+                                "The Sticky then opens only with your PIN and your phone nearby. Someone who steals "
+                                "the Sticky can't open it, even if they find out the PIN.\n\nWithout the phone, your "
+                                "master password opens it. Do you still know it?",
+                                "Add Phone", add_phone, "Back", show_auto_lock);
+        return;
+    }
+    char title[40];
+    snprintf(title, sizeof title, "Phone Key: %d %s", keys, keys == 1 ? "device" : "devices");
+    static const char *const labels[] = {"Add Another Phone or Tablet", "Turn Off"};
+    ui_choice_screen_show(title, labels, 2, SIZE_MAX, pick_phone_key, show_auto_lock);
 }
 
 // ------------------------------------------------------------ 2FA codes ---
@@ -563,8 +767,6 @@ int64_t app_auto_lock_us(void)
     return k_idle[s_idle].minutes * 60 * 1000000LL;
 }
 
-static void show_auto_lock(void);
-
 static void pick_idle(size_t index)
 {
     s_idle = index;
@@ -600,6 +802,8 @@ static void pick_auto_lock(size_t index)
         const char *names[IDLE_CHOICES];
         for (size_t i = 0; i < IDLE_CHOICES; i++) names[i] = k_idle[i].name;
         ui_choice_screen_show("Lock After No Taps For", names, IDLE_CHOICES, s_idle, pick_idle, show_auto_lock);
+    } else if (index == 2) {
+        show_phone_key();
     } else {
         const char *names[AWAY_CHOICES];
         for (size_t i = 0; i < AWAY_CHOICES; i++) names[i] = k_away[i].name;
@@ -610,11 +814,12 @@ static void pick_auto_lock(size_t index)
 static void show_auto_lock(void)
 {
     load_idle();
-    char text[2][40];
-    snprintf(text[0], sizeof text[0], "No taps for: %s", k_idle[s_idle].name);
-    snprintf(text[1], sizeof text[1], "My phone: %s", k_away[s_away].name);
-    const char *const labels[2] = {text[0], text[1]};
-    ui_choice_screen_show("Auto-Lock", labels, 2, SIZE_MAX, pick_auto_lock, show_home);
+    char text[3][40];
+    snprintf(text[0], sizeof text[0], "Lock after no taps: %s", k_idle[s_idle].name);
+    snprintf(text[1], sizeof text[1], "Lock when phone: %s", k_away[s_away].name);
+    snprintf(text[2], sizeof text[2], "Unlock with: %s", vault_phones(NULL) > 0 ? "PIN + phone" : "PIN only");
+    const char *const labels[3] = {text[0], text[1], text[2]};
+    ui_choice_screen_show("Lock Settings", labels, 3, SIZE_MAX, pick_auto_lock, show_home);
 }
 
 bool app_busy(void)
@@ -665,8 +870,7 @@ static void show_home(void)
         snprintf(status + len, sizeof(status) - (size_t)len, "\nFull unlock (after a file change): %u s",
                  (unsigned)((ms + 500) / 1000));
     }
-    load_idle();
-    ui_home_screen_show(status, dev_mode_on(), k_idle[s_idle].name, &actions);
+    ui_home_screen_show(status, dev_mode_on(), &actions);
 }
 
 void app_wipe(void)

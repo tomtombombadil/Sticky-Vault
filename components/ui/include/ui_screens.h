@@ -49,12 +49,12 @@ typedef struct {
     ui_button_cb_t generator;  // New Password
     ui_button_cb_t lock;       // Lock
     ui_button_cb_t dev_mode;   // Dev Mode
-    ui_button_cb_t auto_lock;  // Auto-Lock
+    ui_button_cb_t auto_lock;  // Lock Settings
 } ui_home_actions_t;
 
 // `status` = one or two lines under the title bar, e.g. "Battery 82%".
-// `dev_mode` = it is on (its key turns black). `auto_lock` = "30 minutes"...
-void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_lock, const ui_home_actions_t *actions);
+// `dev_mode` = it is on (its key turns black).
+void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions);
 
 // The 2FA page: each entry's name, its code in big digits and a bar for the
 // time left. Codes change when due; the bar moves in 5-second steps, so the

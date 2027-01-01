@@ -476,7 +476,7 @@ void ui_call_user_cb(lv_event_t *e)
 
 // ----------------------------------------------------------- home page -----
 
-void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_lock, const ui_home_actions_t *actions)
+void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions)
 {
     s_note = NULL;
     lv_coord_t top;
@@ -490,7 +490,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_loc
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
     // The parts as tiles (a row of 5 in landscape, 2 x 3 in portrait), a
-    // Dev Mode key, an Auto-Lock key and a Lock key at the bottom.
+    // Dev Mode key, a Lock Settings key and a Lock key at the bottom.
     const int cols = ui_landscape() ? 5 : 2, rows = (5 + cols - 1) / cols;
     const lv_coord_t lock_h = ui_landscape() ? 76 : 96;
     const lv_coord_t grid_top = top + 66;  // Room for two status lines.
@@ -523,9 +523,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_loc
                             ui_call_user_cb, (void *)actions->dev_mode);
     lv_obj_set_size(dev, dev_w, lock_h);
     lv_obj_align(dev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
-    char text[48];
-    snprintf(text, sizeof text, "Auto-Lock:\n%s", auto_lock);
-    lv_obj_t *idle = ui_tile(scr, text, &lv_font_montserrat_20, false, ui_call_user_cb, (void *)actions->auto_lock);
+    lv_obj_t *idle = ui_tile(scr, "Lock Settings", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)actions->auto_lock);
     lv_obj_set_size(idle, dev_w, lock_h);
     lv_obj_align(idle, LV_ALIGN_BOTTOM_LEFT, 2 * pad + dev_w, -pad);
 
