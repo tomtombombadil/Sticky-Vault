@@ -89,8 +89,8 @@ keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);
 
 // Typing speed. A character is two key reports; the computer listens once per
-// connection interval (usually 15 ms). Normal sends one report each time, Fast
-// two, Fastest (the default) four; Slow one every 60 ms. The slower ones are a
+// connection interval (usually 15 ms). Normal (the default) sends one report each
+// time, Fast two, Fastest four; Slow one every 60 ms. The slower ones are a
 // fallback, should letters ever go missing.
 typedef enum {
     BLE_SPEED_SLOW = 0,  // about 8 characters a second
