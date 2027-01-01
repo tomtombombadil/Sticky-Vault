@@ -210,7 +210,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   and "fjl-q" for "FJL_q" show the PC read Shift late); the
   log says which at start. Don't blame apps for a slow or lost key without
   evidence.
-- Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 32
+- Every tap types (Tom, 2026-12-31: three quick taps = three times; 2027-01-01: 8 is enough): up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log
   line of their own (back-to-back times would tell a password's length).
