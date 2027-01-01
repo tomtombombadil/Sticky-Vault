@@ -345,8 +345,9 @@ int main(int argc, char **argv)
     ui_lock_screen_preview();
     shot(dir, "lock_owner");
     ui_unlock_screen_show(on_pin);
-    ui_pin_screen_set_note("Wrong PIN. 4 tries left.");
     shot(dir, "unlock_owner");
+    ui_pin_screen_set_note("Wrong PIN. 4 tries left.");
+    shot(dir, "unlock_wrong");
     ui_set_owner("", "");
     ui_unlock_screen_show(on_pin);
     shot(dir, "unlock_plain");

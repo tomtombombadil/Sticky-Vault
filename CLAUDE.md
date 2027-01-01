@@ -20,6 +20,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - The license is MIT. Copy only MIT/BSD/Apache/zlib/public-domain code and
   list it in `THIRD_PARTY_NOTICES.md`.
 
+- **The README is the only page users read** (Tom, 2027-01-01): plain words, how the
+  security works, its flaws and what helps. Keep it true with every change, and
+  `docs/TODO.md` (what is left) too. Building goes in `docs/DEVELOPING.md`.
+
 ## Hardware
 - `components/board/include/bsp_pins.h` is the single pin map, from Seeed's
   official repo (Seeed-Projects/OSHW-reTerminal-Sticky). Official code beats

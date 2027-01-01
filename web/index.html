@@ -260,16 +260,20 @@
   </ol>
 
   <h2>What this build does</h2>
+  <p><strong>How to use it, how safe it is and where its limits are:</strong> read
+     <a href="https://github.com/tomtombombadil/Sticky-Vault#readme">the guide</a> before you trust it with real passwords.</p>
   <ul class="list">
     <li>Opens your <strong>KeePass vault</strong> from the microSD card. The first time, type the master password on the on-screen keyboard (it shows as you type, in a box big enough for a long passphrase; tap Hide to hide it), then choose a PIN (4 to 8 digits). After that the <strong>PIN</strong> opens it. 5 wrong PINs in a row and the master password is needed again.</li>
     <li><strong>Passwords</strong>: your entries, six a page. Tap one for its user name, website and group; the password stays hidden until you tap Show Password.</li>
     <li><strong>2FA Codes</strong>: every entry with TOTP set up in KeePassXC (Entry &rarr; TOTP &rarr; Set up TOTP), with a bar for the time left. Use <em>Set the clock</em> below first.</li>
     <li><strong>Every tap clicks</strong> the moment your finger lands, on every screen, so you know the Sticky got it.</li>
     <li><strong>The Sticky keeps its own log</strong> (below: <em>Get the Sticky's log</em>), so a problem can be looked into afterwards without doing it again.</li>
-    <li><strong>Bluetooth keyboard</strong>: on the Connections page tap <em>Pair New Device</em>, then on the computer, phone or tablet open Bluetooth settings, add a new device and choose "Sticky Vault". It shows a 6-digit code: type it on the Sticky's keypad and tap the check mark. That is all - nothing to confirm on the computer. Only while pairing mode is on (2 minutes) can a new computer pair, and only one. After that it connects by itself. If the computer remembers an older pairing, remove "Sticky Vault" from its Bluetooth devices first. Up to 3 computers are remembered. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Bluetooth page; <em>Typing Settings</em> there sets the speed and whether the Sticky presses Tab, Enter or nothing after a user name, Enter or nothing after a password, and Tab, Enter or nothing after a 2FA code. The title bar says "Typed" when it is done (or why not). If a computer keeps trying to pair while pairing mode is off, the Bluetooth page says so.</li>
+    <li><strong>Bluetooth keyboard</strong>: on the Connections page tap <em>Pair New Device</em>, then on the computer, phone or tablet open Bluetooth settings, add a new device and choose "Sticky Vault". It shows a 6-digit code: type it on the Sticky's keypad and tap the check mark. That is all - nothing to confirm on the computer. Only while pairing mode is on (2 minutes) can a new computer pair, and only one. After that it connects by itself. If the computer remembers an older pairing, remove "Sticky Vault" from its Bluetooth devices first. Then <em>Type Login</em> (user name, Tab, password, Enter), <em>Type User Name</em> or <em>Type Password</em> on an entry, or tap a 2FA code, and the Sticky types it. Pick the computer's keyboard layout (US, UK, German, French) on the Connections page; <em>Typing Settings</em> there sets the speed and whether the Sticky presses Tab, Enter or nothing after a user name, Enter or nothing after a password, and Tab, Enter or nothing after a 2FA code. The title bar says "Typed" when it is done (or why not). If a computer keeps trying to pair while pairing mode is off, the Bluetooth page says so.</li>
     <li><strong>New Password</strong>: a random password (16 to 256 characters) from the Sticky's hardware random generator, shown big and typed into a sign-up form with Type It. Save it in KeePassXC too: the Sticky doesn't keep it.</li>
     <li><strong>QR Code</strong> on a password's page: the password as a QR code for a phone's camera, gone again after 15 seconds. For Wi-Fi, set the entry's URL in KeePassXC to <code>wifi:</code> and the network name (for example <code>wifi:Home Network</code>): the phone then joins that Wi-Fi straight from the code.</li>
     <li><strong>Macro Pad</strong>: a grid of keys that each run a whole sequence on the paired computer: type long text (signatures, addresses, replies), open programs and websites, press key combinations, wait, media keys. Build them with <strong>Macro Pad keys</strong> above and send them over USB.</li>
+    <li><strong>Your phone as a guard</strong> (new, Android, still being tested): a small app shows whether the Sticky is locked, locks it with a tap, and the Sticky locks itself when your phone leaves the room. It can never unlock it. Get it from <a href="https://github.com/tomtombombadil/Sticky-Vault/releases">Releases</a> (the newest "Phone test").</li>
+    <li><strong>A double tap types once</strong>: a second tap on the same spot within a second is ignored, so a password doesn't land in a chat by accident.</li>
     <li><strong>Face-down lock</strong>: turn the Sticky screen-down while it's unlocked and it locks itself after a second and a half.</li>
     <li>The <strong>Up / Down buttons</strong> turn pages (2FA codes, passwords, macros), like the &lt; &gt; keys.</li>
     <li><strong>Owner on the lock screen</strong>: set your name and a phone number or email above, and the lock screen says whose Sticky it is.</li>
@@ -287,7 +291,9 @@
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>Editing the Macro Pad keys over Bluetooth, without the USB cable.</li>
+    <li>Your phone as half of the key, so the PIN alone no longer opens a stolen Sticky.</li>
+    <li>2FA codes by phone camera.</li>
+    <li><a href="https://github.com/tomtombombadil/Sticky-Vault/blob/main/docs/TODO.md">The whole list</a>.</li>
   </ul>
 </main>
 <footer class="wrap">
