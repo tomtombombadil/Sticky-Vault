@@ -38,6 +38,7 @@ or Edge.
      Sticky), parallelism 1
    - Transform rounds **20**. More rounds add less than one more random character in the password.
    - A **master password made by chance**: at least **five random words**, or 12 random characters.
+     Each extra random word makes it thousands of times harder to crack. Capitals and symbols aren't needed with words.
      KeePassXC makes both (the dice button beside the password). Don't make one up yourself: a sentence or
      a word with swapped letters and a "!" is what guessing programs try first, however long it is.
      Write it on paper and keep that somewhere safe. Key files don't work on the Sticky.
