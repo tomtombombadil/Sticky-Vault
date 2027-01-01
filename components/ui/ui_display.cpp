@@ -32,6 +32,7 @@ constexpr unsigned kFullRefreshEvery = 20;     // partial refreshes between full
 constexpr int64_t kSettleUs = 25 * 1000;       // frame quiet this long before sending
 constexpr int64_t kMaxSettleUs = 150 * 1000;   // ...but no longer than this
 constexpr int kTapQueueLen = 32;               // taps waiting for LVGL
+constexpr int kNearKeyPx = 20;                 // a tap this close to a key counts for it
 constexpr TickType_t kStandbyAfter = pdMS_TO_TICKS(3000);
 constexpr TickType_t kTouchPoll = pdMS_TO_TICKS(10);
 
@@ -301,11 +302,60 @@ void touch_task(void *)
     }
 }
 
+bool is_key(lv_obj_t *o)
+{
+    return lv_obj_is_clickable(o) && !lv_obj_has_state(o, LV_STATE_DISABLED) &&
+           lv_obj_get_event_count(o) > 0;
+}
+
+// The key under `o` closest to p: the distance goes in `best`, the closest
+// point inside that key in `to`.
+void find_near_key(lv_obj_t *o, const lv_point_t &p, int &best, lv_point_t &to)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *c = lv_obj_get_child(o, static_cast<int32_t>(i));
+        if (lv_obj_is_hidden(c)) continue;
+        if (is_key(c)) {
+            lv_area_t a;
+            lv_obj_get_coords(c, &a);
+            // A little inside the edge: the corners are round.
+            const lv_point_t in = {std::clamp<int32_t>(p.x, a.x1 + 6, std::max(a.x1 + 6, a.x2 - 6)),
+                                   std::clamp<int32_t>(p.y, a.y1 + 6, std::max(a.y1 + 6, a.y2 - 6))};
+            const int dx = std::max<int>({0, static_cast<int>(a.x1 - p.x), static_cast<int>(p.x - a.x2)});
+            const int dy = std::max<int>({0, static_cast<int>(a.y1 - p.y), static_cast<int>(p.y - a.y2)});
+            const int d = std::max(dx, dy);
+            if (d < best) {
+                best = d;
+                to = in;
+            }
+        }
+        find_near_key(c, p, best, to);
+    }
+}
+
+// A tap in the gap between keys, or just beside one, goes to the nearest key:
+// it clicked and then did nothing (Tom, 2026-12-31; measured: 5 of 59 taps, all
+// 1 to 11 px outside a key).
+lv_point_t aim(lv_point_t p)
+{
+    lv_obj_t *scr = lv_screen_active();
+    if (scr == nullptr) return p;
+    lv_obj_update_layout(scr);  // a page shown this moment has no positions yet
+    lv_point_t at = p;
+    lv_obj_t *hit = lv_indev_search_obj(scr, &at);
+    if (hit != nullptr && hit != scr && (is_key(hit) || lv_obj_check_type(hit, &lv_textarea_class))) return p;
+    int best = kNearKeyPx + 1;
+    lv_point_t to = p;
+    find_near_key(scr, p, best, to);
+    return to;
+}
+
 // LVGL sees each queued tap as a press and an immediate release at the point
 // where the finger landed: a key acts at once, without waiting for the lift.
 // (Taps only: no drags or long presses anywhere in Sticky Vault.)
 void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
 {
+    bool pressed = false;
     portENTER_CRITICAL(&s_touch_mux);
     if (s_release_next) {
         s_release_next = false;
@@ -316,6 +366,7 @@ void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
         s_tap_head = (s_tap_head + 1) % kTapQueueLen;
         s_tap_count--;
         s_release_next = true;
+        pressed = true;
         data->point = s_last_tap;
         data->state = LV_INDEV_STATE_PRESSED;
     } else {
@@ -324,6 +375,11 @@ void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
     }
     data->continue_reading = s_tap_count > 0 || s_release_next;
     portEXIT_CRITICAL(&s_touch_mux);
+    if (pressed) {
+        // s_last_tap is only used here, in LVGL's task; the release follows it.
+        s_last_tap = aim(s_last_tap);
+        data->point = s_last_tap;
+    }
 }
 
 uint32_t tick_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }

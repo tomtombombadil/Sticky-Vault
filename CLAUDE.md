@@ -92,6 +92,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   power off. USB command `logdump`; the flasher's "Get the Sticky's log"
   reads it in one click (+ Copy / Download). Ask Tom for it after any
   hardware problem. Logs never hold secrets, so neither does the card copy.
+- Crashes (v0.24.2): `main/crash_note.c` keeps the call chain of a crash (code
+  addresses only) through the restart; the next start logs "crash: build ...".
+  Decode with addr2line and that build's ELF. One crash on 2026-12-31 while Tom
+  tapped a password, on a touch test build, was never explained.
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
@@ -108,6 +112,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   gets each as an instant press + release (no waiting for the lift, no
   long-press or drag anywhere); only the changed area is converted;
   refreshes coalesce. Keys give a short buzzer click.
+- A tap up to 20 px outside a key counts for the nearest key (`aim` in
+  `ui_display.cpp`; Tom, 2026-12-31: taps clicked but did nothing; 5 of 59
+  measured taps, all 1 to 11 px beside a key, none lost to a refresh).
 - Sleep shows a non-secret lock screen (padlock, "Locked", "Tap the AI
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
   put something on the screen, not blank white). Plain white, no grey
