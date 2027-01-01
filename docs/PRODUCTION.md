@@ -1,6 +1,8 @@
 # Flash encryption and Secure Boot: a plan to decide on
 
-Status: **nothing of this is switched on.** It is permanent for a Sticky, so Tom decides.
+Status: **nothing of this is switched on, and the permanent part (steps 2 to 4) is off the
+table for now**: Tom has one Sticky (2027-01-01), and it must never be tried first on the
+only one. Step 1 is not permanent and can be built.
 
 ## What it is for
 
@@ -40,7 +42,7 @@ memory, for those who use it, and can be undone. It doesn't stop changed firmwar
 ## For Tom to decide
 
 1. Do it at all? Recommendation: step 1 yes, the rest when development has calmed down.
-2. A second Sticky to try it on? Recommendation: yes, never first on the only one.
+2. ~~A second Sticky to try it on?~~ There is none (Tom, 2027-01-01). Don't ask again.
 3. Where does the signing key live? Recommendation: two offline copies (for example USB
    sticks in different places), never on GitHub; you sign each release yourself.
 4. For other users: a choice each makes, or only on Stickys sold ready-made?
