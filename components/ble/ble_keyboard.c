@@ -149,7 +149,7 @@ static struct {
     uint16_t h;              // the link asked last
     uint8_t ask[16];
     bool waiting;
-    int64_t asked, last, dropped, connected, next_drop;
+    int64_t asked, last, dropped, connected;
     unsigned answers, missed, late_ms, total_ms, back, back_total_ms, back_worst_ms;
 } s_pt = {.h = BLE_HS_CONN_HANDLE_NONE};
 static int64_t s_fast_adv_until;
@@ -787,7 +787,6 @@ static void battery_send(uint16_t h)
 // 5f7a0001-6c1e-4b0e-9a55-53746963 6b79: service, ...0002 ask, ...0003 answer.
 #define APP_UUID(n) BLE_UUID128_INIT(0x79, 0x6b, 0x63, 0x69, 0x74, 0x53, 0x55, 0x9a, 0x0e, 0x4b, 0x1e, 0x6c, n, 0x00, 0x7a, 0x5f)
 #define ASK_EVERY_US    (5 * 60 * 1000000LL)
-#define DROP_EVERY_US   (15 * 60 * 1000000LL)
 #define NO_ANSWER_US    (30 * 1000000LL)
 static const ble_uuid128_t k_app_svc = APP_UUID(1), k_app_ask = APP_UUID(2), k_app_answer = APP_UUID(3);
 
@@ -806,6 +805,35 @@ static void app_ask(uint16_t h)
 }
 
 static void app_ready(uint16_t h);
+
+// Two bytes on the ask characteristic: "status", then 1 = locked, 0 = unlocked. (A
+// question is 16 bytes.) Only to devices that run the app.
+#define APP_STATUS 0x10
+static volatile bool s_locked = true;
+
+static void app_status(uint16_t h)
+{
+    const uint8_t v[2] = {APP_STATUS, s_locked};
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(v, sizeof v);
+    if (om != NULL) ble_gatts_notify_custom(h, s_ask_handle, om);
+}
+
+void ble_keyboard_tell_locked(bool locked)
+{
+    if (!s_started || locked == s_locked) {
+        s_locked = locked;
+        return;
+    }
+    s_locked = locked;
+    uint16_t to[LINKS_MAX];
+    int n = 0;
+    lock();
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_link[i].h != BLE_HS_CONN_HANDLE_NONE && s_link[i].secure && s_link[i].app) to[n++] = s_link[i].h;
+    }
+    unlock();
+    for (int i = 0; i < n; i++) app_status(to[i]);
+}
 
 static ble_keyboard_lock_cb_t s_lock_cb;
 void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb) { s_lock_cb = cb; }
@@ -905,14 +933,41 @@ static void app_ready(uint16_t h)
         ESP_LOGI(TAG, "app test: a new device runs the app");
     }
     app_ask(h);
+    app_status(h);
 }
 
-// Every second: ask now and then; at times drop the link, as after the Sticky
-// slept, to see how long the phone takes to come back and answer.
+// How strong the phone's signal is here, for locking when it leaves: the link itself
+// held from the 2nd floor to the basement (Tom, 2027-01-01). Averaged over about 5 s;
+// a log line when it moved by 4 dB, at most every 5 s.
+static void signal_tick(int64_t now)
+{
+    static uint16_t was = BLE_HS_CONN_HANDLE_NONE;
+    static int avg16, told;  // sixteenths of a dBm
+    static int64_t told_at;
+    uint16_t h = BLE_HS_CONN_HANDLE_NONE;
+    lock();
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_link[i].h != BLE_HS_CONN_HANDLE_NONE && s_link[i].secure && s_link[i].app) h = s_link[i].h;
+    }
+    unlock();
+    int8_t rssi;
+    if (h == BLE_HS_CONN_HANDLE_NONE || ble_gap_conn_rssi(h, &rssi) != 0 || rssi == 127) return;
+    const bool fresh = h != was;
+    was = h;
+    avg16 = fresh ? rssi * 16 : avg16 + (rssi * 16 - avg16) / 4;
+    const int moved = avg16 > told ? avg16 - told : told - avg16;
+    if (fresh || (moved >= 4 * 16 && now - told_at >= 5 * 1000000LL)) {
+        told = avg16;
+        told_at = now;
+        ESP_LOGI(TAG, "phone signal %d dBm (%s)", avg16 / 16, s_locked ? "locked" : "unlocked");
+    }
+}
+
+// Every second: ask now and then.
 static void app_tick(int64_t now)
 {
     static int64_t report_at;
-    uint16_t ask = BLE_HS_CONN_HANDLE_NONE, drop = BLE_HS_CONN_HANDLE_NONE;
+    uint16_t ask = BLE_HS_CONN_HANDLE_NONE;
     bool missed = false;
     lock();
     if (s_pt.waiting && now - s_pt.asked > NO_ANSWER_US) {
@@ -922,18 +977,11 @@ static void app_tick(int64_t now)
     }
     const link_t *l = find_link(s_pt.h);
     if (l != NULL && l->app && !s_pt.waiting && s_pt.dropped == 0) {
-        if (s_pt.next_drop == 0) s_pt.next_drop = now + 60 * 1000000LL;
-        if (now > s_pt.next_drop && !l->computer) {
-            s_pt.next_drop = now + DROP_EVERY_US;
-            s_pt.dropped = now;
-            drop = l->h;
-        } else if (now - s_pt.last > ASK_EVERY_US) {
-            ask = l->h;
-        }
+        if (now - s_pt.last > ASK_EVERY_US) ask = l->h;
     }
     unlock();
     if (missed) ESP_LOGW(TAG, "app test: no answer within 30 s");
-    if (drop != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(drop, BLE_ERR_REM_USER_CONN_TERM);
+    signal_tick(now);
     if (ask != BLE_HS_CONN_HANDLE_NONE) app_ask(ask);
     if (s_apps > 0 && now > report_at) {
         report_at = now + 3600 * 1000000LL;

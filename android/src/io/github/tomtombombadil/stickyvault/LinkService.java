@@ -51,7 +51,29 @@ public final class LinkService extends Service {
     /** What the app's page shows. Read and changed on the main thread only. */
     static String state = "Off";
     static int answers;
-    static String lockResult = "";
+    static String lockResult = "";  // only a Lock tap that failed
+    private static final byte STATUS = 0x10;
+    private static final int UNKNOWN = -1, UNLOCKED = 0, LOCKED = 1;
+    private static int lockState = UNKNOWN;  // what the Sticky said last...
+    private static String lockSince = "";    // ...and when
+    private static boolean live;             // it is connected, so that is how it is now
+    static int signal;                       // dBm, 0 = not measured
+
+    /** "Unlocked", "Locked", or that the app can't know right now. */
+    static String lockText() {
+        final String word = lockState == LOCKED ? "LOCKED" : "UNLOCKED";
+        if (live && lockState != UNKNOWN) return word + " (since " + lockSince + ")";
+        if (lockState == UNKNOWN) return "unknown";
+        return "unknown, not connected. Last seen " + word;
+    }
+
+    private static LinkService running;
+
+    /** While the page is open: how strong the Sticky's signal is here. */
+    static void measure() {
+        if (running != null && running.ready && running.gatt != null) running.gatt.readRemoteRssi();
+        else signal = 0;
+    }
     static final ArrayDeque<String> history = new ArrayDeque<>();
     static Runnable onChange;
 
@@ -110,6 +132,7 @@ public final class LinkService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        running = this;
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Connection to the Sticky", NotificationManager.IMPORTANCE_LOW));
         final IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
@@ -152,6 +175,7 @@ public final class LinkService extends Service {
         unregisterReceiver(bluetoothChanged);
         close();
         main.removeCallbacksAndMessages(null);
+        running = null;
         state = "Off";
         changed();
         super.onDestroy();
@@ -168,7 +192,7 @@ public final class LinkService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.status)
                 .setContentTitle("Sticky Vault Test")
-                .setContentText(lockResult.isEmpty() ? state : state + ". " + lockResult)
+                .setContentText(lockResult.isEmpty() ? "Sticky: " + lockText() : lockResult)
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Lock the Sticky", PendingIntent.getForegroundService(
                         this, 1, lockIntent(this), PendingIntent.FLAG_IMMUTABLE)).build())
@@ -208,6 +232,7 @@ public final class LinkService extends Service {
         }
         up = false;
         ready = false;
+        live = false;
         sending = ANSWERING;
         main.removeCallbacks(check);
     }
@@ -232,9 +257,10 @@ public final class LinkService extends Service {
 
     private void say(String what) {
         main.post(() -> {
-            if (what.equals(state)) return;
-            state = what;
-            note(what);
+            if (!what.equals(state)) {
+                state = what;
+                note(what);
+            }
             getSystemService(NotificationManager.class).notify(1, notification());
         });
     }
@@ -264,6 +290,7 @@ public final class LinkService extends Service {
             } else if (now == BluetoothProfile.STATE_DISCONNECTED) {
                 up = false;
                 ready = false;
+                live = false;
                 if (sending == LOCK) tell("The link broke: look whether the Sticky locked");
                 sending = ANSWERING;
                 say("Waiting for the Sticky");
@@ -309,8 +336,35 @@ public final class LinkService extends Service {
 
         private void answer(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
             if (!ASK.equals(c.getUuid())) return;
+            if (value.length == 2 && value[0] == STATUS) {
+                main.post(() -> status(g, value[1] == 1 ? LOCKED : UNLOCKED));
+                return;
+            }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
             main.post(() -> send(g, back, value, ANSWERING, 0));
+        }
+
+        private void status(BluetoothGatt g, int now) {
+            if (g != gatt) return;
+            final boolean news = now != lockState;
+            live = true;
+            lockState = now;
+            lockResult = "";
+            if (news) {
+                lockSince = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+                note(now == LOCKED ? "The Sticky is locked" : "The Sticky is unlocked");
+            }
+            getSystemService(NotificationManager.class).notify(1, notification());
+            changed();
+        }
+
+        @Override
+        public void onReadRemoteRssi(BluetoothGatt g, int rssi, int status) {
+            main.post(() -> {
+                if (g != gatt || status != BluetoothGatt.GATT_SUCCESS) return;
+                signal = rssi;
+                changed();
+            });
         }
 
         /** Android takes one message at a time: busy with the one before, try again shortly. */
@@ -336,9 +390,9 @@ public final class LinkService extends Service {
                 final int what = sending;
                 sending = ANSWERING;
                 if (what == LOCK) {
-                    tell(status == BluetoothGatt.GATT_SUCCESS ? "Locked at "
-                            + new SimpleDateFormat("HH:mm", Locale.US).format(new Date())
-                            : "NOT locked: the Sticky refused (" + status + ")");
+                    // That it is locked now, the Sticky says itself (status).
+                    if (status != BluetoothGatt.GATT_SUCCESS) tell("NOT locked: the Sticky refused (" + status + ")");
+                    else Toast.makeText(LinkService.this, "Sent: lock", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 if (what == READY) {

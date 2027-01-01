@@ -94,6 +94,8 @@ void ble_keyboard_on_done(ble_keyboard_done_cb_t cb);
 // unlock. Called from the Bluetooth task: return at once.
 typedef void (*ble_keyboard_lock_cb_t)(void);
 void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb);
+// What the app shows: locked or not. Call at every change.
+void ble_keyboard_tell_locked(bool locked);
 
 // The phone app's test: logs the numbers so far; forgets which devices run it.
 void ble_app_test_report(void);

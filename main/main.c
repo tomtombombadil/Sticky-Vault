@@ -224,6 +224,7 @@ void app_main(void)
         if (last_button > last_activity) {
             last_activity = last_button;
         }
+        ble_keyboard_tell_locked(!vault_is_unlocked());
         // Picked up from the desk: the 5 minutes on battery start now.
         const bool usb = bsp_external_power();
         if (usb_was && !usb) last_button = last_activity = now;

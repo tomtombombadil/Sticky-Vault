@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
@@ -15,7 +17,10 @@ import android.widget.TextView;
 
 /** One page: on / off, Android's Bluetooth settings, and what happened. */
 public final class MainActivity extends Activity {
+    private TextView lockStatus;
     private TextView status;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable measure = this::measure;
     private TextView history;
     private Button power;
     private Button lock;
@@ -31,8 +36,11 @@ public final class MainActivity extends Activity {
                 + "unlock it and keeps no secrets. It also measures how fast your phone answers.\n\n1. Pair the Sticky in Bluetooth settings.\n2. Tap Start.\n3. Close the app and use the "
                 + "phone as always.");
         what.setTextSize(16);
+        lockStatus = new TextView(this);
+        lockStatus.setTextSize(28);
+        lockStatus.setPadding(0, pad, 0, 0);
         status = new TextView(this);
-        status.setTextSize(22);
+        status.setTextSize(18);
         status.setPadding(0, pad, 0, pad);
         power = new Button(this);
         power.setOnClickListener(v -> toggle());
@@ -46,7 +54,7 @@ public final class MainActivity extends Activity {
         bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         history = new TextView(this);
         history.setPadding(0, pad, 0, 0);
-        for (View v : new View[] {what, status, lock, power, bluetooth, history}) page.addView(v);
+        for (View v : new View[] {lockStatus, status, lock, what, power, bluetooth, history}) page.addView(v);
         final ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         scroll.setPadding(pad, pad, pad, pad);
@@ -66,13 +74,20 @@ public final class MainActivity extends Activity {
         super.onResume();
         if (LinkService.isOn(this) && LinkService.allowed(this)) LinkService.start(this);
         LinkService.onChange = this::show;
+        measure();
         show();
     }
 
     @Override
     protected void onPause() {
         LinkService.onChange = null;
+        timer.removeCallbacks(measure);
         super.onPause();
+    }
+
+    private void measure() {
+        LinkService.measure();
+        timer.postDelayed(measure, 2000);
     }
 
     private void toggle() {
@@ -106,7 +121,9 @@ public final class MainActivity extends Activity {
         final boolean on = LinkService.isOn(this);
         power.setText(on ? "Stop" : "Start");
         lock.setEnabled(on);
+        lockStatus.setText("Sticky: " + LinkService.lockText());
         status.setText((on ? LinkService.state : "Off")
+                + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
                 + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
                 + "\nAnswers: " + LinkService.answers);
         history.setText(String.join("\n", LinkService.history));
