@@ -64,7 +64,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   / ChaCha20, Argon2d / Argon2id (memory <= 6 MB: PSRAM is 8 MB) / AES-KDF,
   password only. Strength (Tom, 2026-12-16: "We shouldn't use weak
   encryption"): Argon2id 6 MB, parallelism 1, rounds raised until the
-  one-time unlock after an edit takes as long as he accepts (the Sticky
+  one-time unlock after an edit takes as long as he accepts (Tom, 2027-01-01: recommend 60
+  or more; 53 s on his Sticky) (the Sticky
   shows "Opened in N s" on Choose a PIN, and the home page always shows
   the last one, kept in NVS - Tom missed the one-off message), plus a long master password. Don't recommend
   weaker settings; AES-KDF only as a fallback (weak against GPUs). TOTP from KeePassXC's `otp` field or `TOTP Seed` /

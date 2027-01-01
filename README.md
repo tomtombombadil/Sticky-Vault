@@ -36,9 +36,11 @@ or Edge.
    - Format **KDBX 4**, encryption AES-256 or ChaCha20
    - Key derivation **Argon2id**, memory **6 MB or less** (the usual 64 MB doesn't fit in the
      Sticky), parallelism 1
-   - Transform rounds: start at 20. More is safer but makes the first unlock after every edit
-     slower. The Sticky shows how long it took.
-   - Protect it with a **long master password**: five or six random words. Key files don't work
+   - Transform rounds: **60 or more**. Each password guess then costs a thief three times the work
+     of 20 rounds. At 60, opening the file takes the Sticky a little under a minute, but only after you send
+     a changed file or type the master password. Unlocking with your PIN stays fast.
+   - Protect it with a **long master password**: five or six random words. It matters far more
+     than the rounds: one more random word makes guessing thousands of times harder. Key files don't work
      on the Sticky.
 3. **Send it to the Sticky.** On the same web page, use **Files on the Sticky**. Your file goes
    over the cable, not over the internet.
