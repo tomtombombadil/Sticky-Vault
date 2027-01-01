@@ -45,6 +45,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Flash encryption / Secure Boot burn eFuses permanently: never enable them
   in `sdkconfig.defaults`; only in a separate production config, and only
   when Tom says so.
+  Tom, 2027-01-01: the Sticky is made to be tinkered with, so the lockdown stays
+  an option at most; make it secure in ways that leave other firmware possible.
 
 ## Vault (Tom chose 2026-12-16: KeePass file + PIN quick unlock)
 - The vault is a KeePass **KDBX 4** file Tom keeps in KeePassXC, copied to

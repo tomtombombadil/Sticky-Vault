@@ -1,7 +1,9 @@
 # Flash encryption and Secure Boot: a plan to decide on
 
-Status: **nothing of this is switched on.** It is permanent for a Sticky, so Tom decides;
-he has not decided yet. He has one Sticky (2027-01-01), so there is no spare to try it on.
+Status: **decided by Tom, 2027-01-01: an option at most, never the default, not being
+worked on.** "This is a device made to be tinkered with. Eliminating that doesn't sound
+great." A locked Sticky runs only firmware signed with its owner's key, for good. The work
+goes into other ways to make it secure, which leave it open to any firmware.
 
 ## What it is for
 
