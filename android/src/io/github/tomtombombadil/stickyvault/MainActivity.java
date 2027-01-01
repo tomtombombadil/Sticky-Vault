@@ -1,0 +1,130 @@
+package io.github.tomtombombadil.stickyvault;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** One page: on / off, Android's Bluetooth settings, and what happened. */
+public final class MainActivity extends Activity {
+    private TextView status;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private final Runnable measure = this::measure;
+    private TextView history;
+    private Button power;
+    private Button lock;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        final int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        final LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        final TextView what = new TextView(this);
+        what.setText("Lock your Sticky with the button above, or with the button in this app's notification. The app can't "
+                + "unlock it and keeps no secrets. It also measures how fast your phone answers.\n\n1. Pair the Sticky in Bluetooth settings.\n2. Tap Start.\n3. Close the app and use the "
+                + "phone as always.");
+        what.setTextSize(16);
+        status = new TextView(this);
+        status.setTextSize(18);
+        status.setPadding(0, pad, 0, pad);
+        power = new Button(this);
+        power.setOnClickListener(v -> toggle());
+        lock = new Button(this);
+        lock.setTextSize(28);
+        lock.setAllCaps(false);
+        lock.setTextColor(0xFFFFFFFF);
+        lock.setMinHeight(8 * pad);
+        lock.setOnClickListener(v -> startForegroundService(LinkService.lockIntent(this)));
+        final Button bluetooth = new Button(this);
+        bluetooth.setText("Bluetooth settings");
+        bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        history = new TextView(this);
+        history.setPadding(0, pad, 0, 0);
+        for (View v : new View[] {lock, status, what, power, bluetooth, history}) page.addView(v);
+        final ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        scroll.setPadding(pad, pad, pad, pad);
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Android 15 draws apps under the status bar.
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                final android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom);
+                return insets;
+            });
+        }
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (LinkService.isOn(this) && LinkService.allowed(this)) LinkService.start(this);
+        LinkService.onChange = this::show;
+        measure();
+        show();
+    }
+
+    @Override
+    protected void onPause() {
+        LinkService.onChange = null;
+        timer.removeCallbacks(measure);
+        super.onPause();
+    }
+
+    private void measure() {
+        LinkService.measure();
+        timer.postDelayed(measure, 2000);
+    }
+
+    private void toggle() {
+        if (LinkService.isOn(this)) {
+            LinkService.setOn(this, false);
+            stopService(new Intent(this, LinkService.class));
+        } else if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.POST_NOTIFICATIONS}, 1);
+        } else if (Build.VERSION.SDK_INT >= 31) {
+            requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, 1);
+        } else {
+            begin();
+        }
+        show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (LinkService.allowed(this)) begin();
+        else status.setText("Without the Bluetooth permission the app can't answer the Sticky.");
+    }
+
+    private void begin() {
+        LinkService.setOn(this, true);
+        LinkService.start(this);
+        show();
+    }
+
+    private void show() {
+        final boolean on = LinkService.isOn(this);
+        power.setText(on ? "Stop" : "Start");
+        lock.setEnabled(on);
+        lock.setText(on ? LinkService.lockButton() : "Off\nTap Start below");
+        lock.setBackgroundTintList(ColorStateList.valueOf(on ? LinkService.lockColor() : 0xFF616161));
+        status.setText((on ? LinkService.state : "Off")
+                + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
+                + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
+                + "\nAnswers: " + LinkService.answers);
+        history.setText(String.join("\n", LinkService.history));
+    }
+}

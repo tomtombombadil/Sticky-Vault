@@ -20,6 +20,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - The license is MIT. Copy only MIT/BSD/Apache/zlib/public-domain code and
   list it in `THIRD_PARTY_NOTICES.md`.
 
+- **The README is the only page users read** (Tom, 2027-01-01): plain words, how the
+  security works, its flaws and what helps. Keep it true with every change, and
+  `docs/TODO.md` (what is left) too. Building goes in `docs/DEVELOPING.md`.
+
 ## Hardware
 - `components/board/include/bsp_pins.h` is the single pin map, from Seeed's
   official repo (Seeed-Projects/OSHW-reTerminal-Sticky). Official code beats
@@ -45,6 +49,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Flash encryption / Secure Boot burn eFuses permanently: never enable them
   in `sdkconfig.defaults`; only in a separate production config, and only
   when Tom says so.
+  Tom, 2027-01-01: the Sticky is made to be tinkered with, so the lockdown stays
+  an option at most; make it secure in ways that leave other firmware possible.
 
 ## Vault (Tom chose 2026-12-16: KeePass file + PIN quick unlock)
 - The vault is a KeePass **KDBX 4** file Tom keeps in KeePassXC, copied to
@@ -72,8 +78,21 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tools can read NVS - tell Tom before calling it production-ready.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
-- An open vault locks (secure sleep) after 5 idle minutes on USB power too;
-  a locked Sticky on USB stays on. The Wi-Fi clock sync waits while a pairing
+- **Always ready on USB (v0.26.0, Tom 2027-01-01)**: it sits on a desk, unlocked
+  maybe twice a day, so on USB power it never sleeps. The AI button, face down, the Lock
+  key and Auto-Lock lock it where it is (`app_lock`: the wipe hooks, then the keypad;
+  no restart, Bluetooth stays). Auto-Lock: home page key, NVS `lock`/`minutes`, default
+  30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
+  before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
+  not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.
+  It locks when the phone leaves (v0.27.0, `main/phone_away.c`, NVS `lock`/`phone`): by
+  signal strength, as the link held all through Tom's house; the limits come from his
+  walk, which is the host test. Only if the phone was near since the unlock.
+  The phone app can lock it too (byte 2 to the answer characteristic, only from a
+  device registered as running the app; Tom: pulled into a meeting). Lock only, never
+  unlock that way.
+  A keypad is shown only while it works: the unlock page is keypad + padlock + owner,
+  the sleep screen has no keypad (Tom: a dead keypad frustrates). The Wi-Fi clock sync waits while a pairing
   or typing is going on (shared radio). A refused deep sleep restarts (the
   screen and card were already off). The card is unmounted under the SPI lock
   before sleep.
@@ -138,14 +157,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   companion; `UI_LANDSCAPE`). Layouts derive from
   `lv_display_get_*_resolution()` and `ui_landscape()` (portrait still
   renders: `preview <out> portrait`).
-- AI button: a tap (on release, under 1 s) locks and sleeps, a tap wakes
+- AI button: a tap (on release, under 1 s) locks (on battery: and sleeps; a tap wakes)
   (Tom, 2026-12-16; was a 2-second hold). Held 3 s: "Restarting..." screen,
   wipe hooks, `bsp_restart()` (latch held through the reset), like a phone
   (Tom, 2026-12-16). The press that woke or restarted the board is ignored
   until let go.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
-  Re-render and look after any screen change.
+  Re-render and look after any screen change. On Windows it also works without
+  Linux: compile the same files with `python -m ziglang cc` (pip package ziglang
+  in a scratch venv; link bcrypt and ws2_32).
 
 ## Bluetooth keyboard (v0.8.0, pairing v0.23.0)
 - **The PC used for the hardware tests of v0.15 - v0.22 (2026-12-16 to 19)
@@ -176,7 +197,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   refused and advertising stops, and the window closes after that one
   pairing whatever the outcome. A pairing without a code is deleted. Text is
   typed only over a bonded + encrypted + authenticated link; an unsecured
-  link is dropped after 20 s. Max 3 computers (oldest dropped). The typed
+  link is dropped after 20 s. Max 8 devices (oldest dropped). The typed
   copy is wiped after typing and by the wipe hook; never log what is typed,
   nor a pairing code. Nor how many keys a short job had (Tom, 2026-12-31): 64 or
   fewer logs no count, time or report number, and no start line (`log_job`);
@@ -187,13 +208,23 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   breaks saved pairings.
 - Key reports are notified by us (`ble_gatts_notify_custom`) to the
   computer's own link. Never `esp_hidd_dev_input_set()`: esp_hid tracks only
-  the last link. Two links (`LINKS_MAX`): a computer stays connected while
-  another pairs. `CONFIG_BT_CTRL_BLE_MAX_ACT` and
+  the last link. Four links (`LINKS_MAX`): the chosen device stays connected
+  while another pairs. `CONFIG_BT_CTRL_BLE_MAX_ACT` and
   `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` must stay EQUAL (a NimBLE table is
   indexed by connection handle; v0.18.1 crashed).
 - Advertising: none while a link is securing or a code is wanted; with a
   computer connected only in the pairing window. Discoverable only in the
   window.
+- **Connections page, one chosen device (v0.25.0, Tom 2026-12-31: the Sticky in
+  his pocket types on his PC, phone or tablet)**: the owner taps the saved device
+  to type to (`ble_keyboard_choose`, NVS `kbd`/`target`); only that link counts
+  (`computer_link`), the others are disconnected, and outside the pairing window
+  the radio's accept list holds only it. Never "whoever connected last", never
+  switch by itself; a newly paired device is chosen. Forgetting the chosen one
+  leaves none chosen. In the pairing window other saved devices may connect but
+  are never typed to. Its name is a key in the title bar of every page that types
+  (`app_typing_page`, `ui_set_target_key`): a tap opens Connections, Back returns.
+  Tested on his PC: away at once, back in about 0.1 s, nothing arrives meanwhile.
 - Forget: `ble_gap_unpair` refuses while advertising, so advertising is
   stopped around it.
 - Typing: ready when the computer turned the keyboard report on (SUBSCRIBE,
@@ -210,7 +241,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   and "fjl-q" for "FJL_q" show the PC read Shift late); the
   log says which at start. Don't blame apps for a slow or lost key without
   evidence.
-- Every tap types (Tom, 2026-12-31: three quick taps = three times; 2027-01-01: 8 is enough): up to 8
+- A double tap types once (v0.24.5, Tom 2027-01-01: the Sticky sits on a desk, an
+  accidental second tap could put a password in a chat; replaces his earlier
+  "three quick taps = three times"): a tap within 1 s and 60 px of the one before,
+  ignored ones included, is a double tap (`ui_display_double_tap`), and keys that
+  type ignore it ("Double tap ignored"), also when the first tap opened the page.
+  Media keys and keys that don't type are not affected. Slower taps: up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log
   line of their own (back-to-back times would tell a password's length).
@@ -234,16 +270,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tell Tom to pair again. Avoid it.
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
-  when they differ. Type notes ("Typed", "No computer connected") go in the
+  when they differ. Type notes ("Typed", "No device chosen") go in the
   title bar (`ui_bar_note`).
-- Device names (v0.15.2, Tom: "Work PC"...): tap a saved
-  device's row to name it (our key grid, 20 characters, printable ASCII).
+- Device names (v0.15.2, Tom: "Work PC"...): Edit beside a saved device, then
+  Rename (our key grid, 20 characters, printable ASCII) or Forget.
   NVS namespace `btnames`, key = the address as 12 hex digits; removed on
   Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
-- Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
+- Typing Settings (v0.24.2, Tom 2026-12-31; Connections page, NVS `typing`):
   speed, what to press after a user name (Tab / Enter / Nothing), after a
   password (Enter / Nothing; also New Password's Type It) and after a 2FA code
   (Tab / Enter / Nothing). Defaults Tab, Enter, Nothing. Login types exactly user name + key + password + key:

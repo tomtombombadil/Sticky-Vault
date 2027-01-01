@@ -10,6 +10,7 @@
 // works, plus sending the first vault (usb_lock.h, files.h).
 #include "console.h"
 #include "files.h"
+#include "ble_keyboard.h"
 #include "log_ring.h"
 #include "owner.h"
 #include "usb_lock.h"
@@ -47,6 +48,12 @@ static void handle_line(char *line)
         printf(err == ESP_OK ? "time ok %lld\n" : "time failed %lld\n", t);
         fflush(stdout);
         ESP_LOGI(TAG, "clock set over USB");
+        return;
+    }
+    // The phone app's test (docs/SPEC.md): the numbers so far, and starting over.
+    if (strncmp(line, "apptest", 7) == 0 && usb_access_open()) {
+        if (strcmp(line, "apptest reset") == 0) ble_app_test_reset();
+        ble_app_test_report();
         return;
     }
     if (strcmp(line, "logdump") == 0) {

@@ -4,11 +4,14 @@
 // password once, then a PIN), the home page, 2FA codes and passwords. The
 // clock can be set over USB (console.c, from the web page).
 //
-// Tap the AI button: wipe, lock and sleep; tap it again to wake. Hold it
-// 3 seconds: wipe and restart, like a phone (Tom, 2026-12-16).
-// It also sleeps after 5 minutes without a touch or button (on battery).
+// On USB power (a desk) the Sticky never sleeps: a tap on the AI button, or turning
+// it face down, wipes and locks it, and the keypad stays ready (Tom, 2027-01-01).
+// It also locks after the Auto-Lock time without a tap (30 minutes, a setting).
+// On battery those lock it and put it to sleep, as do 5 minutes without a tap; a tap
+// on the AI button wakes it. Held 3 seconds: wipe and restart, like a phone.
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #include "ble_keyboard.h"
@@ -90,6 +93,22 @@ static void battery_tick(void)
     next = now + (ok ? 600 : 5) * 1000000LL;
 }
 
+// The phone app's Lock button: the main loop does it.
+static atomic_bool s_phone_lock;
+static void phone_lock(void) { atomic_store(&s_phone_lock, true); }
+
+// Locks; on battery it sleeps too.
+static void lock_up(void)
+{
+    if (!bsp_external_power()) {
+        bsp_secure_sleep();
+        return;
+    }
+    ui_lock();
+    app_lock();
+    ui_unlock();
+}
+
 void app_main(void)
 {
     // Must come first: without it the board turns off when the button is let go.
@@ -103,7 +122,7 @@ void app_main(void)
     dev_mode_init();
     console_start();
     bsp_register_wipe_hook(app_wipe);
-    bsp_register_wipe_hook(log_ring_save);  // the log to the card before sleep / restart
+    bsp_register_sleep_hook(log_ring_save);  // the log to the card before sleep / restart
 
     ui_screens_init();
     if (bsp_display_init() == ESP_OK && ui_display_start(UI_LANDSCAPE) == ESP_OK) {
@@ -117,6 +136,7 @@ void app_main(void)
     log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
     battery_tick();
     ble_keyboard_on_done(app_type_done);
+    ble_keyboard_on_lock(phone_lock);
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }
@@ -130,6 +150,8 @@ void app_main(void)
     int64_t last_button = esp_timer_get_time();
     bool up_was = true, down_was = true;
     int64_t last_imu = 0, down_since = -1;  // a button held at start doesn't count
+    bool usb_was = bsp_external_power();
+    int64_t cleared = last_button;  // when the unlock page was last shown empty
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (bsp_button_pressed(BSP_BUTTON_AI)) {
@@ -146,14 +168,22 @@ void app_main(void)
         } else {
             const int64_t held = pressed_since >= 0 ? now - pressed_since : 0;
             if (armed && held >= TAP_MIN_MS * 1000LL && held < TAP_MAX_MS * 1000LL) {
-                ESP_LOGI(TAG, "AI button tapped: wiping and going to sleep");
+                ESP_LOGI(TAG, "AI button tapped: locking");
                 bsp_buzzer_tone(1000, 60);
                 vTaskDelay(pdMS_TO_TICKS(80));
-                bsp_secure_sleep();
-                last_button = esp_timer_get_time();  // Only here if sleep failed.
+                lock_up();
+                cleared = last_button = esp_timer_get_time();
             }
             pressed_since = -1;
             armed = true;
+        }
+        if (atomic_exchange(&s_phone_lock, false)) {
+            ESP_LOGI(TAG, "phone: locking");
+            bsp_buzzer_tone(1000, 60);
+            ui_lock();
+            app_lock();  // stays on, on battery too: it sleeps when idle
+            ui_unlock();
+            cleared = esp_timer_get_time();
         }
         // Up / Down: the page keys of a paged screen (Tom: the Sticky's own
         // buttons; acts on the press, once).
@@ -185,23 +215,40 @@ void app_main(void)
             } else if (down_since < 0) {
                 down_since = now;
             } else if (now - down_since >= FACE_DOWN_MS * 1000LL) {
-                ESP_LOGI(TAG, "face down: wiping and going to sleep");
+                ESP_LOGI(TAG, "face down: locking");
                 down_since = -1;
-                bsp_secure_sleep();
+                lock_up();
             }
         }
         int64_t last_activity = ui_display_last_touch_us();
         if (last_button > last_activity) {
             last_activity = last_button;
         }
-        // On battery: sleep after 5 idle minutes. On USB power (a desktop
-        // companion) a locked Sticky stays on for the Macro Pad, but an open
-        // vault still locks after 5 idle minutes - it never stayed open
-        // forever just because the cable was in.
-        if (now - last_activity >= IDLE_SLEEP_MS * 1000LL && (!bsp_external_power() || vault_is_unlocked())) {
-            ESP_LOGI(TAG, "Idle: wiping and going to sleep");
-            bsp_secure_sleep();
-            last_button = now;
+        static int64_t phone_at;
+        if (now - phone_at >= 1000 * 1000LL) {
+            phone_at = now;
+            if (app_phone_left()) {
+                ESP_LOGI(TAG, "the phone left: locking");
+                bsp_buzzer_tone(1000, 60);
+                lock_up();
+                cleared = esp_timer_get_time();
+            }
+        }
+        ble_keyboard_tell_locked(!vault_is_unlocked());
+        // Picked up from the desk: the 5 minutes on battery start now.
+        const bool usb = bsp_external_power();
+        if (usb_was && !usb) last_button = last_activity = now;
+        usb_was = usb;
+        // Idle. On battery: sleep. On USB: an open vault locks after the Auto-Lock time;
+        // a locked one stays on, but a half-typed PIN or master password is cleared.
+        const int64_t idle = now - last_activity;
+        const bool open = vault_is_unlocked();
+        const int64_t limit = usb && open ? app_auto_lock_us() : IDLE_SLEEP_MS * 1000LL;
+        if (limit > 0 && idle >= limit && (!usb || open || last_activity > cleared)) {
+            if (!usb || open) ESP_LOGI(TAG, "Idle: locking");
+            lock_up();
+            cleared = now;
+            if (!usb) last_button = now;  // only here if sleep failed
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }

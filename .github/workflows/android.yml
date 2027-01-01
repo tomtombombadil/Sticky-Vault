@@ -1,0 +1,25 @@
+name: Android app
+
+on:
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build
+        env:
+          TEST_KEY: ${{ secrets.TEST_KEY }}
+          TEST_KEY_PASS: ${{ secrets.TEST_KEY_PASS }}
+        run: JAVA_HOME="$JAVA_HOME_17_X64" sh android/build.sh "$RUNNER_TEMP/apk"
+      - name: Keep the app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: sticky-vault-test-apk
+          path: ${{ runner.temp }}/apk/sticky-vault-test.apk

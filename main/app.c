@@ -15,11 +15,14 @@
 #include <string.h>
 #include <strings.h>
 
+#include "ble_keyboard.h"
 #include "bsp_sticky.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "kdbx.h"
+#include "phone_away.h"
+#include "nvs.h"
 #include "totp.h"
 #include "ui_display.h"
 #include "ui_screens.h"
@@ -86,6 +89,7 @@ static struct {
 } s_job;
 
 static bool s_job_running;
+static bool s_lock_after;  // lock as soon as the running unlock ends
 
 static void job_done(void);
 static void kdf_time_text(char *out, size_t size);
@@ -202,7 +206,7 @@ static void on_pin(const char *pin, size_t length)
 
 static void show_pin_entry(const char *note)
 {
-    ui_pin_screen_show("Enter your PIN", on_pin);
+    ui_unlock_screen_show(on_pin);
     if (note == NULL && dev_mode_on()) note = "Dev Mode is on: USB is open.";
     if (note != NULL) {
         ui_pin_screen_set_note(note);
@@ -213,6 +217,10 @@ static void show_pin_entry(const char *note)
 
 static void job_done(void)
 {
+    if (s_lock_after) {
+        app_lock();
+        return;
+    }
     if (s_job.kind == JOB_PASSWORD) {
         if (s_job.status == KDBX_OK) {
             show_choose_pin();
@@ -326,6 +334,7 @@ static void show_codes(void)
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
+    app_typing_page(show_codes);
     ui_totp_screen_show(s_codes, count, app_clock_now, type_code, codes_back);
 }
 
@@ -431,6 +440,7 @@ static void show_entry(size_t index)
         .show_qr = show_qr,
         .on_back = show_passwords,
     };
+    app_typing_page(show_entry_again);
     ui_entry_screen_show(&view, &actions);
 }
 
@@ -501,11 +511,110 @@ static void show_dev_mode(void)
     }
 }
 
-static void lock_now(void)
+void app_lock(void)
 {
-    free_codes();
-    vault_lock();
+    s_lock_after = s_job_running;
+    if (s_job_running) return;
+    bsp_run_wipe_hooks();  // the vault, codes, PIN, generated password, waiting typing jobs...
+    ble_keyboard_status_t bt;
+    ble_keyboard_status(&bt);
+    if (bt.pairing) ble_keyboard_pair(false);
     app_start();
+}
+
+// Auto-Lock (Tom, 2027-01-01): on a desk the Sticky stays open while it is used, and
+// this is the net for when its owner forgets to lock it.
+static const struct {
+    uint16_t minutes;
+    const char *name;
+} k_idle[] = {{5, "5 minutes"}, {30, "30 minutes"}, {60, "1 hour"}, {240, "4 hours"}, {0, "Never"}};
+#define IDLE_CHOICES (sizeof k_idle / sizeof k_idle[0])
+#define LOCK_NS "lock"
+static size_t s_idle = 1;
+// When the phone with the app leaves (Tom, 2027-01-01).
+static const struct {
+    int limit;
+    const char *name;
+} k_away[] = {{AWAY_ROOM_DBM, "Leaves the room"}, {AWAY_FLOOR_DBM, "Leaves the floor"}, {0, "Off"}};
+#define AWAY_CHOICES (sizeof k_away / sizeof k_away[0])
+static size_t s_away;
+
+static void load_idle(void)
+{
+    static bool loaded;
+    if (loaded) return;
+    loaded = true;
+    nvs_handle_t nvs;
+    uint16_t minutes;
+    uint8_t away;
+    if (nvs_open(LOCK_NS, NVS_READONLY, &nvs) != ESP_OK) return;
+    if (nvs_get_u16(nvs, "minutes", &minutes) == ESP_OK) {
+        for (size_t i = 0; i < IDLE_CHOICES; i++) {
+            if (k_idle[i].minutes == minutes) s_idle = i;
+        }
+    }
+    if (nvs_get_u8(nvs, "phone", &away) == ESP_OK && away < AWAY_CHOICES) s_away = away;
+    nvs_close(nvs);
+}
+
+int64_t app_auto_lock_us(void)
+{
+    load_idle();
+    return k_idle[s_idle].minutes * 60 * 1000000LL;
+}
+
+static void show_auto_lock(void);
+
+static void pick_idle(size_t index)
+{
+    s_idle = index;
+    nvs_handle_t nvs;
+    if (nvs_open(LOCK_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u16(nvs, "minutes", k_idle[index].minutes) == ESP_OK) nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    show_auto_lock();
+}
+
+static void pick_away(size_t index)
+{
+    s_away = index;
+    nvs_handle_t nvs;
+    if (nvs_open(LOCK_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u8(nvs, "phone", (uint8_t)index) == ESP_OK) nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    show_auto_lock();
+}
+
+bool app_phone_left(void)
+{
+    static phone_away_t state;
+    load_idle();
+    return phone_away_step(&state, vault_is_unlocked(), ble_keyboard_phone_signal(), k_away[s_away].limit);
+}
+
+static void pick_auto_lock(size_t index)
+{
+    if (index == 0) {
+        const char *names[IDLE_CHOICES];
+        for (size_t i = 0; i < IDLE_CHOICES; i++) names[i] = k_idle[i].name;
+        ui_choice_screen_show("Lock After No Taps For", names, IDLE_CHOICES, s_idle, pick_idle, show_auto_lock);
+    } else {
+        const char *names[AWAY_CHOICES];
+        for (size_t i = 0; i < AWAY_CHOICES; i++) names[i] = k_away[i].name;
+        ui_choice_screen_show("Lock When My Phone", names, AWAY_CHOICES, s_away, pick_away, show_auto_lock);
+    }
+}
+
+static void show_auto_lock(void)
+{
+    load_idle();
+    char text[2][40];
+    snprintf(text[0], sizeof text[0], "No taps for: %s", k_idle[s_idle].name);
+    snprintf(text[1], sizeof text[1], "My phone: %s", k_away[s_away].name);
+    const char *const labels[2] = {text[0], text[1]};
+    ui_choice_screen_show("Auto-Lock", labels, 2, SIZE_MAX, pick_auto_lock, show_home);
 }
 
 bool app_busy(void)
@@ -535,7 +644,8 @@ static void show_home(void)
         .macros = show_macros,
         .bluetooth = show_bluetooth,
         .generator = show_generator,
-        .lock = lock_now,
+        .lock = app_lock,
+        .auto_lock = show_auto_lock,
         .dev_mode = show_dev_mode,
     };
     char status[120];
@@ -555,7 +665,8 @@ static void show_home(void)
         snprintf(status + len, sizeof(status) - (size_t)len, "\nFull unlock (after a file change): %u s",
                  (unsigned)((ms + 500) / 1000));
     }
-    ui_home_screen_show(status, dev_mode_on(), &actions);
+    load_idle();
+    ui_home_screen_show(status, dev_mode_on(), k_idle[s_idle].name, &actions);
 }
 
 void app_wipe(void)

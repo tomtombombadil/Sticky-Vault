@@ -1,16 +1,26 @@
-// Sticky Vault - the Bluetooth page and typing (app_bluetooth.c).
+// Sticky Vault - the Connections page and typing (app_bluetooth.c).
 #pragma once
 
+#include "esp_err.h"
 #include "ui_screens.h"
 
-// The Bluetooth page; on_back leaves it (an open pairing window closes).
+// The Connections page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
+
+// A page that types is about to be shown; `show` shows it again, after a look at
+// Connections (a tap on the device's name in its title bar).
+void app_typing_page(ui_button_cb_t show);
+// What to tell the user after ble_keyboard_send() and the like.
+const char *app_type_note(esp_err_t err);
 
 // The New Password page (app_generator.c).
 void app_generator_show(ui_button_cb_t on_back);
 
 // The Macro Pad page (app_macros.c).
 void app_macros_show(ui_button_cb_t on_back);
+
+// The note when a typing key ignored a double tap (ui_display_double_tap).
+#define APP_DOUBLE_TAP "Double tap ignored"
 
 // Types a, b, c, d one after the other (any may be NULL) on the paired
 // computer, e.g. user name, "\t", password, "\n". Returns a short note for

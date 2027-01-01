@@ -9,6 +9,7 @@
 #include "ble_keyboard.h"
 #include "esp_log.h"
 #include "macro.h"
+#include "ui_display.h"
 #include "vault.h"
 
 static const char *TAG = "macros";
@@ -41,19 +42,28 @@ static void press(size_t index)
         ui_macro_screen_set_note(s_note);
         return;
     }
+    // Media keys (Volume Up...) are meant to be tapped quickly; anything else not.
+    bool types = false;
+    for (int i = 0; i < n; i++) types = types || keys[i].mod != KEY_MEDIA_MOD;
+    if (types && ui_display_double_tap()) {
+        memset(keys, 0, sizeof keys);
+        ui_macro_screen_set_note(APP_DOUBLE_TAP);
+        return;
+    }
     const esp_err_t err = ble_keyboard_send(keys, (size_t)n);
     memset(keys, 0, sizeof keys);
-    ui_macro_screen_set_note(err == ESP_OK                  ? "Sending..."
-                             : err == ESP_ERR_NOT_FINISHED  ? "Sends when the computer connects"
-                             : err == ESP_ERR_INVALID_STATE ? "No computer connected"
-                             : err == ESP_ERR_INVALID_SIZE  ? "Still typing..."
-                                                            : "Couldn't send it");
+    ui_macro_screen_set_note(app_type_note(err));
 }
 
 static void back(void)
 {
     release();
     if (s_back) s_back();
+}
+
+static void show_again(void)
+{
+    app_macros_show(s_back);
 }
 
 void app_macros_show(ui_button_cb_t on_back)
@@ -75,5 +85,6 @@ void app_macros_show(ui_button_cb_t on_back)
         note = s_note;
     }
     ESP_LOGI(TAG, "%u macros (%s)", (unsigned)s_count, note);
+    app_typing_page(show_again);
     ui_macro_screen_show(s_labels, s_count, press, back, note);
 }

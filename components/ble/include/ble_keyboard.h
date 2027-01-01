@@ -6,8 +6,9 @@
 // a 6-digit code and the owner types it on the Sticky, which completes the
 // connection (LE Secure Connections passkey entry, MITM protected). It is only
 // accepted while the owner has opened the pairing window on the Sticky. Up to
-// 3 computers are remembered. Text is typed only to a bonded, encrypted and
-// authenticated connection.
+// 8 devices (computers, phones, tablets) are remembered; the owner chooses which
+// one the Sticky is a keyboard for, and only that one is connected and typed to.
+// Text is typed only to a bonded, encrypted and authenticated connection.
 #pragma once
 
 #include <stdbool.h>
@@ -20,7 +21,7 @@
 extern "C" {
 #endif
 
-#define BLE_KEYBOARD_MAX_HOSTS 3
+#define BLE_KEYBOARD_MAX_HOSTS 8
 #define BLE_KEYBOARD_PAIR_SECONDS 120
 
 // How the last pairing window ended.
@@ -36,7 +37,8 @@ typedef enum {
 
 typedef struct {
     bool started;
-    bool connected;      // a computer is connected
+    bool chosen;         // a saved device is chosen as the keyboard's
+    bool connected;      // it is connected
     bool secure;         // ...over a bonded, authenticated, encrypted link
     bool pairing;        // the pairing window is open
     bool code_wanted;    // a computer shows a code: type it with ble_keyboard_enter_code()
@@ -63,9 +65,12 @@ esp_err_t ble_keyboard_pair(bool open);
 // The 6-digit code the computer shows (while status.code_wanted).
 esp_err_t ble_keyboard_enter_code(uint32_t code);
 
-// Saved computers: their Bluetooth addresses (6 bytes, most significant
-// first) and which one is connected. Returns how many.
-int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], bool connected[BLE_KEYBOARD_MAX_HOSTS]);
+// Saved devices: their Bluetooth addresses (6 bytes, most significant first).
+// *chosen = the one typed to, -1 = none. Returns how many.
+int ble_keyboard_hosts(uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6], int *chosen);
+// Makes device `index` the one typed to. Waiting text is dropped, the device
+// before is disconnected. Kept until changed; a newly paired device is chosen.
+esp_err_t ble_keyboard_choose(int index);
 esp_err_t ble_keyboard_forget(int index);
 
 // Types `text` (UTF-8; \t = Tab, \n = Enter) on the connected computer with
@@ -84,6 +89,19 @@ void ble_keyboard_cancel(void);  // stops typing and wipes the copy (a wipe hook
 // screen ("Typed", "Not typed: no computer connected"...). Never the text.
 typedef void (*ble_keyboard_done_cb_t)(const char *note);
 void ble_keyboard_on_done(ble_keyboard_done_cb_t cb);
+
+// The phone app asks to lock the Sticky (Tom, 2027-01-01). It can only lock, never
+// unlock. Called from the Bluetooth task: return at once.
+typedef void (*ble_keyboard_lock_cb_t)(void);
+void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb);
+// What the app shows: locked or not. Call at every change.
+void ble_keyboard_tell_locked(bool locked);
+// The phone's signal here in dBm, averaged over a few seconds; 0 = not connected.
+int ble_keyboard_phone_signal(void);
+
+// The phone app's test: logs the numbers so far; forgets which devices run it.
+void ble_app_test_report(void);
+void ble_app_test_reset(void);
 
 keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);

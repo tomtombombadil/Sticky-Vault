@@ -71,6 +71,7 @@ static sdmmc_card_t *s_card;
 static esp_timer_handle_t s_buzzer_timer;
 static bool s_buzzer_ready;
 static bsp_wipe_hook_t s_wipe_hooks[MAX_WIPE_HOOKS];
+static bool s_hook_sleep_only[MAX_WIPE_HOOKS];
 static size_t s_wipe_hook_count;
 static bsp_sleep_screen_t s_sleep_screen;
 
@@ -274,22 +275,29 @@ bool bsp_charging(void)
     return bsp_external_power() && gpio_get_level(GPIO(BSP_PIN_CHARGE_STATE)) == 0;
 }
 
-esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook)
+static esp_err_t add_hook(bsp_wipe_hook_t hook, bool sleep_only)
 {
     ESP_RETURN_ON_FALSE(hook != NULL, ESP_ERR_INVALID_ARG, TAG, "null hook");
     ESP_RETURN_ON_FALSE(s_wipe_hook_count < MAX_WIPE_HOOKS, ESP_ERR_NO_MEM, TAG, "too many hooks");
+    s_hook_sleep_only[s_wipe_hook_count] = sleep_only;
     s_wipe_hooks[s_wipe_hook_count++] = hook;
     return ESP_OK;
 }
 
+esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook) { return add_hook(hook, false); }
+
+esp_err_t bsp_register_sleep_hook(bsp_wipe_hook_t hook) { return add_hook(hook, true); }
+
 void bsp_set_sleep_screen(bsp_sleep_screen_t draw) { s_sleep_screen = draw; }
 
-void bsp_run_wipe_hooks(void)
+static void run_hooks(bool sleeping)
 {
     for (size_t i = 0; i < s_wipe_hook_count; i++) {
-        s_wipe_hooks[i]();
+        if (sleeping || !s_hook_sleep_only[i]) s_wipe_hooks[i]();
     }
 }
+
+void bsp_run_wipe_hooks(void) { run_hooks(false); }
 
 static bool buttons_released(void)
 {
@@ -324,7 +332,7 @@ static void imu_power_down(void);
 
 static void wipe_and_power_down_peripherals(void)
 {
-    bsp_run_wipe_hooks();
+    run_hooks(true);
     imu_power_down();
     if (s_panel != NULL) {
         esp_err_t err = s_sleep_screen != NULL ? s_sleep_screen() : ESP_ERR_NOT_FOUND;
@@ -383,7 +391,7 @@ esp_err_t bsp_secure_sleep(void)
 
 void bsp_restart(void)
 {
-    bsp_run_wipe_hooks();
+    run_hooks(true);
     bsp_buzzer_tone(0, 0);
     if (bsp_spi_lock(pdMS_TO_TICKS(5000)) == ESP_OK) {
         bsp_sd_unmount();

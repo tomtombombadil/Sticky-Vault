@@ -56,6 +56,9 @@ bsp_wake_t bsp_wake_reason(void);
 // bsp_power_off(). Up to 8 hooks.
 typedef void (*bsp_wipe_hook_t)(void);
 esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook);
+// The same, but only before sleep, restart and power off, not when the Sticky locks
+// and stays on.
+esp_err_t bsp_register_sleep_hook(bsp_wipe_hook_t hook);
 
 // Draws a non-secret screen (the lock screen) with a full refresh. Called
 // after the wipe hooks in bsp_secure_sleep() / bsp_power_off(); without one,
@@ -63,7 +66,7 @@ esp_err_t bsp_register_wipe_hook(bsp_wipe_hook_t hook);
 typedef esp_err_t (*bsp_sleep_screen_t)(void);
 void bsp_set_sleep_screen(bsp_sleep_screen_t draw);
 
-// Run every wipe hook now (used for auto-lock without sleeping).
+// Run the wipe hooks now, without the sleep hooks: locked, but still on.
 void bsp_run_wipe_hooks(void);
 
 // The safe sleep sequence:

@@ -1,7 +1,7 @@
-// Sticky Vault - the Bluetooth page: status, the saved computers, three keys.
-// It knows nothing about Bluetooth itself: the app fills a view twice a
-// second and the page changes only the labels that differ, so a still page
-// is never refreshed.
+// Sticky Vault - the Connections page: the saved devices, which one is typed
+// to, three keys. It knows nothing about Bluetooth itself: the app fills a view
+// twice a second and the page changes only what differs, so a still page is
+// never refreshed.
 #include <stdio.h>
 #include <string.h>
 
@@ -13,10 +13,10 @@
 static struct {
     ui_bluetooth_actions_t actions;
     lv_obj_t *status;
-    lv_obj_t *hosts_heading;
     lv_obj_t *host_row[UI_BT_MAX_HOSTS];
+    lv_obj_t *host_key[UI_BT_MAX_HOSTS];
     lv_obj_t *host_text[UI_BT_MAX_HOSTS];
-    lv_obj_t *host_dot[UI_BT_MAX_HOSTS];
+    int drawn_chosen;
     lv_obj_t *key_label[UI_BT_KEYS];
     lv_obj_t *key_tile[UI_BT_KEYS];
     lv_timer_t *timer;
@@ -35,20 +35,28 @@ static void set_hidden(lv_obj_t *o, bool hidden)
 static void bt_update(lv_timer_t *timer)
 {
     (void)timer;
-    ui_bluetooth_view_t v = {0};
+    ui_bluetooth_view_t v = {.chosen = -1};
     if (s_bt.actions.view != NULL) s_bt.actions.view(&v);
     if (v.host_count > UI_BT_MAX_HOSTS) v.host_count = UI_BT_MAX_HOSTS;
 
     set_text(s_bt.status, v.status != NULL ? v.status : "");
-
-    set_text(s_bt.hosts_heading, v.list_heading != NULL ? v.list_heading : "");
     for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
         const bool shown = i < v.host_count;
         set_hidden(s_bt.host_row[i], !shown);
         if (!shown) continue;
-        set_text(s_bt.host_text[i], v.host[i] != NULL ? v.host[i] : "");
-        set_hidden(s_bt.host_dot[i], !v.host_connected[i]);
+        char text[96];
+        const bool chosen = (int)i == v.chosen;
+        // The second line only in landscape: portrait rows are one line high.
+        snprintf(text, sizeof text, "%s%s%s", v.host[i] != NULL ? v.host[i] : "",
+                 chosen ? (ui_landscape() ? "\n" : " - ") : "",
+                 chosen && v.chosen_state != NULL ? v.chosen_state : "");
+        set_text(s_bt.host_text[i], text);
+        if (v.chosen != s_bt.drawn_chosen) {
+            lv_obj_set_style_bg_color(s_bt.host_key[i], ui_grey(chosen ? UI_BLACK : UI_WHITE), 0);
+            lv_obj_set_style_text_color(s_bt.host_text[i], ui_grey(chosen ? UI_WHITE : UI_BLACK), 0);
+        }
     }
+    s_bt.drawn_chosen = v.chosen;
     for (size_t k = 0; k < UI_BT_KEYS; k++) {
         set_hidden(s_bt.key_tile[k], v.key[k] == NULL);  // a NULL label = no key there
         set_text(s_bt.key_label[k], v.key[k] != NULL ? v.key[k] : "");
@@ -63,28 +71,21 @@ static void bt_deleted(lv_event_t *e)
     }
 }
 
-static void rename_event(lv_event_t *e)
+static void choose_event(lv_event_t *e)
 {
-    if (s_bt.actions.rename != NULL) s_bt.actions.rename((size_t)(intptr_t)lv_event_get_user_data(e));
-}
-
-static void forget_event(lv_event_t *e)
-{
-    if (s_bt.actions.forget != NULL) s_bt.actions.forget((size_t)(intptr_t)lv_event_get_user_data(e));
+    if (s_bt.actions.choose != NULL) s_bt.actions.choose((size_t)(intptr_t)lv_event_get_user_data(e));
     bt_update(NULL);
 }
 
-static void action_event(lv_event_t *e)
+static void edit_event(lv_event_t *e)
 {
-    ui_button_cb_t cb = (ui_button_cb_t)lv_event_get_user_data(e);
-    if (cb != NULL) cb();
-    // Back leaves the page (and deletes the labels): only update otherwise.
-    if (cb != s_bt.actions.on_back && s_bt.status != NULL && lv_obj_is_valid(s_bt.status)) bt_update(NULL);
+    if (s_bt.actions.edit != NULL) s_bt.actions.edit((size_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
 {
     s_bt.actions = *actions;
+    s_bt.drawn_chosen = -1;
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen(actions->title, &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
@@ -99,7 +100,7 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
     for (lv_coord_t k = 0; k <= UI_BT_KEYS; k++) {
         const bool back = k == UI_BT_KEYS;
         lv_obj_t *key = ui_tile(scr, back ? actions->back_label : "",
-                                back ? &lv_font_montserrat_28 : &lv_font_montserrat_20, back, action_event,
+                                back ? &lv_font_montserrat_28 : &lv_font_montserrat_20, back, ui_call_user_cb,
                                 (void *)(back ? actions->on_back : actions->key[k]));
         lv_obj_set_size(key, key_w, key_h);
         lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
@@ -109,44 +110,38 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
         }
     }
 
-    // Left (portrait: top): what is going on.
-    const lv_coord_t left_w = wide ? w / 2 - pad - 12 : w - 2 * pad;
-    s_bt.status = ui_text(scr, "", &lv_font_montserrat_28);
+    // What is going on, over the whole width: two lines (portrait four).
+    const lv_coord_t status_h = wide ? 50 : 100;
+    s_bt.status = ui_text(scr, "", &lv_font_montserrat_20);
     lv_label_set_long_mode(s_bt.status, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(s_bt.status, left_w);
-    lv_obj_set_pos(s_bt.status, pad, top + 16);
+    lv_obj_set_width(s_bt.status, w - 2 * pad);
+    lv_obj_set_pos(s_bt.status, pad, top + 10);
 
-    // A light grey band between the two halves (separation only).
-    if (wide) ui_box(scr, w / 2 - 4, top, 8, keys_top - gap - top, UI_LIGHT_GREY, 0);
-
-    // Right (portrait: below): the saved computers, each with Forget.
-    const lv_coord_t list_x = wide ? w / 2 + 16 : pad, list_w = wide ? w / 2 - 16 - pad : w - 2 * pad;
-    const lv_coord_t list_y = wide ? top + 16 : top + 320;
-    s_bt.hosts_heading = ui_text(scr, "", &lv_font_montserrat_20);
-    lv_obj_set_pos(s_bt.hosts_heading, list_x, list_y);
-    const lv_coord_t row_h = 84, forget_w = 120;
-    for (size_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
+    // The saved devices: two columns of four (portrait one of eight).
+    const lv_coord_t cols = wide ? 2 : 1, lines = UI_BT_MAX_HOSTS / cols, line_gap = wide ? 8 : 6;
+    const lv_coord_t list_y = top + 10 + status_h + 4;
+    const lv_coord_t row_w = (w - 2 * pad - (cols - 1) * 2 * gap) / cols;
+    const lv_coord_t row_h = (keys_top - gap - list_y - (lines - 1) * line_gap) / lines;
+    const lv_coord_t edit_w = 84, name_w = row_w - edit_w - 8;
+    for (lv_coord_t i = 0; i < UI_BT_MAX_HOSTS; i++) {
         lv_obj_t *row = lv_obj_create(scr);
         lv_obj_remove_style_all(row);
         lv_obj_set_scrollable(row, false);
-        lv_obj_set_pos(row, list_x, list_y + 34 + (lv_coord_t)i * (row_h + 8));
-        lv_obj_set_size(row, list_w, row_h);
+        lv_obj_set_pos(row, pad + (i / lines) * (row_w + 2 * gap), list_y + (i % lines) * (row_h + line_gap));
+        lv_obj_set_size(row, row_w, row_h);
         s_bt.host_row[i] = row;
-        // A black dot = the computer connected now.
-        s_bt.host_dot[i] = ui_box(row, 0, row_h / 2 - 9, 18, 18, UI_BLACK, LV_RADIUS_CIRCLE);
-        // The name is an outlined key: a tap names the device.
-        const lv_coord_t name_w = list_w - 30 - forget_w - gap;
-        lv_obj_t *name = ui_tile(row, "", &lv_font_montserrat_20, false, rename_event, (void *)(intptr_t)i);
-        lv_obj_set_size(name, name_w, row_h - 12);
-        lv_obj_align(name, LV_ALIGN_LEFT_MID, 30, 0);
+        lv_obj_t *name = ui_tile(row, "", &lv_font_montserrat_20, false, choose_event, (void *)(intptr_t)i);
+        lv_obj_set_size(name, name_w, row_h);
+        lv_obj_set_pos(name, 0, 0);
+        lv_obj_set_style_pad_all(name, 0, 0);
+        s_bt.host_key[i] = name;
         s_bt.host_text[i] = lv_obj_get_child(name, 0);
-        lv_label_set_long_mode(s_bt.host_text[i], LV_LABEL_LONG_MODE_DOTS);
+        lv_label_set_long_mode(s_bt.host_text[i], LV_LABEL_LONG_MODE_CLIP);
         lv_obj_set_width(s_bt.host_text[i], name_w - 24);
-        lv_obj_set_style_text_align(s_bt.host_text[i], LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_align(s_bt.host_text[i], LV_ALIGN_LEFT_MID, 0, 0);
-        lv_obj_t *forget = ui_tile(row, "Forget", &lv_font_montserrat_20, false, forget_event, (void *)(intptr_t)i);
-        lv_obj_set_size(forget, forget_w, row_h - 12);
-        lv_obj_align(forget, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_t *edit = ui_tile(row, "Edit", &lv_font_montserrat_20, false, edit_event, (void *)(intptr_t)i);
+        lv_obj_set_size(edit, edit_w, row_h);
+        lv_obj_set_pos(edit, name_w + 8, 0);
+        lv_obj_set_style_pad_all(edit, 0, 0);
     }
 
     if (s_bt.timer != NULL) {

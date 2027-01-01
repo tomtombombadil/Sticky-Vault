@@ -1,4 +1,4 @@
-// Sticky Vault - the Bluetooth page and typing for the other pages.
+// Sticky Vault - the Connections page and typing for the other pages.
 // The page itself is generic (ui_bluetooth_screen.c); this fills it from
 // the keyboard's state. Nothing typed is ever logged.
 #include <stdio.h>
@@ -14,12 +14,14 @@
 #include "ui_screens.h"
 
 static ui_button_cb_t s_back;
+static const char *s_back_label = "Home";
+static void show_again(void);
 static char s_status[256];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
 static char s_layout_key[32];
 
 // ------------------------------------------------------- device names ---
-// Names for saved computers ("Work PC"), NVS namespace "btnames",
+// Names for saved devices ("Work PC"), NVS namespace "btnames",
 // keyed by the device's address (12 hex digits). Kept through updates like
 // every other setting; removed when the device is forgotten.
 #define NAME_NS   "btnames"
@@ -65,52 +67,59 @@ static void host_name(int index, const uint8_t addr[6], char *out, size_t len)
     if (!name_get(addr, out, len)) snprintf(out, len, "Device %d", index + 1);
 }
 
+// The chosen device's name, for the title bar and the notes.
+static const char *target_name(void)
+{
+    static char name[HOST_NAME_MAX + 1];
+    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
+    int chosen;
+    ble_keyboard_hosts(addr, &chosen);
+    if (chosen < 0) return "No device";
+    host_name(chosen, addr[chosen], name, sizeof name);
+    return name;
+}
+
 static void fill_view(ui_bluetooth_view_t *v)
 {
     ble_keyboard_status_t st;
     ble_keyboard_status(&st);
     uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
-    bool connected[BLE_KEYBOARD_MAX_HOSTS] = {false};
-    const int hosts = ble_keyboard_hosts(addr, connected);
-    int connected_index = -1;
+    int chosen;
+    const int hosts = ble_keyboard_hosts(addr, &chosen);
     for (int i = 0; i < hosts; i++) {
         // A name alone, or "Device N" and the end of its address.
         if (!name_get(addr[i], s_hosts[i], sizeof s_hosts[i])) {
-            snprintf(s_hosts[i], sizeof s_hosts[i], "Device %d\n(...%02X:%02X)", i + 1, addr[i][4], addr[i][5]);
+            snprintf(s_hosts[i], sizeof s_hosts[i], "Device %d (...%02X:%02X)", i + 1, addr[i][4], addr[i][5]);
         }
         v->host[i] = s_hosts[i];
-        v->host_connected[i] = connected[i];
-        if (connected[i]) connected_index = i;
     }
     v->host_count = (size_t)hosts;
+    v->chosen = chosen;
+    v->chosen_state = st.secure ? "Connected" : st.connected ? "Connecting..." : "Not connected";
 
     if (!st.started) {
         snprintf(s_status, sizeof s_status, "Bluetooth did not start. Hold the AI button 3 seconds to restart.");
-    } else if (st.secure) {
-        char name[HOST_NAME_MAX + 1] = "";
-        if (connected_index >= 0) host_name(connected_index, addr[connected_index], name, sizeof name);
-        snprintf(s_status, sizeof s_status, "Connected to %s. Ready to type.", name[0] ? name : "a saved computer");
     } else if (st.pair_refused_recently) {
-        // Usually a computer that still has an old pairing (the Sticky was
+        // Usually a device that still has an old pairing (the Sticky was
         // erased, or it was forgotten here): it retries every few seconds.
         snprintf(s_status, sizeof s_status,
-                 "A computer is trying to pair. To let it, tap Pair with Computer. If it keeps trying, remove "
+                 "A device is trying to pair. To let it, tap Pair New Device. If it keeps trying, remove "
                  "Sticky Vault from its Bluetooth devices first.");
-    } else if (st.connected) {
-        snprintf(s_status, sizeof s_status, "Connecting...");
-    } else if (hosts > 0) {
+    } else if (hosts == 0) {
         snprintf(s_status, sizeof s_status,
-                 "Not connected. A saved computer connects by itself when its Bluetooth is on. To add another, "
-                 "tap Pair with Computer.");
+                 "Tap Pair New Device to use the Sticky as a keyboard for a computer, phone or tablet.");
+    } else if (chosen < 0) {
+        snprintf(s_status, sizeof s_status, "Tap the device the Sticky should type on.");
+    } else if (st.secure) {
+        snprintf(s_status, sizeof s_status, "Typing goes to %s. Tap another device to switch.", s_hosts[chosen]);
     } else {
         snprintf(s_status, sizeof s_status,
-                 "Tap Pair with Computer to use the Sticky as a keyboard: it types passwords and 2FA codes for you.");
+                 "Waiting for %s. It connects by itself when it is near and its Bluetooth is on.", s_hosts[chosen]);
     }
     v->status = s_status;
-    v->list_heading = hosts == 0 ? "No saved computers" : "Saved computers: tap one to name it";
     snprintf(s_layout_key, sizeof s_layout_key, "Keyboard\n%s", keymap_name(ble_keyboard_layout()));
     // Fixed keys: each always does the same thing (Tom, 2026-12-17).
-    v->key[0] = "Pair with\nComputer";
+    v->key[0] = "Pair New\nDevice";
     v->key[1] = s_layout_key;
     v->key[2] = "Typing\nSettings";
 }
@@ -121,7 +130,7 @@ static void fill_view(ui_bluetooth_view_t *v)
 // it here (Tom, 2026-12-31: whoever holds the Sticky makes the connection;
 // nothing to confirm on the computer) -> Pairing... -> Paired / Not paired.
 
-#define PAIR_TITLE "Pair with Computer"
+#define PAIR_TITLE "Pair New Device"
 
 typedef enum { STEP_READY, STEP_CODE, STEP_FINISHING, STEP_RESULT } pair_step_t;
 static pair_step_t s_step;
@@ -130,7 +139,7 @@ static void pair_poll(void);
 
 static void pair_leave(void)
 {
-    app_bluetooth_show(s_back);
+    show_again();
 }
 
 static void pair_cancel(void)
@@ -144,7 +153,7 @@ static void pair_cancel(void)
 static void ready_body(unsigned left_s)
 {
     snprintf(s_pair_body, sizeof s_pair_body,
-             "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
+             "On the computer, phone or tablet, open Bluetooth settings, add a new device and choose "
              "Sticky Vault. It then shows a code to type here.\n\nPairing mode ends in %u seconds.", left_s);
 }
 
@@ -178,21 +187,21 @@ static void show_result(const ble_keyboard_status_t *st)
         ui_pair_wait_show(PAIR_TITLE, "Paired", "", "Done", pair_leave, NULL, NULL, NULL);
         return;
     case BLE_PAIR_WRONG_PIN:
-        body = "That was not the code on the computer, so nothing was paired. Each try gets a new code.";
+        body = "That was not the code on the other device, so nothing was paired. Each try gets a new code.";
         break;
     case BLE_PAIR_TIMEOUT:
-        body = "The code was not typed in time. The computer waits about 30 seconds.";
+        body = "The code was not typed in time. The other device waits about 30 seconds.";
         break;
     case BLE_PAIR_NO_CODE:
-        body = "The computer tried to pair without a code, which isn't safe for passwords. If it already lists "
+        body = "The device tried to pair without a code, which isn't safe for passwords. If it already lists "
                "Sticky Vault, remove it there, then try again.";
         break;
     case BLE_PAIR_NOTHING:
         heading = "Pairing mode ended";
-        body = "No computer tried to pair.";
+        body = "No device tried to pair.";
         break;
     default:
-        body = "The computer stopped the pairing. If it already lists Sticky Vault, remove it there, then try "
+        body = "The other device stopped the pairing. If it already lists Sticky Vault, remove it there, then try "
                "again.";
         break;
     }
@@ -209,7 +218,7 @@ static void pair_poll(void)
     } else if (st.code_wanted && !st.code_sent) {
         if (s_step == STEP_CODE) return;
         s_step = STEP_CODE;
-        ui_pair_pin_show(PAIR_TITLE, "Type the code shown on the computer", code_typed, pair_cancel, pair_poll);
+        ui_pair_pin_show(PAIR_TITLE, "Type the code the other device shows", code_typed, pair_cancel, pair_poll);
     } else if (st.code_sent) {
         if (s_step == STEP_FINISHING) return;
         s_step = STEP_FINISHING;
@@ -220,8 +229,20 @@ static void pair_poll(void)
     }
 }
 
-static uint8_t s_rename_addr[6];
-static bool s_renaming;
+// -------------------------------------------------------- one device ---
+
+static uint8_t s_edit_addr[6];  // by address: the list may change meanwhile
+
+static int edit_index(void)
+{
+    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
+    int chosen;
+    const int hosts = ble_keyboard_hosts(addr, &chosen);
+    for (int i = 0; i < hosts; i++) {
+        if (memcmp(addr[i], s_edit_addr, 6) == 0) return i;
+    }
+    return -1;
+}
 
 static void rename_done(const char *text)
 {
@@ -234,44 +255,43 @@ static void rename_done(const char *text)
     }
     while (n > 0 && name[n - 1] == ' ') n--;
     name[n] = 0;
-    if (s_renaming) name_set(s_rename_addr, name);
-    s_renaming = false;
-    app_bluetooth_show(s_back);
+    if (edit_index() >= 0) name_set(s_edit_addr, name);
+    show_again();
 }
 
-static void rename_cancel(void)
+static void pick_edit(size_t what)
 {
-    s_renaming = false;
-    app_bluetooth_show(s_back);
+    const int i = edit_index();
+    if (i < 0) {
+        show_again();
+    } else if (what == 0) {
+        char current[HOST_NAME_MAX + 1], prompt[96];
+        host_name(i, s_edit_addr, current, sizeof current);
+        snprintf(prompt, sizeof prompt, "A name for \"%s\", e.g. Work PC (up to %d letters)", current,
+                 HOST_NAME_MAX);
+        ui_text_entry_show("Name This Device", prompt, false, rename_done, show_again);
+    } else {
+        ble_keyboard_forget(i);
+        name_set(s_edit_addr, NULL);
+        show_again();
+    }
 }
 
-static void rename_host(size_t index)
+static void edit_host(size_t index)
 {
+    static const char *const labels[] = {"Rename", "Forget This Device"};
     uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
-    bool connected[BLE_KEYBOARD_MAX_HOSTS];
-    if ((int)index >= ble_keyboard_hosts(addr, connected)) return;
-    memcpy(s_rename_addr, addr[index], 6);
-    s_renaming = true;
-    char current[HOST_NAME_MAX + 1];
-    host_name((int)index, addr[index], current, sizeof current);
-    char prompt[96];
-    snprintf(prompt, sizeof prompt, "A name for \"%s\", e.g. Work PC (up to %d letters)", current,
-             HOST_NAME_MAX);
-    ui_text_entry_show("Name This Device", prompt, false, rename_done, rename_cancel);
+    int chosen;
+    if ((int)index >= ble_keyboard_hosts(addr, &chosen)) return;
+    memcpy(s_edit_addr, addr[index], 6);
+    char title[HOST_NAME_MAX + 1];
+    host_name((int)index, addr[index], title, sizeof title);
+    ui_choice_screen_show(title, labels, 2, SIZE_MAX, pick_edit, show_again);
 }
 
-static void forget(size_t index)
+static void choose_host(size_t index)
 {
-    uint8_t addr[BLE_KEYBOARD_MAX_HOSTS][6];
-    bool connected[BLE_KEYBOARD_MAX_HOSTS];
-    if ((int)index < ble_keyboard_hosts(addr, connected)) name_set(addr[index], NULL);
-    ble_keyboard_forget((int)index);
-}
-
-// Menus, not keys that step through the choices (Tom, 2026-12-31).
-static void show_again(void)
-{
-    app_bluetooth_show(s_back);
+    ble_keyboard_choose((int)index);
 }
 
 static void pick_layout(size_t index)
@@ -284,7 +304,7 @@ static void choose_layout(void)
 {
     const char *labels[KEYMAP_COUNT];
     for (int i = 0; i < KEYMAP_COUNT; i++) labels[i] = keymap_name((keymap_t)i);
-    ui_choice_screen_show("The Computer's Keyboard", labels, KEYMAP_COUNT, (size_t)ble_keyboard_layout(),
+    ui_choice_screen_show("The Device's Keyboard", labels, KEYMAP_COUNT, (size_t)ble_keyboard_layout(),
                           pick_layout, show_again);
 }
 
@@ -388,19 +408,42 @@ static void back(void)
     if (s_back != NULL) s_back();
 }
 
-void app_bluetooth_show(ui_button_cb_t on_back)
+static void show_again(void)
 {
-    s_back = on_back;
-    static const ui_bluetooth_actions_t actions = {
-        .title = "Bluetooth",
+    const ui_bluetooth_actions_t actions = {
+        .title = "Connections",
         .view = fill_view,
         .key = {pair_computer, choose_layout, show_typing},
-        .forget = forget,
-        .rename = rename_host,
-        .back_label = "Home",
+        .choose = choose_host,
+        .edit = edit_host,
+        .back_label = s_back_label,
         .on_back = back,
     };
     ui_bluetooth_screen_show(&actions);
+}
+
+void app_bluetooth_show(ui_button_cb_t on_back)
+{
+    s_back = on_back;
+    s_back_label = "Home";
+    show_again();
+}
+
+// From the device's name on a typing page, and back to that page.
+static ui_button_cb_t s_typing_page;
+
+static void target_tapped(void)
+{
+    if (s_typing_page == NULL) return;
+    s_back = s_typing_page;
+    s_back_label = "Back";
+    show_again();
+}
+
+void app_typing_page(ui_button_cb_t show)
+{
+    s_typing_page = show;
+    ui_set_target_key(target_name, target_tapped);
 }
 
 // The typing task's result, on whichever typing screen is up (each setter
@@ -415,15 +458,17 @@ void app_type_done(const char *note)
     ui_unlock();
 }
 
-static const char *type_note(esp_err_t err)
+const char *app_type_note(esp_err_t err)
 {
+    static char waiting[40];
     switch (err) {
     case ESP_OK:
         return "Typing...";
     case ESP_ERR_NOT_FINISHED:
-        return "Types when the computer connects";
+        snprintf(waiting, sizeof waiting, "Waiting for %s", target_name());
+        return waiting;
     case ESP_ERR_INVALID_STATE:
-        return "No computer connected";
+        return "No device chosen";
     case ESP_ERR_NOT_SUPPORTED:
         return "Can't type it on this layout";
     case ESP_ERR_INVALID_SIZE:
@@ -437,11 +482,12 @@ static const char *type_note(esp_err_t err)
 
 const char *app_type(const char *a, const char *b, const char *c, const char *d)
 {
+    if (ui_display_double_tap()) return APP_DOUBLE_TAP;
     const char *parts[4] = {a, b, c, d};
     size_t len = 0;
     for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;
     char *text = malloc(len + 1);
-    if (text == NULL) return type_note(ESP_ERR_NO_MEM);
+    if (text == NULL) return app_type_note(ESP_ERR_NO_MEM);
     size_t at = 0;
     for (int i = 0; i < 4; i++) {
         const size_t n = parts[i] ? strlen(parts[i]) : 0;
@@ -452,7 +498,7 @@ const char *app_type(const char *a, const char *b, const char *c, const char *d)
     const esp_err_t err = ble_keyboard_type(text);
     kdbx_wipe(text, len);
     free(text);
-    return type_note(err);
+    return app_type_note(err);
 }
 
 // The key a typing setting stands for; loads the settings the first time.

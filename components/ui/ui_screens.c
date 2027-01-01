@@ -46,7 +46,7 @@ void ui_screens_init(void)
 {
     bsp_register_wipe_hook(ui_pin_wipe);
     // Not a secret, but it must stop before sleep cuts the touch power.
-    bsp_register_wipe_hook(ui_display_suspend_touch);
+    bsp_register_sleep_hook(ui_display_suspend_touch);
     bsp_set_sleep_screen(show_lock_screen);
 }
 
@@ -79,10 +79,33 @@ lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top)
     return scr;
 }
 
+static const char *(*s_target_name)(void);
+static ui_button_cb_t s_target_tap;
+
+void ui_set_target_key(const char *(*name)(void), ui_button_cb_t on_tap)
+{
+    s_target_name = name;
+    s_target_tap = on_tap;
+}
+
 lv_obj_t *ui_bar_note(lv_obj_t *scr)
 {
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const bool wide = ui_landscape();
+    if (wide && s_target_name != NULL) {
+        // Where a tap types, to be seen before tapping.
+        char text[48];
+        snprintf(text, sizeof text, LV_SYMBOL_KEYBOARD "  %s", s_target_name());
+        lv_obj_t *key = ui_tile(scr, text, &lv_font_montserrat_20, false, ui_call_user_cb, (void *)s_target_tap);
+        lv_obj_set_size(key, 280, 44);
+        lv_obj_set_pos(key, 8, 6);
+        lv_obj_set_style_radius(key, 10, 0);
+        lv_obj_set_style_pad_all(key, 0, 0);
+        lv_obj_t *label = lv_obj_get_child(key, 0);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_size(label, 256, 24);
+        lv_obj_center(label);
+    }
     lv_obj_t *note = lv_label_create(scr);
     lv_label_set_text(note, "");
     lv_obj_set_style_text_font(note, &lv_font_montserrat_20, 0);
@@ -144,6 +167,57 @@ void ui_style_keys(lv_obj_t *keys, const lv_font_t *font, lv_coord_t pad, lv_coo
 void ui_key_click(void)
 {
     bsp_buzzer_tone(KEY_CLICK_HZ, KEY_CLICK_MS);
+}
+
+// -------------------------------------------- padlock and owner details -----
+
+static char s_owner_name[64];
+static char s_owner_contact[64];
+
+// A padlock: shackle (thick black arc) over a black body with a white keyhole.
+// cx = its middle, body_y = the top of the body; at 100 % the body is 200 x 160.
+static void draw_padlock(lv_obj_t *scr, lv_coord_t cx, lv_coord_t body_y, int percent)
+{
+#define PART(n) ((lv_coord_t)((n) * percent / 100))
+    lv_obj_t *shackle = lv_arc_create(scr);
+    lv_obj_remove_style(shackle, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(shackle, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_opa(shackle, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(shackle, 0, 0);
+    lv_obj_set_style_outline_width(shackle, 0, 0);
+    lv_obj_set_style_pad_all(shackle, 0, 0);
+    lv_obj_set_size(shackle, PART(150), PART(150));
+    lv_obj_set_pos(shackle, cx - PART(75), body_y - PART(90));
+    lv_arc_set_bg_angles(shackle, 180, 360);
+    lv_arc_set_value(shackle, 0);
+    lv_obj_set_style_arc_width(shackle, PART(26), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(shackle, ui_grey(UI_BLACK), LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(shackle, false, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(shackle, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    ui_box(scr, cx - PART(75), body_y - PART(15), PART(26), PART(30), UI_BLACK, 0);  // shackle legs
+    ui_box(scr, cx - PART(75) + PART(150) - PART(26), body_y - PART(15), PART(26), PART(30), UI_BLACK, 0);
+    ui_box(scr, cx - PART(100), body_y, PART(200), PART(160), UI_BLACK, PART(18));
+    ui_box(scr, cx - PART(18), body_y + PART(44), PART(36), PART(36), UI_WHITE, LV_RADIUS_CIRCLE);
+    ui_box(scr, cx - PART(8), body_y + PART(70), PART(16), PART(44), UI_WHITE, PART(4));
+#undef PART
+}
+
+// Whose it is, under the PIN boxes: small, as the keypad takes the rest.
+static void draw_owner_small(lv_obj_t *scr, lv_coord_t x, lv_coord_t w, lv_coord_t bottom)
+{
+    if (!s_owner_name[0] && !s_owner_contact[0]) return;
+    char text[200];
+    snprintf(text, sizeof text, "%s%s%s%s%s", s_owner_name[0] ? "Property of " : "", s_owner_name,
+             s_owner_name[0] ? (s_owner_contact[0] ? ".\n" : ".") : "",
+             s_owner_contact[0] ? "Please contact if found:\n" : "", s_owner_contact);
+    lv_obj_t *t = ui_text(scr, text, &lv_font_montserrat_20);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(t, w);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_update_layout(t);
+    const lv_coord_t y = bottom - lv_obj_get_height(t);
+    lv_obj_set_pos(t, x, y);
+    ui_box(scr, x, y - 12, w, 4, UI_BLACK, 0);
 }
 
 // ------------------------------------------------------------- PIN pad -----
@@ -209,7 +283,9 @@ lv_obj_t *ui_keypad(lv_obj_t *scr, lv_event_cb_t cb)
     return keys;
 }
 
-void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
+// locked = the lock screen of a Sticky that is on: padlock and owner beside the
+// keypad (Tom, 2027-01-01), ready for the PIN without waking it first.
+static void show_pin_page(const char *prompt, ui_pin_submit_cb_t on_submit, bool locked)
 {
     ui_pin_wipe();
     s_on_submit = on_submit;
@@ -229,12 +305,20 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(label, left_w - 2 * pad);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(label, pad, top + (wide ? 70 : 24));
+    locked = locked && wide;  // portrait has no room for it
+    lv_obj_set_pos(label, pad, top + (locked ? 142 : wide ? 70 : 24));
+    if (locked) {
+        lv_obj_t *word = ui_text(scr, "Locked", &lv_font_montserrat_48);
+        lv_obj_update_layout(word);
+        const lv_coord_t lock_w = 90, all = lock_w + 20 + lv_obj_get_width(word), x = (left_w - all) / 2;
+        draw_padlock(scr, x + lock_w / 2, top + 54, 45);
+        lv_obj_set_pos(word, x + lock_w + 20, top + 46);
+    }
 
     // PIN boxes: one outlined circle per digit slot, filled black when typed.
     const lv_coord_t box = wide ? 32 : 40, gap = wide ? 10 : 12;
     const lv_coord_t row_w = PIN_MAX * box + (PIN_MAX - 1) * gap;
-    const lv_coord_t row_y = top + (wide ? 160 : 80);
+    const lv_coord_t row_y = top + (locked ? 192 : wide ? 160 : 80);
     for (size_t i = 0; i < PIN_MAX; i++) {
         lv_obj_t *d = lv_obj_create(scr);
         lv_obj_remove_style_all(d);
@@ -251,7 +335,8 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     lv_label_set_long_mode(s_note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_note, left_w - 2 * pad);
     lv_obj_set_style_text_align(s_note, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_note, pad, row_y + box + 20);
+    lv_obj_set_pos(s_note, pad, row_y + box + (locked ? 12 : 20));
+    if (locked) draw_owner_small(scr, pad, left_w - 2 * pad, h - 14);
 
     // Dark grey band: separates the entry area from the keypad (accent only).
     const lv_coord_t band_y = row_y + box + 56;
@@ -272,6 +357,10 @@ void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit)
     update_dots();
     ui_show(scr);
 }
+
+void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit) { show_pin_page(prompt, on_submit, false); }
+
+void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit) { show_pin_page("Enter your PIN", on_submit, true); }
 
 // -------------------------------------------------------- message page -----
 
@@ -387,7 +476,7 @@ void ui_call_user_cb(lv_event_t *e)
 
 // ----------------------------------------------------------- home page -----
 
-void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions)
+void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_lock, const ui_home_actions_t *actions)
 {
     s_note = NULL;
     lv_coord_t top;
@@ -401,14 +490,13 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
     // The parts as tiles (a row of 5 in landscape, 2 x 3 in portrait), a
-    // Dev Mode key and a wide Lock key at the bottom.
+    // Dev Mode key, an Auto-Lock key and a Lock key at the bottom.
     const int cols = ui_landscape() ? 5 : 2, rows = (5 + cols - 1) / cols;
     const lv_coord_t lock_h = ui_landscape() ? 76 : 96;
     const lv_coord_t grid_top = top + 66;  // Room for two status lines.
     const lv_coord_t grid_h = h - grid_top - lock_h - 2 * pad;
     const lv_coord_t tw = (w - (cols + 1) * pad) / cols;
     const lv_coord_t th = (grid_h - (rows - 1) * pad) / rows;
-    const bool wide = ui_landscape();  // Wide tiles: whole words fit.
     const struct {
         const char *label;
         ui_button_cb_t cb;
@@ -417,7 +505,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
         {LV_SYMBOL_EYE_CLOSE "\nPass-\nwords", actions->passwords},
         {LV_SYMBOL_KEYBOARD "\nMacro\nPad", actions->macros},
         {LV_SYMBOL_SHUFFLE "\nNew\nPass-\nword", actions->generator},
-        {wide ? LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth" : LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth", actions->bluetooth},
+        {LV_SYMBOL_BLUETOOTH "\nConnec-\ntions", actions->bluetooth},
     };
     for (int i = 0; i < 5; i++) {
         lv_obj_t *t = ui_tile(scr, tiles[i].label, &lv_font_montserrat_28, false, ui_call_user_cb,
@@ -428,13 +516,18 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
 
     lv_obj_t *lock = ui_tile(scr, "Lock", &lv_font_montserrat_28, true, ui_call_user_cb,
                           (void *)actions->lock);
-    const lv_coord_t dev_w = ui_landscape() ? 250 : 170;
-    lv_obj_set_size(lock, w - 3 * pad - dev_w, lock_h);
+    const lv_coord_t dev_w = (w - 4 * pad) / 3;
+    lv_obj_set_size(lock, w - 4 * pad - 2 * dev_w, lock_h);
     lv_obj_align(lock, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
     lv_obj_t *dev = ui_tile(scr, dev_mode ? "Dev Mode: On" : "Dev Mode: Off", &lv_font_montserrat_20, dev_mode,
                             ui_call_user_cb, (void *)actions->dev_mode);
     lv_obj_set_size(dev, dev_w, lock_h);
     lv_obj_align(dev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
+    char text[48];
+    snprintf(text, sizeof text, "Auto-Lock:\n%s", auto_lock);
+    lv_obj_t *idle = ui_tile(scr, text, &lv_font_montserrat_20, false, ui_call_user_cb, (void *)actions->auto_lock);
+    lv_obj_set_size(idle, dev_w, lock_h);
+    lv_obj_align(idle, LV_ALIGN_BOTTOM_LEFT, 2 * pad + dev_w, -pad);
 
     ui_show(scr);
 }
@@ -643,7 +736,7 @@ static void totp_build(void)
     }
 
     if (s_totp.count > 0 && s_totp.on_type != NULL) {
-        lv_label_set_text(s_totp.note, "Tap a code to type it on your computer.");
+        lv_label_set_text(s_totp.note, "Tap a code to type it.");
     }
     s_totp.bar_note = ui_bar_note(scr);
 
@@ -689,8 +782,6 @@ lv_obj_t *ui_box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_
     return o;
 }
 
-static char s_owner_name[64];
-static char s_owner_contact[64];
 static bool s_dev_mode;
 
 void ui_set_dev_mode(bool on)
@@ -718,28 +809,10 @@ static void build_lock_screen(void)
     const bool wide = w > h;
     const bool owner = s_owner_name[0] || s_owner_contact[0];
     const lv_coord_t lift = owner ? (wide ? 60 : 80) : 0;  // room for the owner lines
-    const lv_coord_t body_w = 200, body_h = 160;
+    const lv_coord_t body_h = 160;
     const lv_coord_t cx = wide ? w / 4 + 20 : w / 2;
     const lv_coord_t body_y = (wide ? (h - body_h) / 2 + 40 : h / 2 - 140) - lift;
-    lv_obj_t *shackle = lv_arc_create(scr);
-    lv_obj_remove_style(shackle, NULL, LV_PART_KNOB);
-    lv_obj_set_style_bg_opa(shackle, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(shackle, 0, 0);
-    lv_obj_set_style_outline_width(shackle, 0, 0);
-    lv_obj_set_style_pad_all(shackle, 0, 0);
-    lv_obj_set_size(shackle, 150, 150);
-    lv_obj_set_pos(shackle, cx - 75, body_y - 90);
-    lv_arc_set_bg_angles(shackle, 180, 360);
-    lv_arc_set_value(shackle, 0);
-    lv_obj_set_style_arc_width(shackle, 26, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(shackle, ui_grey(UI_BLACK), LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(shackle, false, LV_PART_MAIN);
-    lv_obj_set_style_arc_opa(shackle, LV_OPA_TRANSP, LV_PART_INDICATOR);
-    ui_box(scr, cx - 75, body_y - 15, 26, 30, UI_BLACK, 0);  // shackle legs
-    ui_box(scr, cx + 49, body_y - 15, 26, 30, UI_BLACK, 0);
-    ui_box(scr, cx - body_w / 2, body_y, body_w, body_h, UI_BLACK, 18);
-    ui_box(scr, cx - 18, body_y + 44, 36, 36, UI_WHITE, LV_RADIUS_CIRCLE);
-    ui_box(scr, cx - 8, body_y + 70, 16, 44, UI_WHITE, 4);
+    draw_padlock(scr, cx, body_y, 100);
 
     lv_obj_t *title = ui_text(scr, "Sticky Vault", &lv_font_montserrat_48);
     lv_obj_t *locked = ui_text(scr, s_dev_mode ? "Locked - Dev Mode is on" : "Locked", &lv_font_montserrat_28);
