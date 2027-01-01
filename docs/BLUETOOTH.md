@@ -207,6 +207,9 @@ Two cases, both look like "it won't connect":
   every host. A Service Changed indication (`ble_svc_gatt_changed(1,
   0xFFFF)`) helps with moved handles but Windows has been seen to keep an old
   report map anyway.
+- [measured, 2026-12-31] Windows 11 read the battery level once, when pairing,
+  and not on later connections; it needs notifications. Turning them on moved
+  the keyboard's handles by one, hence `GATT_LAYOUT` 2 (pair again).
 - So: freeze the report map. If it must change, say so in the release notes
   ("pair your computers again") and consider a new static address (section
   3) so hosts see a new device.

@@ -50,6 +50,11 @@ typedef struct {
 
 // Starts Bluetooth and advertises to saved computers. Once, after NVS is up.
 esp_err_t ble_keyboard_start(void);
+
+// The battery level (0-100), any time, also before ble_keyboard_start(). A
+// computer hears it when it connects, then only when it passes 75, 50, 25, 10
+// or 5 %.
+void ble_keyboard_set_battery(uint8_t percent);
 void ble_keyboard_status(ble_keyboard_status_t *out);
 
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.

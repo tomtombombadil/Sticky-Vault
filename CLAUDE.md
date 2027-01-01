@@ -196,6 +196,14 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   desktops. Tom saw "User Name" arrive as "User name" once in Notepad
   (2026-12-31); before this change 27 of 27 were right in a plain text box, so
   lost Shift is not proven. Notepad 11 has an Autocorrect setting: check it.
+- Battery level (Tom, 2026-12-31): told when a computer connects, then only
+  when it passes 75, 50, 25, 10 or 5 %; the gauge is read every 10 minutes
+  (`battery_tick`). Windows reads it only when pairing and then relies on
+  notifications (seen on Tom's PC: stuck at 0 %).
+- Anything that moves the GATT handles (a service, characteristic or
+  descriptor added before the keyboard's) breaks saved pairings: raise
+  `GATT_LAYOUT`, so `forget_old_layout` drops them and takes a new address, and
+  tell Tom to pair again. Avoid it.
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
   when they differ. Type notes ("Typed", "No computer connected") go in the

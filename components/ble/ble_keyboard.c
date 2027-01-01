@@ -1,8 +1,8 @@
 // Sticky Vault - Bluetooth LE keyboard. See ble_keyboard.h.
 //
 // - The HID database is ESP-IDF's (esp_hidd_dev_init -> NimBLE's
-//   ble_svc_hid). Its attribute layout is unchanged since v0.15, so saved
-//   pairings stay valid.
+//   ble_svc_hid). Changing its attribute layout breaks saved pairings: raise
+//   GATT_LAYOUT then (last: v0.24.0, battery level notifications).
 // - Pairing is the standard keyboard way (Tom, 2026-12-31): the Sticky is
 //   Keyboard Only, so the computer shows a 6-digit code and the owner types it
 //   on the Sticky (LE Secure Connections passkey entry, MITM, bonding). The
@@ -41,11 +41,13 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
+#include "services/bas/ble_svc_bas.h"
 #include "services/gap/ble_svc_gap.h"
 
 static const char *TAG = "ble_kbd";
 
 #define NVS_NS              "kbd"
+#define GATT_LAYOUT         2  // see forget_old_layout
 #define DEVICE_NAME         "Sticky Vault"
 #define APPEARANCE_KEYBOARD 0x03C1
 #define REPORT_ID_KEYBOARD  1
@@ -136,6 +138,11 @@ static size_t s_nkeys;
 static volatile bool s_cancel;
 static TaskHandle_t s_type_task;
 static ble_keyboard_done_cb_t s_done_cb;
+
+// Battery level (ble_keyboard_set_battery).
+static uint16_t s_battery_handle;
+static int s_battery = -1;       // last reading, -1 = none yet
+static int s_battery_told = -1;  // what computers were given
 
 static void lock(void) { xSemaphoreTake(s_mux, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mux); }
@@ -523,12 +530,52 @@ static int on_passkey(const struct ble_gap_event *event)
     return 0;
 }
 
+// ------------------------------------------------------------- battery ----
+// A computer hears the level when it connects, then only when it passes one
+// of these (Tom, 2026-12-31), up or down.
+static int battery_band(int percent)
+{
+    static const uint8_t marks[] = {75, 50, 25, 10, 5};
+    int band = 0;
+    for (size_t i = 0; i < sizeof marks; i++) band += percent <= marks[i];
+    return band;
+}
+
+// Hands the newest level to the battery service, which notifies the
+// computers that asked for it if it changed.
+static void battery_tell(void)
+{
+    if (s_battery < 0) return;
+    s_battery_told = s_battery;
+    ble_svc_bas_battery_level_set((uint8_t)s_battery);
+}
+
+void ble_keyboard_set_battery(uint8_t percent)
+{
+    s_battery = percent > 100 ? 100 : percent;
+    if (s_started && (s_battery_told < 0 || battery_band(s_battery) != battery_band(s_battery_told))) {
+        ESP_LOGI(TAG, "battery %d%%: telling the computer", s_battery);
+        battery_tell();
+    }
+}
+
+// The computer turned battery notifications on (or the Sticky remembered that
+// it had): Windows shows its old value until it is told, so always send one.
+static void battery_send(uint16_t h)
+{
+    if (s_battery_told < 0) return;
+    const uint8_t level = (uint8_t)s_battery_told;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(&level, sizeof level);
+    if (om != NULL) ble_gatts_notify_custom(h, s_battery_handle, om);  // frees om
+}
+
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
     struct ble_gap_conn_desc desc;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
+        battery_tell();
         on_connect(event);
         advertise();
         return 0;
@@ -558,11 +605,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE: {
         const uint16_t a = event->subscribe.attr_handle;
-        const char *what = a == s_kbd_handle ? "keyboard" : a == s_media_handle ? "media keys" : "other";
+        const char *what = a == s_kbd_handle ? "keyboard" : a == s_media_handle ? "media keys" :
+                           a == s_battery_handle ? "battery" : "other";
         ESP_LOGI(TAG, "link %u: %s reports %s (%s)", (unsigned)event->subscribe.conn_handle, what,
                  event->subscribe.cur_notify ? "on" : "off",
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE ? "remembered" :
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_WRITE ? "set by the host" : "link ended");
+        if (a == s_battery_handle && event->subscribe.cur_notify) battery_send(event->subscribe.conn_handle);
         if (a == s_kbd_handle) {
             lock();
             link_t *l = find_link(event->subscribe.conn_handle);
@@ -619,9 +668,34 @@ static void hidd_event(void *handler_args, esp_event_base_t base, int32_t id, vo
     if ((esp_hidd_event_t)id == ESP_HIDD_START_EVENT) s_host_synced = true;
 }
 
+// Computers remember where each attribute is. When an update moved them, an
+// old pairing would connect but lose what is typed, so it is forgotten and
+// the Sticky gets a new address: a new device to the computer (which should
+// have its old "Sticky Vault" removed).
+static void forget_old_layout(void)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
+    uint8_t layout = 0;
+    if (nvs_get_u8(nvs, "layout", &layout) != ESP_OK || layout != GATT_LAYOUT) {
+        const int rc = ble_store_clear();
+        const esp_err_t err = nvs_erase_key(nvs, "addr");
+        if (rc == 0 && (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) &&
+            nvs_set_u8(nvs, "layout", GATT_LAYOUT) == ESP_OK) {
+            nvs_commit(nvs);
+        }
+        ESP_LOGW(TAG, "updated: computers must pair again (%d)", rc);
+    }
+    nvs_close(nvs);
+}
+
 static void host_started(void)
 {
     ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    forget_old_layout();
+    static const ble_uuid16_t bas = BLE_UUID16_INIT(0x180F), level = BLE_UUID16_INIT(0x2A19);
+    ble_gatts_find_chr(&bas.u, &level.u, NULL, &s_battery_handle);
+    battery_tell();
     choose_address();
     ESP_LOGI(TAG, "Bluetooth ready: keyboard report at %u, media at %u, %d computer(s) saved",
              (unsigned)s_kbd_handle, (unsigned)s_media_handle, bonded(all, MYNEWT_VAL(BLE_STORE_MAX_BONDS)));

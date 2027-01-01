@@ -107,7 +107,9 @@ static void drop_old_log(void)
         s_ring.used = 0;
         s_ring.check = RING_MAGIC;
         portEXIT_CRITICAL(&s_mux);
-        if (vault_card_ready() && bsp_spi_lock(pdMS_TO_TICKS(3000)) == ESP_OK) {
+        bool saved = false;
+        // Waits as long as it takes: the first screen is being drawn on the same bus.
+        if (vault_card_ready() && bsp_spi_lock(portMAX_DELAY) == ESP_OK) {
             static const char *const old[] = {"log.txt", "log.part"};
             bool gone = true;
             for (int i = 0; i < 2; i++) {
@@ -119,9 +121,13 @@ static void drop_old_log(void)
                 gone = remove(path) == 0 && gone;
             }
             bsp_spi_unlock();
-            if (gone && nvs_set_u8(nvs, "no_counts", 1) == ESP_OK) nvs_commit(nvs);
+            saved = gone && nvs_set_u8(nvs, "no_counts", 1) == ESP_OK && nvs_commit(nvs) == ESP_OK;
         }
-        ESP_LOGI("log", "older log lines cleared");
+        if (saved) {
+            ESP_LOGI("log", "older log lines cleared");
+        } else {
+            ESP_LOGW("log", "older log lines not cleared from the card: again at the next start");
+        }
     }
     nvs_close(nvs);
 }
