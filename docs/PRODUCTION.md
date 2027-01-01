@@ -1,8 +1,7 @@
 # Flash encryption and Secure Boot: a plan to decide on
 
-Status: **nothing of this is switched on, and the permanent part (steps 2 to 4) is off the
-table for now**: Tom has one Sticky (2027-01-01), and it must never be tried first on the
-only one. Step 1 is not permanent and can be built.
+Status: **nothing of this is switched on.** It is permanent for a Sticky, so Tom decides;
+he has not decided yet. He has one Sticky (2027-01-01), so there is no spare to try it on.
 
 ## What it is for
 
@@ -36,13 +35,13 @@ memory, for those who use it, and can be undone. It doesn't stop changed firmwar
 2. A separate production configuration: flash encryption in release mode, Secure Boot v2,
    encrypted settings (the `nvs_keys` partition is already there), debugging port off, USB
    download limited to Espressif's secure mode, no older firmware accepted.
-3. Try it in an emulator (QEMU supports it for the ESP32-S3), then on a **second Sticky**.
-4. Only then Tom's own.
+3. Try it in an emulator (QEMU supports it for the ESP32-S3), as far as that goes.
+4. Tom's Sticky, only when he says so: there is no spare, so a mistake can cost it.
 
 ## For Tom to decide
 
 1. Do it at all? Recommendation: step 1 yes, the rest when development has calmed down.
-2. ~~A second Sticky to try it on?~~ There is none (Tom, 2027-01-01). Don't ask again.
+2. Accept the risk to his only Sticky? Recommendation: not before steps 1 to 3 work.
 3. Where does the signing key live? Recommendation: two offline copies (for example USB
    sticks in different places), never on GitHub; you sign each release yourself.
 4. For other users: a choice each makes, or only on Stickys sold ready-made?
