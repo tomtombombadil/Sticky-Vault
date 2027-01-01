@@ -1443,8 +1443,16 @@ esp_err_t ble_keyboard_forget(int index)
         s_cancel = s_jobs > 0;
         mark_links_locked();
     }
+    bool app = false;  // it no longer runs the app, as far as the Sticky knows
+    for (int i = 0; i < s_apps; i++) {
+        if (ble_addr_cmp(&s_app[i], &peers[index]) != 0) continue;
+        s_app[i--] = s_app[--s_apps];
+        app = true;
+    }
+    if (app) mark_links_locked();
     unlock();
     if (chosen) save_target();
+    if (app) save_apps();
     return unpair(peers[index]);
 }
 

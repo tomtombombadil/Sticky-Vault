@@ -55,16 +55,25 @@ public final class LinkService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private BluetoothGatt gatt;
+    private BluetoothDevice sticky;
+    private boolean waits;  // gatt is one Android reconnects by itself
+    private boolean up;     // Android told us the Sticky is connected
+    private boolean ready;  // ...and the app can answer
     private boolean sayingReady;  // the message on its way is "ready", not an answer
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(intent.getAction())) {
+                checkSoon();
+                return;
+            }
             if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(intent.getAction())) {
-                if (gatt == null) connect();
+                // Paired again: what Android knew about the Sticky before is void.
+                if (!up) connect(true);
                 return;
             }
             final int now = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
-            if (now == BluetoothAdapter.STATE_ON) connect();
+            if (now == BluetoothAdapter.STATE_ON) connect(true);
             if (now == BluetoothAdapter.STATE_TURNING_OFF || now == BluetoothAdapter.STATE_OFF) {
                 close();
                 say("Bluetooth is off");
@@ -96,6 +105,7 @@ public final class LinkService extends Service {
                 new NotificationChannel(CHANNEL, "Connection to the Sticky", NotificationManager.IMPORTANCE_LOW));
         final IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         registerReceiver(bluetoothChanged, filter);
     }
 
@@ -106,7 +116,8 @@ public final class LinkService extends Service {
         } else {
             startForeground(1, notification());
         }
-        if (gatt == null) connect();
+        if (gatt == null) connect(true);
+        else checkSoon();
         return START_STICKY;
     }
 
@@ -137,7 +148,8 @@ public final class LinkService extends Service {
                 .build();
     }
 
-    private void connect() {
+    /** wait: Android watches for the Sticky, also with the screen off. Else: now. */
+    private void connect(boolean wait) {
         close();
         if (!allowed(this)) {
             say("Needs permission to use Bluetooth");
@@ -151,8 +163,11 @@ public final class LinkService extends Service {
         for (BluetoothDevice device : adapter.getBondedDevices()) {
             if (!STICKY_NAME.equals(device.getName())) continue;
             say("Waiting for the Sticky");
-            // autoConnect: Android itself watches for it, also with the screen off.
-            gatt = device.connectGatt(this, true, callback, BluetoothDevice.TRANSPORT_LE);
+            sticky = device;
+            waits = wait;
+            gatt = device.connectGatt(this, wait, callback, BluetoothDevice.TRANSPORT_LE,
+                    BluetoothDevice.PHY_LE_1M_MASK, main);
+            checkSoon();
             return;
         }
         say("Not paired yet: pair the Sticky in Android's Bluetooth settings first");
@@ -163,7 +178,29 @@ public final class LinkService extends Service {
             gatt.close();
             gatt = null;
         }
+        up = false;
+        ready = false;
+        sayingReady = false;
+        main.removeCallbacks(check);
     }
+
+    private void checkSoon() {
+        main.removeCallbacks(check);
+        main.postDelayed(check, 2000);
+    }
+
+    /**
+     * Android uses the Sticky as a keyboard too. When that side connects first, Android may
+     * not tell the app, so the app looks for itself. Also starts a stuck set-up over.
+     */
+    private final Runnable check = () -> {
+        if (ready || sticky == null || !allowed(this)) return;
+        final boolean here = getSystemService(BluetoothManager.class)
+                .getConnectionState(sticky, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED;
+        if (!here) return;
+        note(up ? "Set-up got stuck: again" : "Connected without a word from Android: joining");
+        connect(false);
+    };
 
     private void say(String what) {
         main.post(() -> {
@@ -187,15 +224,21 @@ public final class LinkService extends Service {
     private final BluetoothGattCallback callback = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int now) {
+            if (g != gatt) return;
             if (now == BluetoothProfile.STATE_CONNECTED) {
+                up = true;
                 say("Connected, setting up");
+                main.removeCallbacks(check);
+                main.postDelayed(check, 10000);
                 g.discoverServices();
             } else if (now == BluetoothProfile.STATE_DISCONNECTED) {
+                up = false;
+                ready = false;
+                sayingReady = false;
                 say("Waiting for the Sticky");
-                // A new wait each time: one that failed may not resume by itself.
-                main.postDelayed(() -> {
-                    if (g == gatt) connect();
-                }, 200);
+                // Android goes on waiting by itself, unless this one was for now only.
+                if (!waits) connect(true);
+                else checkSoon();
             }
         }
 
@@ -217,6 +260,7 @@ public final class LinkService extends Service {
         public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
             say(status == BluetoothGatt.GATT_SUCCESS ? "Connected" : "Set-up failed (" + status + ")");
             if (status != BluetoothGatt.GATT_SUCCESS) return;
+            ready = true;
             main.post(() -> {
                 sayingReady = true;
                 send(g, d.getCharacteristic().getService().getCharacteristic(ANSWER), new byte[] {1}, 0);

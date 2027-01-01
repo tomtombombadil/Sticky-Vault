@@ -1,7 +1,6 @@
 #!/bin/sh
 # Builds the Android app with the SDK's own tools only: no Gradle, no libraries.
 # Usage: build.sh <out dir>   (ANDROID_HOME and JAVA_HOME set, as on GitHub's machines)
-# Signed with a throw-away key: for tests, each build has to replace the one before.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$1
@@ -16,8 +15,16 @@ mkdir -p "$OUT/gen" "$OUT/classes"
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$OUT" $(find "$OUT/classes" -name '*.class')
 (cd "$OUT" && zip -q app.apk classes.dex)
 "$BT/zipalign" -f 4 "$OUT/app.apk" "$OUT/aligned.apk"
-PASS=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
-"$JAVA_HOME/bin/keytool" -genkeypair -keystore "$OUT/test.p12" -storetype PKCS12 -storepass "$PASS" -alias test -keyalg EC -validity 365 -dname "CN=Sticky Vault Test" 2>/dev/null
-"$BT/apksigner" sign --ks "$OUT/test.p12" --ks-pass "pass:$PASS" --out "$OUT/sticky-vault-test.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify "$OUT/sticky-vault-test.apk"
+# TEST_KEY (base64 of a PKCS12 file) and TEST_KEY_PASS: a GitHub secret, so that a
+# new test version installs over the old one. Without them a throw-away key.
+if [ -n "$TEST_KEY" ]; then
+  printf %s "$TEST_KEY" | base64 -d > "$OUT/test.p12"
+else
+  TEST_KEY_PASS=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$OUT/test.p12" -storetype PKCS12 -storepass "$TEST_KEY_PASS" -alias test -keyalg EC -validity 365 -dname "CN=Sticky Vault Test" 2>/dev/null
+fi
+export TEST_KEY_PASS
+"$BT/apksigner" sign --ks "$OUT/test.p12" --ks-pass env:TEST_KEY_PASS --out "$OUT/sticky-vault-test.apk" "$OUT/aligned.apk"
+rm -f "$OUT/test.p12"
+"$BT/apksigner" verify --print-certs "$OUT/sticky-vault-test.apk"
 "$BT/aapt2" dump badging "$OUT/sticky-vault-test.apk" | grep -E "^package|sdkVersion|targetSdk|uses-permission|launchable"
