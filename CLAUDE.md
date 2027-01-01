@@ -112,8 +112,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   gets each as an instant press + release (no waiting for the lift, no
   long-press or drag anywhere); only the changed area is converted;
   refreshes coalesce. Keys give a short buzzer click.
-- A tap up to 20 px outside a key counts for the nearest key (`aim` in
-  `ui_display.cpp`; Tom, 2026-12-31: taps clicked but did nothing; 5 of 59
+- Keys' tap areas meet halfway, no dead gaps (Tom, 2026-12-31): a tap beside a
+  key goes to the nearest one, up to 30 px into empty space (`aim` in
+  `ui_display.cpp`; keep gaps between keys under 60 px). Not further: a tap on
+  the text of an entry must not press Login. (Tom, 2026-12-31: taps clicked but did nothing; 5 of 59
   measured taps, all 1 to 11 px beside a key, none lost to a refresh).
 - Sleep shows a non-secret lock screen (padlock, "Locked", "Tap the AI
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:

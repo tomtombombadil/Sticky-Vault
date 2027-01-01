@@ -32,7 +32,7 @@ constexpr unsigned kFullRefreshEvery = 20;     // partial refreshes between full
 constexpr int64_t kSettleUs = 25 * 1000;       // frame quiet this long before sending
 constexpr int64_t kMaxSettleUs = 150 * 1000;   // ...but no longer than this
 constexpr int kTapQueueLen = 32;               // taps waiting for LVGL
-constexpr int kNearKeyPx = 20;                 // a tap this close to a key counts for it
+constexpr int kNearKeyPx = 30;                 // a key reaches this far into empty space
 constexpr TickType_t kStandbyAfter = pdMS_TO_TICKS(3000);
 constexpr TickType_t kTouchPoll = pdMS_TO_TICKS(10);
 
@@ -308,7 +308,7 @@ bool is_key(lv_obj_t *o)
            lv_obj_get_event_count(o) > 0;
 }
 
-// The key under `o` closest to p: the distance goes in `best`, the closest
+// The key under `o` closest to p: the distance (squared) goes in `best`, the closest
 // point inside that key in `to`.
 void find_near_key(lv_obj_t *o, const lv_point_t &p, int &best, lv_point_t &to)
 {
@@ -323,7 +323,7 @@ void find_near_key(lv_obj_t *o, const lv_point_t &p, int &best, lv_point_t &to)
                                    std::clamp<int32_t>(p.y, a.y1 + 6, std::max(a.y1 + 6, a.y2 - 6))};
             const int dx = std::max<int>({0, static_cast<int>(a.x1 - p.x), static_cast<int>(p.x - a.x2)});
             const int dy = std::max<int>({0, static_cast<int>(a.y1 - p.y), static_cast<int>(p.y - a.y2)});
-            const int d = std::max(dx, dy);
+            const int d = dx * dx + dy * dy;  // straight line: a tie at a corner picked the wrong key
             if (d < best) {
                 best = d;
                 to = in;
@@ -333,8 +333,9 @@ void find_near_key(lv_obj_t *o, const lv_point_t &p, int &best, lv_point_t &to)
     }
 }
 
-// A tap in the gap between keys, or just beside one, goes to the nearest key:
-// it clicked and then did nothing (Tom, 2026-12-31; measured: 5 of 59 taps, all
+// A tap in the gap between keys, or just beside one, goes to the nearest key, so
+// neighbours meet halfway (Tom, 2026-12-31) and a tap on a key is always its own.
+// Key grids (lv_buttonmatrix: PIN pad, keyboard) do the same inside. Before, it clicked and then did nothing (Tom, 2026-12-31; measured: 5 of 59 taps, all
 // 1 to 11 px outside a key).
 lv_point_t aim(lv_point_t p)
 {
@@ -344,7 +345,7 @@ lv_point_t aim(lv_point_t p)
     lv_point_t at = p;
     lv_obj_t *hit = lv_indev_search_obj(scr, &at);
     if (hit != nullptr && hit != scr && (is_key(hit) || lv_obj_check_type(hit, &lv_textarea_class))) return p;
-    int best = kNearKeyPx + 1;
+    int best = kNearKeyPx * kNearKeyPx + 1;
     lv_point_t to = p;
     find_near_key(scr, p, best, to);
     return to;
