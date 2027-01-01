@@ -81,7 +81,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - **Always ready on USB (v0.26.0, Tom 2027-01-01)**: it sits on a desk, unlocked
   maybe twice a day, so on USB power it never sleeps. The AI button, face down, the Lock
   key and Auto-Lock lock it where it is (`app_lock`: the wipe hooks, then the keypad;
-  no restart, Bluetooth stays). Auto-Lock: home page key, NVS `lock`/`minutes`, default
+  no restart, Bluetooth stays). Auto-Lock: home page, Lock Settings, NVS `lock`/`minutes`, default
   30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
   before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
   not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.

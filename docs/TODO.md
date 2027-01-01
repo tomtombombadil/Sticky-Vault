@@ -1,23 +1,20 @@
 # What's left to do
 
-As of 2027-01-01, version 0.27.0. Most important first within each part.
+As of 2027-01-01, version 0.28.0. Most important first within each part.
 
 ## Security
 
-1. **The phone as half of the key.** Today a skilled thief can copy the Sticky's memory and try
-   every PIN. With this, the PIN opens the vault only together with your phone or tablet. The master
-   password stays the way in when the phone is lost. Needs: a secret kept in the phone's own secure
-   storage, and a way to add and remove phones.
+1. **The Phone Key's last gap.** A thief with the Sticky's copied memory who gets near the phone can make
+   it answer. Changing the question after every unlock doesn't stop that; asking on the phone ("Unlock?")
+   would, as a choice.
 2. **Security keys as the other half** (YubiKey, Feitian, Hirsch and others; USB or NFC, held to the
    phone or plugged into the computer). First: the [test page](https://tomtombombadil.github.io/Sticky-Vault/keytest.html)
    has to work with real keys. Firefox on Windows gave an error; Edge is untested.
 3. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
    Sticky. Written and tested on the computer (pull request 50). Setting it up writes one key into the
    chip for good; other firmware still works. Only with the owner's clear yes.
-4. **Really wipe the old PIN record.** After 5 wrong PINs it is marked as deleted, but may stay in the
-   memory chip until that space is used again.
-5. **Signed updates from a file**, so the Sticky can check where an update comes from.
-6. **An outside look** at the security, before calling it ready for everyone.
+4. **Signed updates from a file**, so the Sticky can check where an update comes from.
+5. **An outside look** at the security, before calling it ready for everyone.
 
 ## Phone app
 

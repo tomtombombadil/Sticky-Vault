@@ -272,13 +272,13 @@
     <li><strong>New Password</strong>: a random password (16 to 256 characters) from the Sticky's hardware random generator, shown big and typed into a sign-up form with Type It. Save it in KeePassXC too: the Sticky doesn't keep it.</li>
     <li><strong>QR Code</strong> on a password's page: the password as a QR code for a phone's camera, gone again after 15 seconds. For Wi-Fi, set the entry's URL in KeePassXC to <code>wifi:</code> and the network name (for example <code>wifi:Home Network</code>): the phone then joins that Wi-Fi straight from the code.</li>
     <li><strong>Macro Pad</strong>: a grid of keys that each run a whole sequence on the paired computer: type long text (signatures, addresses, replies), open programs and websites, press key combinations, wait, media keys. Build them with <strong>Macro Pad keys</strong> above and send them over USB.</li>
-    <li><strong>Your phone as a guard</strong> (new, Android, still being tested): a small app shows whether the Sticky is locked, locks it with a tap, and the Sticky locks itself when your phone leaves the room. It can never unlock it. Get it from <a href="https://github.com/tomtombombadil/Sticky-Vault/releases">Releases</a> (the newest "Phone test").</li>
+    <li><strong>Your phone as a guard</strong> (new, Android, still being tested): a small app shows whether the Sticky is locked, locks it with a tap, and the Sticky locks itself when your phone leaves the room. It never unlocks it by itself. With the <strong>Phone Key</strong> (Lock Settings, Unlock With) the phone is half of the key: the Sticky then opens only with your PIN and your phone nearby, so a stolen one stays shut. Your master password still opens it without the phone. Get the app from <a href="https://github.com/tomtombombadil/Sticky-Vault/releases">Releases</a> (the newest "Phone test").</li>
     <li><strong>A double tap types once</strong>: a second tap on the same spot within a second is ignored, so a password doesn't land in a chat by accident.</li>
     <li><strong>Face-down lock</strong>: turn the Sticky screen-down while it's unlocked and it locks itself after a second and a half.</li>
     <li>The <strong>Up / Down buttons</strong> turn pages (2FA codes, passwords, macros), like the &lt; &gt; keys.</li>
     <li><strong>Owner on the lock screen</strong>: set your name and a phone number or email above, and the lock screen says whose Sticky it is.</li>
     <li>Every tap counts the moment your finger lands, with a soft click.</li>
-    <li><strong>Always ready on your desk</strong>: on USB power the Sticky never sleeps. Lock it with <strong>Lock</strong> on the home page, a <strong>tap on the AI button</strong> or by turning it face down: everything decrypted is wiped and the keypad waits for your PIN. Forgot to lock it? <strong>Auto-Lock</strong> does it after 30 minutes without a tap (home page: 5 minutes to never). On battery it also goes to sleep when locked, and the AI button wakes it. <strong>Hold</strong> the AI button for 3 seconds to restart.</li>
+    <li><strong>Always ready on your desk</strong>: on USB power the Sticky never sleeps. Lock it with <strong>Lock</strong> on the home page, a <strong>tap on the AI button</strong> or by turning it face down: everything decrypted is wiped and the keypad waits for your PIN. Forgot to lock it? It locks itself after 30 minutes without a tap (<strong>Lock Settings</strong> on the home page: 5 minutes to never). On battery it also goes to sleep when locked, and the AI button wakes it. <strong>Hold</strong> the AI button for 3 seconds to restart.</li>
     <li>On battery it locks and sleeps by itself after 5 minutes without a touch.</li>
     <li>The vault is read only on the Sticky: edit it in KeePassXC, then send it again with <strong>Files on the Sticky</strong> (no need to take the card out). The Sticky locks, and the next PIN unlock takes the full-unlock time.</li>
     <li><strong>Battery level on the computer</strong>: told when it connects, then at 75, 50, 25, 10 and 5 %. <strong>Coming from a version before 0.24.0, pair your computers again</strong>: remove "Sticky Vault" from the computer's Bluetooth devices, then use Pair New Device on the Sticky.</li>
@@ -291,7 +291,6 @@
 
   <h2>Coming next</h2>
   <ul class="list">
-    <li>Your phone as half of the key, so the PIN alone no longer opens a stolen Sticky.</li>
     <li>2FA codes by phone camera.</li>
     <li><a href="https://github.com/tomtombombadil/Sticky-Vault/blob/main/docs/TODO.md">The whole list</a>.</li>
   </ul>

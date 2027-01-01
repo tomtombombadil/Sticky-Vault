@@ -86,7 +86,7 @@ they back each other up:
 |---|---|
 | Tap the **AI button**, or **Lock** on the home page | You leave your desk |
 | Turn it **face down** for two seconds | Someone walks up |
-| **Auto-Lock**: no taps for a while | You forgot. 30 minutes unless you change it, on the home page |
+| **Auto-Lock**: no taps for a while | You forgot. 30 minutes unless you change it: home page, **Lock Settings** |
 | The **phone app**: its button, or your phone leaving the room | You forgot, or you were called away |
 
 **On USB power** it never sleeps: the keypad is always there, so you unlock it in the morning and
@@ -99,8 +99,9 @@ You can put your name and phone number on the lock screen, on the web page.
 
 *New and still being tested. Android only. Needs version 0.27.0 or later on the Sticky.*
 
-The small phone app watches over the Sticky. **It can only lock it, never unlock it, and it holds
-no passwords.**
+The small phone app does two things: it **locks** the Sticky when you forget, and, if you want, it
+becomes **half of the key**. It never unlocks the Sticky by itself, and your passwords never go to
+the phone.
 
 1. Pair the phone with the Sticky, like any other device (see above).
 2. On the phone, install the app from
@@ -112,24 +113,41 @@ no passwords.**
 - The big button is **green** when the Sticky is locked, **red** when it's open (tap to lock),
   and **gray** when it isn't connected and can't know.
 - **When your phone leaves, the Sticky locks itself** after about 10 seconds. Choose "Leaves the
-  room", "Leaves the floor" or "Off" under Auto-Lock. It goes by signal strength, and walls and
+  room", "Leaves the floor" or "Off" under Lock Settings. It goes by signal strength, and walls and
   bodies change that, so try it in your own place. If it locks while you sit there, choose "Leaves
   the floor".
 - It works only if the phone was near after you unlocked. Without your phone, your PIN works as
   always, but the Sticky won't lock when you leave.
-- It follows one device with the app. Don't install it on a second one yet.
+- For this it follows one device with the app. With the app on a second one too, it may watch the
+  wrong one.
+
+### Phone Key: your phone as half of the key
+
+*Needs version 0.28.0 on the Sticky and app 0.5.*
+
+With the Phone Key on, the Sticky opens only with **your PIN and your phone nearby**. You do nothing
+extra: type the PIN, and the Sticky asks the phone by itself. Without the phone, a thief can't open it
+even with the right PIN.
+
+**Turn it on:** home page, **Lock Settings**, **Unlock with**, **Add Phone**, then your PIN. The Sticky
+restarts once, to wipe the old key that worked with the PIN alone. You can add up to 4 phones and
+tablets; any one of them is enough.
+
+**Know your master password first.** It's the way in when the phone is lost, its battery is empty, or the
+app was uninstalled (that deletes the phone's key). The Sticky offers it when the phone doesn't answer.
 
 ## How safe is it?
 
 The short answer: it protects well against people who pass your desk, and against someone who
-finds only the memory card. It does **not** yet protect well against a skilled thief who has the
-Sticky in hand.
+finds only the memory card. Against a skilled thief who has the Sticky in hand, it protects you only
+with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) turned on.
 
 ### What protects you
 
 - **Your passwords are encrypted on the card.** The KeePass file can't be read without your master
   password. Anyone can pull the card out and copy the file, so the master password must be long.
-- **The PIN is a shortcut, not the real key.** It only works on your Sticky. After 5 wrong PINs the
+- **The PIN is a shortcut, not the real key.** It only works on your Sticky. With the Phone Key
+  on, it only works with your phone nearby, too. After 5 wrong PINs the
   Sticky asks for the master password.
 - **The secrets exist only while it's open.** Locking wipes them from working memory and redraws
   the screen.
@@ -143,13 +161,15 @@ Sticky in hand.
 
 ### What doesn't, and what helps
 
-**1. A thief with the right tools can get past the PIN.**
+**1. Without the Phone Key, a thief with the right tools can get past the PIN.**
 With a USB cable and free software, they can copy the Sticky's memory and try every PIN on their
 own computer, where the limit of 5 tries doesn't count. All PINs, even 8 digits, can be tried in
-minutes. Together with the file on the card, that opens your vault.
-*What helps:* keep the Sticky where you'd keep a house key. If it's stolen, act at once:
-[see below](#if-something-gets-lost). Locking it doesn't help here, and neither does a longer PIN.
-*What's coming:* making your phone half of the key, so the PIN alone is no longer enough.
+minutes. Together with the file on the card, that opens your vault. A longer PIN doesn't help.
+*What helps:* turn on the [Phone Key](#phone-key-your-phone-as-half-of-the-key). The copied memory is
+then useless without your phone: only half of the key is in it. What remains: a thief who has copied
+the Sticky's memory **and** gets near your phone could trick it into answering. So if the Sticky is stolen,
+remove "Sticky Vault" from your phone's Bluetooth settings at once, and
+[do the rest](#if-something-gets-lost).
 
 **2. While it's open, anyone at your desk can use it.**
 They can read your passwords or have them typed.
@@ -198,7 +218,8 @@ No single feature covers everything. Together they cover each other's gaps:
 1. A **long master password** protects the file on the card.
 2. A **PIN that isn't a birthday** stops people who try a few guesses.
 3. **Lock it** when you get up: AI button or face down.
-4. Put the **app on your phone** and keep the phone on you. It catches the times you forget.
+4. Put the **app on your phone**, turn on the **Phone Key**, and keep the phone on you. A stolen Sticky
+   then stays shut, and it locks itself when you forget.
 5. Keep **Auto-Lock** at 30 minutes or less. It catches the days your phone stays on the desk.
 6. Keep the **2FA of your most important accounts** somewhere else. Then an opened vault alone isn't
    enough to get into them.
@@ -207,16 +228,18 @@ No single feature covers everything. Together they cover each other's gaps:
 
 ## If something gets lost
 
-**The Sticky is stolen or lost.** Don't rely on the PIN. Do this the same day:
+**The Sticky is stolen or lost.** First remove "Sticky Vault" from the Bluetooth settings of your phone and
+other devices. With the Phone Key on, the thief is then left with an encrypted file, and you have time.
+Without it, don't rely on the PIN: do this the same day.
 
 1. Open the copy of your KeePass file on your computer. Change your most important passwords first:
    email, bank, and anything that can reset other accounts.
 2. Set up 2FA again for the accounts whose codes were in the vault.
-3. Remove "Sticky Vault" from the Bluetooth settings of your devices.
-4. Change the master password of your KeePass file. This protects new copies, not the stolen one.
+3. Change the master password of your KeePass file. This protects new copies, not the stolen one.
 
-**Your phone is lost.** The app can't unlock anything. Open the Sticky with your PIN, and remove the
-phone on the Connections page (Edit, Forget).
+**Your phone is lost.** With the Phone Key on, open the Sticky with your master password and tap **New PIN**:
+the lost phone is then no longer a key, and you can add a new one. Then remove the phone on the Connections
+page (Edit, Forget). Without the Phone Key, just remove the phone.
 
 **You forgot the PIN.** After 5 wrong tries it asks for the master password, and then you choose a new
 PIN.
@@ -239,7 +262,7 @@ PIN.
 
 ## What's coming
 
-Next is the phone as half of the key. The whole list is in [docs/TODO.md](docs/TODO.md).
+The whole list is in [docs/TODO.md](docs/TODO.md).
 
 ## For developers
 
