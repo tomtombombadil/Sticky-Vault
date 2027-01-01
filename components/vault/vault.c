@@ -3,6 +3,7 @@
 #include "vault.h"
 
 #include <dirent.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,9 @@
 #include "mbedtls/pkcs5.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "pin_stretch.h"
+#include "esp_efuse.h"
+#include "esp_hmac.h"
 
 static const char *TAG = "vault";
 
@@ -28,6 +32,8 @@ static const char *TAG = "vault";
 #define KEY_RECORD    "pin"
 #define KEY_FAILS     "fails"
 #define KEY_KDF_MS    "kdfms"   // Last key derivation time (not secret).
+#define KEY_CHIP      "chipkey" // The chip's key slot this Sticky uses for the PIN, 0 to 5.
+#define PIN_CHECK_MS  500       // How long a PIN check takes with the chip's key.
 #define PBKDF2_ROUNDS 4096
 #define MAX_FILE_SIZE (8u * 1024u * 1024u)
 
@@ -40,9 +46,14 @@ typedef struct {
     uint8_t iv[12];
     uint8_t secret[96];
     uint8_t tag[16];
+    uint8_t rounds[4];  // Version 2 only (little-endian): see pin_stretch.h.
 } pin_record_t;
 
-#define RECORD_VERSION 1
+// Version 2: PBKDF2's result also goes through the chip's own key many times
+// before the HMAC above, so a copy of the flash can't be used to guess the PIN.
+#define RECORD_V1 1
+#define RECORD_V2 2
+#define RECORD_V1_SIZE offsetof(pin_record_t, rounds)
 
 static SemaphoreHandle_t s_mux;
 static kp_db_t s_db;
@@ -233,13 +244,35 @@ static esp_err_t device_key(nvs_handle_t nvs, uint8_t key[32])
     return err;
 }
 
-static esp_err_t wrap_key(nvs_handle_t nvs, const char *pin, const uint8_t salt[16], uint8_t key[32])
+// The chip's key slot for the PIN, or -1. Nothing in the firmware sets one up
+// yet: that is permanent and needs the owner's yes (docs/PRODUCTION.md).
+static int chip_slot(nvs_handle_t nvs)
+{
+    uint8_t slot = 0;
+    if (nvs_get_u8(nvs, KEY_CHIP, &slot) != ESP_OK || slot > 5) return -1;
+    const esp_efuse_block_t block = (esp_efuse_block_t)(EFUSE_BLK_KEY0 + slot);
+    // Only a key for this use that software can't read out.
+    if (esp_efuse_get_key_purpose(block) != ESP_EFUSE_KEY_PURPOSE_HMAC_UP || !esp_efuse_get_key_dis_read(block)) return -1;
+    return slot;
+}
+
+static bool chip_hmac(void *ctx, const uint8_t in[32], uint8_t out[32])
+{
+    return esp_hmac_calculate((hmac_key_id_t)*(const int *)ctx, in, 32, out) == ESP_OK;
+}
+
+// rounds 0: without the chip's key (version 1).
+static esp_err_t wrap_key(nvs_handle_t nvs, const char *pin, const uint8_t salt[16], uint32_t rounds, uint8_t key[32])
 {
     uint8_t dev[32], stretched[32];
     esp_err_t err = device_key(nvs, dev);
     int rc = err == ESP_OK ? mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256, (const uint8_t *)pin, strlen(pin),
                                                             salt, 16, PBKDF2_ROUNDS, 32, stretched)
                            : -1;
+    if (rc == 0 && rounds > 0) {
+        int slot = chip_slot(nvs);
+        if (slot < 0 || !pin_stretch(chip_hmac, &slot, stretched, rounds, stretched)) rc = -1;
+    }
     if (rc == 0) {
         rc = mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), dev, 32, stretched, 32, key);
     }
@@ -266,7 +299,7 @@ static bool have_record(void)
     nvs_handle_t nvs;
     if (nvs_open(NVS_NS, NVS_READONLY, &nvs) != ESP_OK) return false;
     size_t len = 0;
-    bool ok = nvs_get_blob(nvs, KEY_RECORD, NULL, &len) == ESP_OK && len == sizeof(pin_record_t);
+    bool ok = nvs_get_blob(nvs, KEY_RECORD, NULL, &len) == ESP_OK && (len == RECORD_V1_SIZE || len == sizeof(pin_record_t));
     nvs_close(nvs);
     return ok;
 }
@@ -276,11 +309,22 @@ static esp_err_t store_record(const char *pin, const uint8_t secret[96])
     nvs_handle_t nvs;
     esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &nvs);
     if (err != ESP_OK) return err;
-    pin_record_t rec = {.version = RECORD_VERSION};
+    pin_record_t rec = {.version = RECORD_V1};
+    uint32_t rounds = 0;
+    int slot = chip_slot(nvs);
+    if (slot >= 0) {
+        uint8_t x[32] = {0};
+        const int64_t t0 = esp_timer_get_time();
+        if (pin_stretch(chip_hmac, &slot, x, PIN_ROUNDS_MIN, x)) {
+            rounds = pin_rounds_for(PIN_ROUNDS_MIN, (uint64_t)(esp_timer_get_time() - t0), PIN_CHECK_MS);
+            rec.version = RECORD_V2;
+            for (int i = 0; i < 4; i++) rec.rounds[i] = (uint8_t)(rounds >> (8 * i));
+        }
+    }
     esp_fill_random(rec.salt, sizeof rec.salt);
     esp_fill_random(rec.iv, sizeof rec.iv);
     uint8_t key[32];
-    err = wrap_key(nvs, pin, rec.salt, key);
+    err = wrap_key(nvs, pin, rec.salt, rounds, key);
     if (err == ESP_OK) {
         mbedtls_gcm_context gcm;
         mbedtls_gcm_init(&gcm);
@@ -293,7 +337,7 @@ static esp_err_t store_record(const char *pin, const uint8_t secret[96])
         err = rc == 0 ? ESP_OK : ESP_FAIL;
     }
     kdbx_wipe(key, sizeof key);
-    if (err == ESP_OK) err = nvs_set_blob(nvs, KEY_RECORD, &rec, sizeof rec);
+    if (err == ESP_OK) err = nvs_set_blob(nvs, KEY_RECORD, &rec, rec.version == RECORD_V2 ? sizeof rec : RECORD_V1_SIZE);
     if (err == ESP_OK) err = nvs_set_u8(nvs, KEY_FAILS, 0);
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
@@ -370,9 +414,15 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
     if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) return VAULT_PIN_ERASED;
     pin_record_t rec;
     size_t len = sizeof rec;
-    if (nvs_get_blob(nvs, KEY_RECORD, &rec, &len) != ESP_OK || len != sizeof rec || rec.version != RECORD_VERSION) {
+    if (nvs_get_blob(nvs, KEY_RECORD, &rec, &len) != ESP_OK ||
+        !((len == RECORD_V1_SIZE && rec.version == RECORD_V1) || (len == sizeof rec && rec.version == RECORD_V2))) {
         nvs_close(nvs);
         return VAULT_PIN_ERASED;
+    }
+    uint32_t rounds = 0;
+    if (rec.version == RECORD_V2) {
+        for (int i = 0; i < 4; i++) rounds |= (uint32_t)rec.rounds[i] << (8 * i);
+        if (rounds == 0) rounds = 1;  // damaged: refused by pin_stretch, never the way without the chip
     }
     // Count the try before checking it, so pulling the power mid-check
     // doesn't give a free try.
@@ -380,7 +430,7 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
     set_fails(nvs, fails);
 
     uint8_t key[32], secret[96];
-    int rc = wrap_key(nvs, pin, rec.salt, key) == ESP_OK ? 0 : -1;
+    int rc = wrap_key(nvs, pin, rec.salt, rounds, key) == ESP_OK ? 0 : -1;
     if (rc == 0) {
         mbedtls_gcm_context gcm;
         mbedtls_gcm_init(&gcm);

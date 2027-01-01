@@ -68,6 +68,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   (fingerprint) are the same, so the slow KDF runs only after the file
   changed. Until flash encryption is on, someone with the device and
   tools can read NVS - tell Tom before calling it production-ready.
+- The chip's own key for the PIN (Tom, 2027-01-01: yes, as an option, next to
+  unlocking with a phone): `pin_stretch.c`, record version 2. Each PIN guess then
+  has to run on this chip, about 0.5 s each. An 8-digit PIN alone falls to a
+  graphics card within minutes, so never call a longer PIN enough. Setting the
+  key up burns one of the chip's six key slots for good (other firmware still
+  runs): no code does it yet, and never without Tom's yes at that moment. Erasing
+  the PIN after days without use: he isn't sure, don't build it.
+- Security keys (YubiKey; Tom asked 2027-01-01): not on the Sticky's USB port, a
+  CH343 serial bridge that can't be a USB host; native USB (GPIO 19/20) goes to
+  the microphone. Possible through the phone app or the PC page. Not decided.
 - Owner details on the lock screen (v0.9.0): `main/owner.c`, NVS namespace
   `owner`, set over USB from the flasher page; `ui_set_owner()`.
 - An open vault locks (secure sleep) after 5 idle minutes on USB power too;
