@@ -191,6 +191,13 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   key release; every job starts and ends with all keys up. An early tap is
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
+- Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
+  jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
+  hook; without a computer only one tap waits. Queued short jobs get no log
+  line of their own (back-to-back times would tell a password's length).
+- NVS `kbd`: `layout` is the KEYBOARD layout, `gatt` the GATT layout. An
+  unreleased 0.24.0 build mixed them up and set a US Sticky to German: check
+  for a used key before adding one.
 - Key order (`press_key`): Shift (Ctrl...) down, key down, key up, Shift up,
   one report per connection interval, as a precaution for slow apps and remote
   desktops. Tom saw "User Name" arrive as "User name" once in Notepad
