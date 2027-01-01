@@ -164,8 +164,8 @@ Two cases, both look like "it won't connect":
   phone that is only "present": 30-50 ms (or longer), latency 0-4, timeout
   ~2 s (timeout must exceed `(1 + latency) x interval x 2`).
 - Pace typing from the interval actually in use (`conn_itvl` after
-  `BLE_GAP_EVENT_CONN_UPDATE`), and log it - the log line "typed N keys in M
-  ms (link interval I ms)" is how we check on Tom's PC.
+  `BLE_GAP_EVENT_CONN_UPDATE`), and log it - the "typed" log
+  line (a range and the speed, never a short job's length) is how we check on Tom's PC.
 - [test] One radio serves the PC link, the phone link, the nearby scan and
   advertising. A 7.5 ms PC link plus a 30 % duty scan means skipped PC
   connection events. Pause the nearby scan while typing.
@@ -207,6 +207,9 @@ Two cases, both look like "it won't connect":
   every host. A Service Changed indication (`ble_svc_gatt_changed(1,
   0xFFFF)`) helps with moved handles but Windows has been seen to keep an old
   report map anyway.
+- [measured, 2026-12-31] Windows 11 read the battery level once, when pairing,
+  and not on later connections; it needs notifications. Turning them on moved
+  the keyboard's handles by one, hence `GATT_LAYOUT` 2 (pair again).
 - So: freeze the report map. If it must change, say so in the release notes
   ("pair your computers again") and consider a new static address (section
   3) so hosts see a new device.

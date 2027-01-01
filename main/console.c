@@ -6,11 +6,13 @@
 //                                         (files.h)
 //
 // The web flasher page sends these. Only fixed commands are understood,
-// and nothing secret is ever printed.
+// and nothing secret is ever printed. While the Sticky is locked only `time`
+// works, plus sending the first vault (usb_lock.h, files.h).
 #include "console.h"
 #include "files.h"
 #include "log_ring.h"
 #include "owner.h"
+#include "usb_lock.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +50,17 @@ static void handle_line(char *line)
         return;
     }
     if (strcmp(line, "logdump") == 0) {
+        if (!usb_access_open()) {
+            printf("logdump fail " USB_LOCKED_TEXT "\n");
+            fflush(stdout);
+            return;
+        }
         log_ring_dump();
+        return;
+    }
+    if (strncmp(line, "owner", 5) == 0 && !usb_access_open()) {
+        printf("owner fail " USB_LOCKED_TEXT "\n");
+        fflush(stdout);
         return;
     }
     if (owner_handle(line)) return;

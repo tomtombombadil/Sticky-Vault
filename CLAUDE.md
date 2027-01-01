@@ -191,11 +191,26 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   key release; every job starts and ends with all keys up. An early tap is
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
+- Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
+  jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
+  hook; without a computer only one tap waits. Queued short jobs get no log
+  line of their own (back-to-back times would tell a password's length).
+- NVS `kbd`: `layout` is the KEYBOARD layout, `gatt` the GATT layout. An
+  unreleased 0.24.0 build mixed them up and set a US Sticky to German: check
+  for a used key before adding one.
 - Key order (`press_key`): Shift (Ctrl...) down, key down, key up, Shift up,
   one report per connection interval, as a precaution for slow apps and remote
   desktops. Tom saw "User Name" arrive as "User name" once in Notepad
   (2026-12-31); before this change 27 of 27 were right in a plain text box, so
   lost Shift is not proven. Notepad 11 has an Autocorrect setting: check it.
+- Battery level (Tom, 2026-12-31): told when a computer connects, then only
+  when it passes 75, 50, 25, 10 or 5 %; the gauge is read every 10 minutes
+  (`battery_tick`). Windows reads it only when pairing and then relies on
+  notifications (seen on Tom's PC: stuck at 0 %).
+- Anything that moves the GATT handles (a service, characteristic or
+  descriptor added before the keyboard's) breaks saved pairings: raise
+  `GATT_LAYOUT`, so `forget_old_layout` drops them and takes a new address, and
+  tell Tom to pair again. Avoid it.
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
   when they differ. Type notes ("Typed", "No computer connected") go in the
@@ -284,8 +299,17 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   (`app_vault_file_changed()`), refused while an unlock runs (`app_busy()`).
   The page sends a `.kdbx` as `vault.kdbx`.
 - USB is a cable, not a radio: no Wi-Fi / BLE file transfer for the vault.
-  No unlock is needed for file commands (the card itself can be pulled out
-  and read anyway; the file is encrypted).
+- **USB lock (v0.24.0, `main/usb_lock.c`)**: files, `logdump` and `owner` work
+  only while unlocked or in Dev Mode; else "<command> fail Unlock the Sticky
+  first." (the page waits and asks again). Always allowed: `time`, and sending
+  the first `.kdbx` to a card without one. Limits to be honest about: the card
+  can still be pulled out and read (the vault file is encrypted), live log
+  lines still print on the port, and USB flashing / reading the chip's memory
+  is only stopped by flash encryption + Secure Boot.
+- **Dev Mode** (Tom, 2026-12-31: a button, so Claude can work on it): home page
+  key, only while unlocked; USB open while locked, kept across restarts (NVS
+  `devmode`/`start`), 24 hours, shown on the PIN page and lock screen. It never
+  bypasses the PIN. Ask Tom to turn it on before reading the log over COM3.
 - Host-tested: `tools/host_tests/test_files.c` (stubs in `files_stubs/`).
 
 ## Tests
@@ -297,6 +321,9 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   password "correct horse 9!"), plus damaged / cut files and XML fuzzing.
 
 ## Toolchain
+- Outside code is pinned (v0.24.0): GitHub Actions by commit, ESP-IDF and
+  mbedTLS by tag + commit check, and esp-web-tools by SHA-256, served from our
+  own site (`tools/make_site.py`), never from a CDN.
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
 - Building on Windows: git's line-ending conversion makes the LVGL download

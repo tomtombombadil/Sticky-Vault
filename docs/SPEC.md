@@ -84,7 +84,7 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   adds "Property of <name>. Please contact if found: <phone or email>".
   When empty, nothing is shown. (Not secret, so it may sit in plain NVS.)
   Built in v0.9.0: set from the web flasher page ("Owner on the lock
-  screen", USB command `owner <name>\t<contact>`, `owner?` reads them),
+  screen", USB command `owner <name>\t<contact>`, `owner?` reads them; both need an unlocked Sticky or Dev Mode since v0.24.0),
   printable ASCII, 48 characters each, shown under a black rule along the
   bottom of the lock screen.
 - **Bluetooth presence as a second unlock factor**: **taken out in

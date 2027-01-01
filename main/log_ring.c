@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "vault.h"
 #include "freertos/FreeRTOS.h"
 
@@ -91,8 +92,49 @@ static char *copy_out(uint32_t *len)
 
 #define LOG_FILE "log.txt"
 
+// Once (v0.24.0): drops everything logged before, as older versions wrote how
+// many keys they typed - a password's length. Marked done only once the
+// card's copy is gone.
+static void drop_old_log(void)
+{
+    nvs_handle_t nvs;
+    if (nvs_open("log", NVS_READWRITE, &nvs) != ESP_OK) return;
+    uint8_t done = 0;
+    if (nvs_get_u8(nvs, "no_counts", &done) != ESP_OK || done == 0) {
+        portENTER_CRITICAL(&s_mux);
+        memset(s_ring.data, 0, RING_SIZE);
+        s_ring.head = 0;
+        s_ring.used = 0;
+        s_ring.check = RING_MAGIC;
+        portEXIT_CRITICAL(&s_mux);
+        bool saved = false;
+        // Waits as long as it takes: the first screen is being drawn on the same bus.
+        if (vault_card_ready() && bsp_spi_lock(portMAX_DELAY) == ESP_OK) {
+            static const char *const old[] = {"log.txt", "log.part"};
+            bool gone = true;
+            for (int i = 0; i < 2; i++) {
+                char path[300];
+                snprintf(path, sizeof path, "%s/%s/%s", BSP_SD_MOUNT_POINT, VAULT_DIR, old[i]);
+                FILE *f = fopen(path, "rb");
+                if (f == NULL) continue;
+                fclose(f);
+                gone = remove(path) == 0 && gone;
+            }
+            bsp_spi_unlock();
+            saved = gone && nvs_set_u8(nvs, "no_counts", 1) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+        }
+        if (saved) {
+            ESP_LOGI("log", "older log lines cleared");
+        } else {
+            ESP_LOGW("log", "older log lines not cleared from the card: again at the next start");
+        }
+    }
+    nvs_close(nvs);
+}
+
 void log_ring_load_saved(void)
 {
+    drop_old_log();
     if (!s_fresh) return;  // a restart: the ring already holds the earlier lines
     s_fresh = false;
     char *saved = vault_read_text(LOG_FILE, 4 * RING_SIZE);

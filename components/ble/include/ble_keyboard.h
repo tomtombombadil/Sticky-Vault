@@ -50,6 +50,11 @@ typedef struct {
 
 // Starts Bluetooth and advertises to saved computers. Once, after NVS is up.
 esp_err_t ble_keyboard_start(void);
+
+// The battery level (0-100), any time, also before ble_keyboard_start(). A
+// computer hears it when it connects, then only when it passes 75, 50, 25, 10
+// or 5 %.
+void ble_keyboard_set_battery(uint8_t percent);
 void ble_keyboard_status(ble_keyboard_status_t *out);
 
 // Opens (or closes) the pairing window for BLE_KEYBOARD_PAIR_SECONDS.
@@ -67,7 +72,8 @@ esp_err_t ble_keyboard_forget(int index);
 // the saved layout and speed. The text is copied and the copy wiped after
 // typing. ESP_ERR_INVALID_STATE: no secure connection; ESP_ERR_NOT_SUPPORTED:
 // the layout can't type some character (nothing is typed then);
-// ESP_ERR_INVALID_SIZE: still typing the last one.
+// ESP_ERR_INVALID_SIZE: too many waiting. While one is typed up to 7 more wait
+// their turn; they are dropped if the link is lost or on ble_keyboard_cancel().
 esp_err_t ble_keyboard_type(const char *text);
 // Sends key presses as they are (from macro_compile(); a KEY_WAIT_MOD step
 // pauses). Same errors as ble_keyboard_type(). The copy is wiped after.

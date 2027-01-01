@@ -6,24 +6,29 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Everything from outside is pinned to an exact commit: a tag can be moved to
+# other code later. Jobs get read access only, unless they say otherwise.
+permissions:
+  contents: read
+
 jobs:
   host-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Get mbedTLS 3.6 (the version ESP-IDF 5.4 uses)
-        run: git clone --depth 1 -b mbedtls-3.6.2 https://github.com/Mbed-TLS/mbedtls.git /tmp/mbedtls
+        run: git clone --depth 1 -b mbedtls-3.6.2 https://github.com/Mbed-TLS/mbedtls.git /tmp/mbedtls && test "$(git -C /tmp/mbedtls rev-parse HEAD)" = 107ea89daaefb9867ea9121002fbbdf926780e98
       - name: Run the host tests
         run: tools/host_tests/run.sh /tmp/mbedtls
 
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       # ESP-IDF straight from GitHub (no Docker Hub: its anonymous pull
       # limit failed builds with 429 Too Many Requests), tools cached.
       - name: Cache ESP-IDF
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: |
             ~/esp-idf
@@ -35,6 +40,7 @@ jobs:
             git clone --depth 1 -b v5.4.2 --recursive --shallow-submodules \
               https://github.com/espressif/esp-idf.git ~/esp-idf
           fi
+          test "$(git -C ~/esp-idf rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
           ~/esp-idf/install.sh esp32s3
       - name: Build
         run: |
@@ -42,7 +48,7 @@ jobs:
           idf.py build
           cd build && esptool.py --chip esp32s3 merge_bin -o sticky-vault-factory.bin @flash_args
       - name: Keep the firmware
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: sticky-vault-firmware
           path: |
@@ -60,14 +66,14 @@ jobs:
     needs: [host-tests, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: sticky-vault-firmware
           path: fw
       - name: Assemble site
         run: python3 tools/make_site.py --bin fw/sticky-vault-factory.bin --flash-args fw/flash_args --version "$(cat VERSION)" --out _site
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3.0.1
         with:
           path: _site
 
@@ -87,4 +93,4 @@ jobs:
       cancel-in-progress: true
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4.0.5

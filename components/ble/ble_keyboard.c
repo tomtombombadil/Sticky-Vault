@@ -1,8 +1,8 @@
 // Sticky Vault - Bluetooth LE keyboard. See ble_keyboard.h.
 //
 // - The HID database is ESP-IDF's (esp_hidd_dev_init -> NimBLE's
-//   ble_svc_hid). Its attribute layout is unchanged since v0.15, so saved
-//   pairings stay valid.
+//   ble_svc_hid). Changing its attribute layout breaks saved pairings: raise
+//   GATT_LAYOUT then (last: v0.24.0, battery level notifications).
 // - Pairing is the standard keyboard way (Tom, 2026-12-31): the Sticky is
 //   Keyboard Only, so the computer shows a 6-digit code and the owner types it
 //   on the Sticky (LE Secure Connections passkey entry, MITM, bonding). The
@@ -41,11 +41,13 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
+#include "services/bas/ble_svc_bas.h"
 #include "services/gap/ble_svc_gap.h"
 
 static const char *TAG = "ble_kbd";
 
 #define NVS_NS              "kbd"
+#define GATT_LAYOUT         2  // see forget_old_layout
 #define DEVICE_NAME         "Sticky Vault"
 #define APPEARANCE_KEYBOARD 0x03C1
 #define REPORT_ID_KEYBOARD  1
@@ -130,12 +132,23 @@ static int64_t s_fast_adv_until;
 static keymap_t s_layout = KEYMAP_US_ANSI;
 static bool s_slow;
 
-// Typing job.
-static keystroke_t *s_keys;
-static size_t s_nkeys;
-static volatile bool s_cancel;
+// Typing jobs, oldest first; [0] is the one being typed. Every tap clicks, so
+// every tap has to type (Tom, 2026-12-31): quick ones wait their turn here.
+#define JOBS_MAX 8
+typedef struct {
+    keystroke_t *keys;
+    size_t n;
+} job_t;
+static job_t s_job[JOBS_MAX];
+static volatile int s_jobs;
+static volatile bool s_cancel;  // set under the lock: all jobs go
 static TaskHandle_t s_type_task;
 static ble_keyboard_done_cb_t s_done_cb;
+
+// Battery level (ble_keyboard_set_battery).
+static uint16_t s_battery_handle;
+static int s_battery = -1;       // last reading, -1 = none yet
+static int s_battery_told = -1;  // what computers were given
 
 static void lock(void) { xSemaphoreTake(s_mux, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mux); }
@@ -176,14 +189,22 @@ static bool any_unsecured(void)
     return false;
 }
 
-static void wipe_keys_locked(void)
+static void clear_job(const job_t *j)
 {
-    if (s_keys) {
-        volatile uint8_t *p = (volatile uint8_t *)s_keys;
-        for (size_t i = 0; i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;
-        free(s_keys);
-        s_keys = NULL;
-        s_nkeys = 0;
+    volatile uint8_t *p = (volatile uint8_t *)j->keys;
+    for (size_t i = 0; i < j->n * sizeof *j->keys; i++) p[i] = 0;
+}
+
+// Wipes and removes the oldest job, or all of them.
+static void drop_jobs_locked(bool all)
+{
+    while (s_jobs > 0) {
+        clear_job(&s_job[0]);
+        free(s_job[0].keys);
+        memmove(&s_job[0], &s_job[1], (JOBS_MAX - 1) * sizeof s_job[0]);
+        memset(&s_job[JOBS_MAX - 1], 0, sizeof s_job[0]);
+        s_jobs--;
+        if (!all) break;
     }
 }
 
@@ -523,12 +544,52 @@ static int on_passkey(const struct ble_gap_event *event)
     return 0;
 }
 
+// ------------------------------------------------------------- battery ----
+// A computer hears the level when it connects, then only when it passes one
+// of these (Tom, 2026-12-31), up or down.
+static int battery_band(int percent)
+{
+    static const uint8_t marks[] = {75, 50, 25, 10, 5};
+    int band = 0;
+    for (size_t i = 0; i < sizeof marks; i++) band += percent <= marks[i];
+    return band;
+}
+
+// Hands the newest level to the battery service, which notifies the
+// computers that asked for it if it changed.
+static void battery_tell(void)
+{
+    if (s_battery < 0) return;
+    s_battery_told = s_battery;
+    ble_svc_bas_battery_level_set((uint8_t)s_battery);
+}
+
+void ble_keyboard_set_battery(uint8_t percent)
+{
+    s_battery = percent > 100 ? 100 : percent;
+    if (s_started && (s_battery_told < 0 || battery_band(s_battery) != battery_band(s_battery_told))) {
+        ESP_LOGI(TAG, "battery %d%%: telling the computer", s_battery);
+        battery_tell();
+    }
+}
+
+// The computer turned battery notifications on (or the Sticky remembered that
+// it had): Windows shows its old value until it is told, so always send one.
+static void battery_send(uint16_t h)
+{
+    if (s_battery_told < 0) return;
+    const uint8_t level = (uint8_t)s_battery_told;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(&level, sizeof level);
+    if (om != NULL) ble_gatts_notify_custom(h, s_battery_handle, om);  // frees om
+}
+
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
     struct ble_gap_conn_desc desc;
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
+        battery_tell();
         on_connect(event);
         advertise();
         return 0;
@@ -558,11 +619,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE: {
         const uint16_t a = event->subscribe.attr_handle;
-        const char *what = a == s_kbd_handle ? "keyboard" : a == s_media_handle ? "media keys" : "other";
+        const char *what = a == s_kbd_handle ? "keyboard" : a == s_media_handle ? "media keys" :
+                           a == s_battery_handle ? "battery" : "other";
         ESP_LOGI(TAG, "link %u: %s reports %s (%s)", (unsigned)event->subscribe.conn_handle, what,
                  event->subscribe.cur_notify ? "on" : "off",
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE ? "remembered" :
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_WRITE ? "set by the host" : "link ended");
+        if (a == s_battery_handle && event->subscribe.cur_notify) battery_send(event->subscribe.conn_handle);
         if (a == s_kbd_handle) {
             lock();
             link_t *l = find_link(event->subscribe.conn_handle);
@@ -619,9 +682,34 @@ static void hidd_event(void *handler_args, esp_event_base_t base, int32_t id, vo
     if ((esp_hidd_event_t)id == ESP_HIDD_START_EVENT) s_host_synced = true;
 }
 
+// Computers remember where each attribute is. When an update moved them, an
+// old pairing would connect but lose what is typed, so it is forgotten and
+// the Sticky gets a new address: a new device to the computer (which should
+// have its old "Sticky Vault" removed).
+static void forget_old_layout(void)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
+    uint8_t layout = 0;  // key "gatt": "layout" is the keyboard layout
+    if (nvs_get_u8(nvs, "gatt", &layout) != ESP_OK || layout != GATT_LAYOUT) {
+        const int rc = ble_store_clear();
+        const esp_err_t err = nvs_erase_key(nvs, "addr");
+        if (rc == 0 && (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) &&
+            nvs_set_u8(nvs, "gatt", GATT_LAYOUT) == ESP_OK) {
+            nvs_commit(nvs);
+        }
+        ESP_LOGW(TAG, "updated: computers must pair again (%d)", rc);
+    }
+    nvs_close(nvs);
+}
+
 static void host_started(void)
 {
     ble_addr_t all[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    forget_old_layout();
+    static const ble_uuid16_t bas = BLE_UUID16_INIT(0x180F), level = BLE_UUID16_INIT(0x2A19);
+    ble_gatts_find_chr(&bas.u, &level.u, NULL, &s_battery_handle);
+    battery_tell();
     choose_address();
     ESP_LOGI(TAG, "Bluetooth ready: keyboard report at %u, media at %u, %d computer(s) saved",
              (unsigned)s_kbd_handle, (unsigned)s_media_handle, bonded(all, MYNEWT_VAL(BLE_STORE_MAX_BONDS)));
@@ -778,7 +866,7 @@ void ble_keyboard_status(ble_keyboard_status_t *out)
     const int64_t left = s_pair_until - esp_timer_get_time();
     out->pairing_left_s = s_pairing && left > 0 ? (uint16_t)((left + 999999) / 1000000) : 0;
     out->just_paired = s_just_paired;
-    out->typing = s_keys != NULL;
+    out->typing = s_jobs > 0;
     out->pair_refused_recently = !s_pairing && s_refused_at != 0 &&
                                  esp_timer_get_time() - s_refused_at < 10 * 1000000LL;
     unlock();
@@ -990,14 +1078,17 @@ static void done(const char *note)
     if (s_done_cb) s_done_cb(note);
 }
 
-static void finish_job(const char *note)
+// The oldest job is over. After a failure the waiting ones go too: they must
+// not turn up later, when something else may be in front on the computer.
+static void finish_job(bool ok, const char *note)
 {
-    const bool cancelled = s_cancel;
     lock();
-    wipe_keys_locked();
+    const bool cancelled = s_cancel;
+    drop_jobs_locked(cancelled || !ok);
+    const bool more = s_jobs > 0;
     s_cancel = false;
     unlock();
-    if (!cancelled && note) done(note);
+    if (!cancelled && !more) done(note);
 }
 
 // One key as a person presses it: Shift (Ctrl...) down, key down, key up, Shift
@@ -1024,12 +1115,23 @@ static bool press_key(uint16_t h, keystroke_t ks, TickType_t gap)
 // the log is also kept unencrypted on the card). LOG_SHORT_KEYS or fewer: no
 // count, time or number of reports - each of them tells the length - and no
 // line when the job starts either (the time between the two would). Longer
-// jobs (macros, long text): a size range and the speed.
+// jobs (macros, long text): a size range and the speed. A short job that
+// waited in the queue gets no line of its own, as it began when the one before
+// ended: the next job that didn't wait says how many there were.
 #define LOG_SHORT_KEYS 64
 #define LOG_LONG_KEYS  512
 
-static void log_job(size_t keys, uint32_t ms, uint32_t itvl, bool waited)
+static void log_job(size_t keys, uint32_t ms, uint32_t itvl, bool waited, bool queued)
 {
+    static unsigned unlogged;
+    if (queued && keys <= LOG_SHORT_KEYS && !s_stats.failed) {
+        unlogged++;
+        return;
+    }
+    if (!queued && unlogged > 0) {
+        ESP_LOGI(TAG, "before this: %u more typed from the queue", unlogged);
+        unlogged = 0;
+    }
     const char *how = s_stats.failed ? "typing failed" : "typed";
     const char *wait = waited ? ", waited for the computer" : "";
     if (keys <= LOG_SHORT_KEYS) {
@@ -1042,72 +1144,80 @@ static void log_job(size_t keys, uint32_t ms, uint32_t itvl, bool waited)
     }
 }
 
+// Types the oldest job. `queued` = it waited for another one.
+static void run_job(bool queued)
+{
+    const int64_t asked = esp_timer_get_time();
+    uint16_t h = BLE_HS_CONN_HANDLE_NONE;
+    bool waiting_host = false;
+    // A queued job doesn't wait for a reconnect: it is dropped.
+    while (!s_cancel && (h = ready_link(&waiting_host)) == BLE_HS_CONN_HANDLE_NONE && !queued &&
+           esp_timer_get_time() - asked < WAIT_READY_US) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    if (s_cancel) {
+        finish_job(false, NULL);
+        return;
+    }
+    if (h == BLE_HS_CONN_HANDLE_NONE) {
+        // A freshly paired computer that never turned the keyboard on:
+        // try anyway (some hosts subscribe silently).
+        lock();
+        const link_t *l = computer_link();
+        h = l ? l->h : BLE_HS_CONN_HANDLE_NONE;
+        unlock();
+        if (h == BLE_HS_CONN_HANDLE_NONE) {
+            ESP_LOGW(TAG, "typing dropped: no computer connected within 10 s");
+            finish_job(false, "Not typed: no computer connected");
+            return;
+        }
+        ESP_LOGW(TAG, "the computer has not turned the keyboard on yet: typing anyway");
+    }
+    if (s_kbd_handle == 0) {
+        ESP_LOGE(TAG, "typing dropped: the keyboard report was not found in the HID service");
+        finish_job(false, "Not typed: Bluetooth keyboard error");
+        return;
+    }
+    const uint32_t itvl = interval_ms(h);
+    // One report per connection interval; Typing Slow = 60 ms apart.
+    const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
+    memset(&s_stats, 0, sizeof s_stats);
+    const int64_t t0 = esp_timer_get_time();
+    size_t sent = 0;
+    const job_t job = s_job[0];  // stays until finish_job()
+    bool ok = send_keys(h, 0, 0);  // start from all keys up
+    vTaskDelay(gap);
+    for (size_t i = 0; ok && !s_cancel && i < job.n; i++) {
+        const keystroke_t ks = job.keys[i];
+        if (ks.mod == KEY_WAIT_MOD) {
+            vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
+            continue;
+        }
+        if (ks.mod == KEY_MEDIA_MOD) {
+            ok = send_media(h, ks.usage);
+            vTaskDelay(gap);
+            ok = send_media(h, 0) && ok;  // always let go
+        } else {
+            ok = press_key(h, ks, gap);
+        }
+        vTaskDelay(gap);
+        sent++;
+    }
+    if (!ok && link_alive(h)) {
+        send_keys(h, 0, 0);
+        send_media(h, 0);
+    }
+    log_job(sent, (uint32_t)((esp_timer_get_time() - t0) / 1000), itvl, t0 - asked > 100 * 1000, queued);
+    if (s_stats.failed) ESP_LOGW(TAG, "last report error: %d", s_stats.last_error);
+    finish_job(ok, ok ? "Typed" : "Typing stopped: Bluetooth link lost");
+}
+
 static void type_task(void *arg)
 {
     (void)arg;
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        const int64_t asked = esp_timer_get_time();
-        uint16_t h = BLE_HS_CONN_HANDLE_NONE;
-        bool waiting_host = false;
-        while (!s_cancel && (h = ready_link(&waiting_host)) == BLE_HS_CONN_HANDLE_NONE &&
-               esp_timer_get_time() - asked < WAIT_READY_US) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-        }
-        if (s_cancel) {
-            finish_job(NULL);
-            continue;
-        }
-        if (h == BLE_HS_CONN_HANDLE_NONE) {
-            // A freshly paired computer that never turned the keyboard on:
-            // try anyway (some hosts subscribe silently).
-            lock();
-            const link_t *l = computer_link();
-            h = l ? l->h : BLE_HS_CONN_HANDLE_NONE;
-            unlock();
-            if (h == BLE_HS_CONN_HANDLE_NONE) {
-                ESP_LOGW(TAG, "typing dropped: no computer connected within 10 s");
-                finish_job("Not typed: no computer connected");
-                continue;
-            }
-            ESP_LOGW(TAG, "the computer has not turned the keyboard on yet: typing anyway");
-        }
-        if (s_kbd_handle == 0) {
-            ESP_LOGE(TAG, "typing dropped: the keyboard report was not found in the HID service");
-            finish_job("Not typed: Bluetooth keyboard error");
-            continue;
-        }
-        const uint32_t itvl = interval_ms(h);
-        // One report per connection interval; Typing Slow = 60 ms apart.
-        const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
-        memset(&s_stats, 0, sizeof s_stats);
-        const int64_t t0 = esp_timer_get_time();
-        size_t sent = 0;
-        bool ok = send_keys(h, 0, 0);  // start from all keys up
-        vTaskDelay(gap);
-        for (size_t i = 0; ok && !s_cancel && s_keys != NULL && i < s_nkeys; i++) {
-            const keystroke_t ks = s_keys[i];
-            if (ks.mod == KEY_WAIT_MOD) {
-                vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
-                continue;
-            }
-            if (ks.mod == KEY_MEDIA_MOD) {
-                ok = send_media(h, ks.usage);
-                vTaskDelay(gap);
-                ok = send_media(h, 0) && ok;  // always let go
-            } else {
-                ok = press_key(h, ks, gap);
-            }
-            vTaskDelay(gap);
-            sent++;
-        }
-        if (!ok && link_alive(h)) {
-            send_keys(h, 0, 0);
-            send_media(h, 0);
-        }
-        log_job(sent, (uint32_t)((esp_timer_get_time() - t0) / 1000), itvl, t0 - asked > 100 * 1000);
-        if (s_stats.failed) ESP_LOGW(TAG, "last report error: %d", s_stats.last_error);
-        finish_job(ok ? "Typed" : "Typing stopped: Bluetooth link lost");
+        for (bool queued = false; s_jobs > 0; queued = true) run_job(queued);
     }
 }
 
@@ -1134,7 +1244,8 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
     }
     if (count == 0 || count > KEYS_MAX) return ESP_ERR_INVALID_ARG;
     lock();
-    if (s_keys != NULL) {
+    // Without a computer only one tap waits: no pile of text when it connects.
+    if (s_jobs >= JOBS_MAX || (s_jobs > 0 && (s_cancel || !ready))) {
         unlock();
         return ESP_ERR_INVALID_SIZE;
     }
@@ -1143,13 +1254,14 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
         unlock();
         return ESP_ERR_NO_MEM;
     }
-    s_keys = malloc(count * sizeof *s_keys);
-    if (s_keys == NULL) {
+    keystroke_t *copy = malloc(count * sizeof *copy);
+    if (copy == NULL) {
         unlock();
         return ESP_ERR_NO_MEM;
     }
-    memcpy(s_keys, keys, count * sizeof *s_keys);
-    s_nkeys = count;
+    memcpy(copy, keys, count * sizeof *copy);
+    s_job[s_jobs] = (job_t){copy, count};
+    s_jobs++;
     s_cancel = false;
     unlock();
     if (!ready) ESP_LOGI(TAG, "tap: waiting for the computer to connect");
@@ -1179,14 +1291,13 @@ esp_err_t ble_keyboard_type(const char *text)
 void ble_keyboard_cancel(void)
 {
     if (s_mux == NULL) return;
-    s_cancel = true;  // the typing task stops at the next key and wipes its copy
+    lock();
+    s_cancel = s_jobs > 0;  // the typing task stops at the next key and wipes all jobs
+    unlock();
     // Wipe hooks run right before sleep: give the task a moment to let go of
     // the keys and wipe; if it doesn't, clear the copy here anyway.
-    for (int i = 0; i < 20 && s_keys != NULL; i++) vTaskDelay(pdMS_TO_TICKS(10));
+    for (int i = 0; i < 20 && s_jobs > 0; i++) vTaskDelay(pdMS_TO_TICKS(10));
     lock();
-    if (s_keys) {
-        volatile uint8_t *p = (volatile uint8_t *)s_keys;
-        for (size_t i = 0; i < s_nkeys * sizeof *s_keys; i++) p[i] = 0;  // the task may still hold it: clear only
-    }
+    for (int i = 0; i < s_jobs; i++) clear_job(&s_job[i]);  // the task may still hold one: clear only
     unlock();
 }
