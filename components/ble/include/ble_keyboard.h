@@ -88,10 +88,19 @@ void ble_keyboard_on_done(ble_keyboard_done_cb_t cb);
 keymap_t ble_keyboard_layout(void);
 void ble_keyboard_set_layout(keymap_t map);
 
-// Speed: the pause after each key press and release. Normal 15 ms; Slow
-// 60 ms for remote desktops and slow computers.
-bool ble_keyboard_slow(void);
-void ble_keyboard_set_slow(bool slow);
+// Typing speed. A character is two key reports; the computer listens once per
+// connection interval (usually 15 ms). Normal sends one report each time, Fast
+// two, Fastest four; Slow one every 60 ms, for remote desktops and slow apps.
+typedef enum {
+    BLE_SPEED_SLOW = 0,  // about 8 characters a second
+    BLE_SPEED_NORMAL,    // 33
+    BLE_SPEED_FAST,      // 65
+    BLE_SPEED_FASTEST,   // 130
+    BLE_SPEED_COUNT,
+} ble_speed_t;
+ble_speed_t ble_keyboard_speed(void);
+void ble_keyboard_set_speed(ble_speed_t speed);
+const char *ble_keyboard_speed_name(ble_speed_t speed);
 
 #ifdef __cplusplus
 }

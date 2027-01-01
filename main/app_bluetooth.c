@@ -112,7 +112,9 @@ static void fill_view(ui_bluetooth_view_t *v)
     // Fixed keys: each always does the same thing (Tom, 2026-12-17).
     v->key[0] = "Pair with\nComputer";
     v->key[1] = s_layout_key;
-    v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
+    static char speed_key[24];
+    snprintf(speed_key, sizeof speed_key, "Typing\n%s", ble_keyboard_speed_name(ble_keyboard_speed()));
+    v->key[2] = speed_key;
 }
 
 // ------------------------------------------------------------ pairing ---
@@ -268,14 +270,39 @@ static void forget(size_t index)
     ble_keyboard_forget((int)index);
 }
 
-static void next_layout(void)
+// Menus, not keys that step through the choices (Tom, 2026-12-31).
+static void show_again(void)
 {
-    ble_keyboard_set_layout((keymap_t)((ble_keyboard_layout() + 1) % KEYMAP_COUNT));
+    app_bluetooth_show(s_back);
 }
 
-static void toggle_speed(void)
+static void pick_layout(size_t index)
 {
-    ble_keyboard_set_slow(!ble_keyboard_slow());
+    ble_keyboard_set_layout((keymap_t)index);
+    show_again();
+}
+
+static void choose_layout(void)
+{
+    const char *labels[KEYMAP_COUNT];
+    for (int i = 0; i < KEYMAP_COUNT; i++) labels[i] = keymap_name((keymap_t)i);
+    ui_choice_screen_show("The Computer's Keyboard", labels, KEYMAP_COUNT, (size_t)ble_keyboard_layout(),
+                          pick_layout, show_again);
+}
+
+static void pick_speed(size_t index)
+{
+    ble_keyboard_set_speed((ble_speed_t)index);
+    show_again();
+}
+
+static void choose_speed(void)
+{
+    // About how many characters a second, at the usual 15 ms interval.
+    static const char *const labels[BLE_SPEED_COUNT] = {"Slow\n8 / sec", "Normal\n33 / sec", "Fast\n65 / sec",
+                                                        "Fastest\n130 / sec"};
+    ui_choice_screen_show("Typing Speed", labels, BLE_SPEED_COUNT, (size_t)ble_keyboard_speed(), pick_speed,
+                          show_again);
 }
 
 static void back(void)
@@ -289,7 +316,7 @@ void app_bluetooth_show(ui_button_cb_t on_back)
     static const ui_bluetooth_actions_t actions = {
         .title = "Bluetooth",
         .view = fill_view,
-        .key = {pair_computer, next_layout, toggle_speed},
+        .key = {pair_computer, choose_layout, choose_speed},
         .forget = forget,
         .rename = rename_host,
         .back_label = "Home",

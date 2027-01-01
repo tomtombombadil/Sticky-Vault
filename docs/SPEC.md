@@ -39,8 +39,8 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   typed only over a bonded, encrypted, authenticated link; a link that isn't
   secure within 20 s is dropped. One computer connected at a time (the one
   that reconnects first). Layouts US, UK, German, French (dead keys typed as
-  dead key + Space); Normal (one connection interval per key, the
-  computer asked for 7.5-15 ms - v0.18.2) or Slow (60 ms) key timing.
+  dead key + Space); typing speed Slow / Normal / Fast / Fastest
+  from a menu (v0.24.2; about 8 / 33 / 65 / 130 characters a second).
 - Keyboard layouts US-ANSI, UK-ISO, DE-QWERTZ (FR-AZERTY suggested too), and
   a settable delay between keys for slow remote sessions.
 - One-tap auto-type (`Username` Tab `Password` Enter), live TOTP typing,

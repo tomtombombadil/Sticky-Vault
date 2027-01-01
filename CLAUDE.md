@@ -191,6 +191,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   key release; every job starts and ends with all keys up. An early tap is
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
+- Typing speed (v0.24.2; Tom: a setting to match what the PC can handle): a
+  menu on the Bluetooth page, NVS `speed`: Slow 60 ms a report, Normal 1 / Fast
+  2 / Fastest 4 reports per connection interval. The order of the reports never
+  changes. Default Normal; the log says which at start.
 - Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log

@@ -325,6 +325,9 @@ int main(int argc, char **argv)
     static const char *const lengths[] = {"16", "20", "24", "32", "40", "48", "64", "80", "96", "128", "192", "256"};
     ui_choice_screen_show("Password Length", lengths, 12, 1, on_select, on_button);
     shot(dir, "generator_lengths");
+    static const char *const speeds[] = {"Slow\n8 / sec", "Normal\n33 / sec", "Fast\n65 / sec", "Fastest\n130 / sec"};
+    ui_choice_screen_show("Typing Speed", speeds, 4, 1, on_select, on_button);
+    shot(dir, "typing_speed");
 
     ui_lock_screen_preview();
     shot(dir, "lock");
