@@ -55,6 +55,7 @@ public final class LinkService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private BluetoothGatt gatt;
+    private boolean sayingReady;  // the message on its way is "ready", not an answer
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -215,6 +216,11 @@ public final class LinkService extends Service {
         @Override
         public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
             say(status == BluetoothGatt.GATT_SUCCESS ? "Connected" : "Set-up failed (" + status + ")");
+            if (status != BluetoothGatt.GATT_SUCCESS) return;
+            main.post(() -> {
+                sayingReady = true;
+                send(g, d.getCharacteristic().getService().getCharacteristic(ANSWER), new byte[] {1}, 0);
+            });
         }
 
         // Android 12 and older.
@@ -231,15 +237,27 @@ public final class LinkService extends Service {
         private void answer(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
             if (!ASK.equals(c.getUuid())) return;
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
-            if (back == null) return;
-            back.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-            back.setValue(value);
-            g.writeCharacteristic(back);
+            main.post(() -> send(g, back, value, 0));
+        }
+
+        /** Android takes one message at a time: busy with the one before, try again shortly. */
+        private void send(BluetoothGatt g, BluetoothGattCharacteristic to, byte[] value, int tries) {
+            if (g != gatt || to == null) return;
+            to.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            to.setValue(value);
+            if (g.writeCharacteristic(to)) return;
+            if (tries < 100) main.postDelayed(() -> send(g, to, value, tries + 1), 20);
+            else note("Android did not send the answer");
         }
 
         @Override
         public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             main.post(() -> {
+                if (sayingReady) {
+                    sayingReady = false;
+                    if (status != BluetoothGatt.GATT_SUCCESS) note("Saying ready failed (" + status + ")");
+                    return;
+                }
                 if (status == BluetoothGatt.GATT_SUCCESS) answers++;
                 note(status == BluetoothGatt.GATT_SUCCESS ? "Answered the Sticky" : "Answer failed (" + status + ")");
             });

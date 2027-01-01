@@ -97,6 +97,7 @@ typedef struct {
     ble_addr_t peer;       // ...its identity address
     bool computer;         // ...the chosen device: may be typed to
     bool closing;          // ...another one: asked to disconnect
+    int64_t told;          // ...when it was told about a new service (see tell_services)
     bool app;              // ...it runs the Sticky Vault app: stays connected
     bool fresh;            // ...paired on this link just now
     bool kbd_on;           // the host turned the keyboard report on (or it was restored)
@@ -775,7 +776,8 @@ static void battery_send(uint16_t h)
 
 // ------------------------------------------- the app's service (a test) ----
 // Measures how fast and how reliably a phone answers (docs/SPEC.md, step 2).
-// "ask" notifies 16 random bytes, the app writes them back to "answer". Only
+// The app writes one byte 1 to "answer" when it listens; "ask" then notifies 16
+// random bytes, which it writes back to "answer". Only
 // over a paired, code-checked, encrypted link. Nothing is unlocked by it.
 // Registered after the keyboard's services, so their handles don't move.
 // 5f7a0001-6c1e-4b0e-9a55-53746963 6b79: service, ...0002 ask, ...0003 answer.
@@ -799,6 +801,8 @@ static void app_ask(uint16_t h)
     if (om != NULL) ble_gatts_notify_custom(h, s_ask_handle, om);
 }
 
+static void app_ready(uint16_t h);
+
 static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr;
@@ -806,7 +810,12 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
     uint8_t got[16];
     uint16_t len = 0;
-    if (ble_hs_mbuf_to_flat(ctxt->om, got, sizeof got, &len) != 0 || len != sizeof got) {
+    const int rc = ble_hs_mbuf_to_flat(ctxt->om, got, sizeof got, &len);
+    if (rc == 0 && len == 1 && got[0] == 1) {  // "ready": the app listens now
+        app_ready(h);
+        return 0;
+    }
+    if (rc != 0 || len != sizeof got) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
     const int64_t now = esp_timer_get_time();
@@ -859,7 +868,8 @@ void ble_app_test_reset(void)
     save_apps();
 }
 
-// The app turned "ask" on: remember its device and ask at once.
+// The app says it is ready, at every connection (a remembered switch comes back on
+// before the app listens, so that is no sign): remember its device and ask at once.
 static void app_ready(uint16_t h)
 {
     lock();
@@ -973,7 +983,28 @@ static void tell_services(uint16_t h)
         const int rc = ble_gatts_indicate_custom(h, s_changed_handle, om);
         ESP_LOGI(TAG, "link %u: told about the new service, handles %u to %u (%d)", (unsigned)h,
                  (unsigned)s_app_svc_handle, (unsigned)last, rc);
+        lock();
+        link_t *l = find_link(h);
+        if (l != NULL && rc == 0) l->told = esp_timer_get_time();
+        unlock();
     }
+}
+
+// NimBLE reports a confirmation only with its client code built in (it is not):
+// a device whose link is still up 3 s later has it.
+static void told_tick(int64_t now)
+{
+    uint16_t h = BLE_HS_CONN_HANDLE_NONE;
+    lock();
+    for (int i = 0; i < LINKS_MAX; i++) {
+        link_t *l = &s_link[i];
+        if (l->h == BLE_HS_CONN_HANDLE_NONE || l->told == 0 || now - l->told < 3000000) continue;
+        l->told = 0;
+        h = l->h;
+        break;
+    }
+    unlock();
+    if (h != BLE_HS_CONN_HANDLE_NONE) knows_services(h, true);
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg)
@@ -1023,7 +1054,6 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             if (event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE) tell_services(event->subscribe.conn_handle);
             else knows_services(event->subscribe.conn_handle, true);
         }
-        if (a == s_ask_handle && event->subscribe.cur_notify) app_ready(event->subscribe.conn_handle);
         if (a == s_battery_handle && event->subscribe.cur_notify) battery_send(event->subscribe.conn_handle);
         if (a == s_kbd_handle) {
             lock();
@@ -1033,13 +1063,6 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     }
-    case BLE_GAP_EVENT_NOTIFY_TX:
-        if (event->notify_tx.indication && event->notify_tx.attr_handle == s_changed_handle &&
-            event->notify_tx.status == BLE_HS_EDONE) {
-            ESP_LOGI(TAG, "link %u: knows the new service", (unsigned)event->notify_tx.conn_handle);
-            knows_services(event->notify_tx.conn_handle, true);
-        }
-        return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         // A saved device pairs again (it forgot the Sticky): only in the window.
         if (!s_pairing) s_refused_at = esp_timer_get_time();
@@ -1201,6 +1224,7 @@ static void tick(void)
         ble_gap_terminate(drop[i], BLE_ERR_AUTH_FAIL);
     }
     if (!s_pairing) close_others();
+    told_tick(now);
     app_tick(now);
     tune_links(now);
     advertise();
