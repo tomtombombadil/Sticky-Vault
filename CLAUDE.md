@@ -198,8 +198,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - NVS `kbd`: `layout` is the KEYBOARD layout, `gatt` the GATT layout. An
   unreleased 0.24.0 build mixed them up and set a US Sticky to German: check
   for a used key before adding one.
-- Key order (`press_key`): Shift (Ctrl...) down, key down, key up, Shift up,
-  one report per connection interval, as a precaution for slow apps and remote
+- Key order (`press_key`, v0.24.1): each key is two reports, one per connection
+  interval: its Shift (Ctrl...) alone, which also releases the key before, then
+  the key. Shift is down a full interval before its key; capitals cost no extra
+  time (Tom: generated passwords typed too slowly). Done as a precaution for slow apps and remote
   desktops. Tom saw "User Name" arrive as "User name" once in Notepad
   (2026-12-31); before this change 27 of 27 were right in a plain text box, so
   lost Shift is not proven. Notepad 11 has an Autocorrect setting: check it.
@@ -256,8 +258,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Later (planned): editing the keys over Bluetooth, without the cable.
 
 ## New Password (v0.13.0)
-- Home tile "New Password" (`main/app_generator.c`): 16 / 20 / 24 / 32
-  characters from the hardware RNG (rejection sampling, at least one lower,
+- Home tile "New Password" (`main/app_generator.c`): 16 to 256
+  characters (Tom, 2026-12-31: 32 was too short, and a key that steps through
+  the lengths is poor: it opens a menu, `ui_choice_screen_show`; the choice is
+  kept in NVS) from the hardware RNG (rejection sampling, at least one lower,
   upper, digit, symbol), no look-alikes (0 O o 1 l I |), symbols every layout
   types. Shown big, typed with Type It. Nothing saved (the vault is read
   only); wiped on leaving and by the wipe hook.

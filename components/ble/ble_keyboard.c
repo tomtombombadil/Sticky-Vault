@@ -1091,24 +1091,18 @@ static void finish_job(bool ok, const char *note)
     if (!cancelled && !more) done(note);
 }
 
-// One key as a person presses it: Shift (Ctrl...) down, key down, key up, Shift
-// up, each in its own connection interval. Press and release used to go out
-// together, so Shift could be up again before the computer looked at it.
-// Everything is let go even after a failed report.
+// One key in two reports, each in its own connection interval: its Shift
+// (Ctrl...) down with no key, which also lets the key before go, then the key.
+// So Shift is always down a full interval before its key and stays until the
+// key is up, and a capital takes no longer than a small letter. The caller
+// lets everything go after the last key.
 static bool press_key(uint16_t h, keystroke_t ks, TickType_t gap)
 {
-    bool ok = true;
-    if (ks.mod != 0) {
-        ok = send_keys(h, ks.mod, 0);
-        vTaskDelay(gap);
-    }
+    bool ok = send_keys(h, ks.mod, 0);
+    vTaskDelay(gap);
     ok = ok && send_keys(h, ks.mod, ks.usage);
     vTaskDelay(gap);
-    if (ks.mod != 0) {
-        ok = send_keys(h, ks.mod, 0) && ok;
-        vTaskDelay(gap);
-    }
-    return send_keys(h, 0, 0) && ok;
+    return ok;
 }
 
 // How a job went, without giving a password's length away (Tom, 2026-12-31;
@@ -1186,9 +1180,16 @@ static void run_job(bool queued)
     size_t sent = 0;
     const job_t job = s_job[0];  // stays until finish_job()
     bool ok = send_keys(h, 0, 0);  // start from all keys up
+    bool held = false;             // the last key is still down
     vTaskDelay(gap);
     for (size_t i = 0; ok && !s_cancel && i < job.n; i++) {
         const keystroke_t ks = job.keys[i];
+        if (held && (ks.mod == KEY_WAIT_MOD || ks.mod == KEY_MEDIA_MOD)) {
+            ok = send_keys(h, 0, 0);
+            vTaskDelay(gap);
+            held = false;
+            if (!ok) break;
+        }
         if (ks.mod == KEY_WAIT_MOD) {
             vTaskDelay(pdMS_TO_TICKS(10 * (uint32_t)ks.usage));
             continue;
@@ -1197,15 +1198,18 @@ static void run_job(bool queued)
             ok = send_media(h, ks.usage);
             vTaskDelay(gap);
             ok = send_media(h, 0) && ok;  // always let go
+            vTaskDelay(gap);
         } else {
             ok = press_key(h, ks, gap);
+            held = true;
         }
-        vTaskDelay(gap);
         sent++;
     }
-    if (!ok && link_alive(h)) {
-        send_keys(h, 0, 0);
-        send_media(h, 0);
+    // Every key up, also after a failure or a cancel.
+    if (link_alive(h)) {
+        ok = send_keys(h, 0, 0) && ok;
+        if (!ok) send_media(h, 0);
+        vTaskDelay(gap);
     }
     log_job(sent, (uint32_t)((esp_timer_get_time() - t0) / 1000), itvl, t0 - asked > 100 * 1000, queued);
     if (s_stats.failed) ESP_LOGW(TAG, "last report error: %d", s_stats.last_error);

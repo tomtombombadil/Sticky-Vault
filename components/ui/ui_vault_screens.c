@@ -397,7 +397,20 @@ void ui_list_screen_show(const char *title, size_t count, size_t show_index, ui_
 
 // ---------------------------------------------------------- entry page -----
 
+// The biggest of `fonts` (biggest first) in which `text` fits w x h.
+static const lv_font_t *fit_font(const char *text, lv_coord_t w, lv_coord_t h, const lv_font_t *const *fonts,
+                                 size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        lv_point_t size;
+        lv_text_get_size(&size, text, fonts[i], 0, 0, w, LV_TEXT_FLAG_NONE);
+        if (size.y <= h) return fonts[i];
+    }
+    return fonts[count - 1];
+}
+
 static struct {
+    lv_coord_t password_y, body_y;  // the password's place; where a long one may start
     lv_obj_t *password;
     lv_obj_t *show_label;
     lv_obj_t *note;
@@ -422,7 +435,22 @@ static void view_show_event(lv_event_t *e)
     (void)e;
     s_view.shown = !s_view.shown;
     wipe_password_label();
-    lv_label_set_text(s_view.password, s_view.shown ? s_view.secret : HIDDEN_DOTS);
+    if (s_view.password == NULL) return;
+    // One that needs more than its one line covers the other fields (white
+    // behind it) for as long as it is shown.
+    static const lv_font_t *const fonts[] = {&lv_font_montserrat_28, &lv_font_montserrat_20};
+    lv_obj_t *label = s_view.password;
+    const lv_coord_t w = lv_obj_get_width(label);
+    const bool big = s_view.shown && fit_font(s_view.secret, w, lv_font_get_line_height(fonts[0]), fonts, 2) != fonts[0];
+    const lv_coord_t room = ui_landscape() ? lv_display_get_vertical_resolution(NULL) - s_view.body_y - 16
+                                           : lv_display_get_vertical_resolution(NULL) / 2 - s_view.body_y;
+    lv_obj_set_style_text_font(label, big ? fit_font(s_view.secret, w, room, fonts, 2) : fonts[0], 0);
+    lv_obj_set_style_bg_color(label, ui_grey(UI_WHITE), 0);
+    lv_obj_set_style_bg_opa(label, big ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_y(label, big ? s_view.body_y : s_view.password_y);
+    lv_obj_set_height(label, big ? room : LV_SIZE_CONTENT);
+    if (big) lv_obj_move_foreground(label);
+    lv_label_set_text(label, s_view.shown ? s_view.secret : HIDDEN_DOTS);
     lv_label_set_text(s_view.show_label, s_view.shown ? "Hide\nPassword" : "Show\nPassword");
 }
 
@@ -496,8 +524,10 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
     lv_coord_t y = top + 12 + lv_obj_get_height(title) + 10;
     ui_box(scr, pad, y, col_w, 8, UI_LIGHT_GREY, 0);
     y += 22;
+    s_view.body_y = y;
 
     const char *password = entry->password[0] ? HIDDEN_DOTS : "(none)";
+    s_view.password_y = y + 26;
     y = field(scr, pad, y, col_w, "Password", password, &s_view.password);
     if (entry->username[0]) y = field(scr, pad, y, col_w, "Username", entry->username, NULL);
     if (entry->url[0] && (wide || y < grid_y - 60)) y = field(scr, pad, y, col_w, "Website", entry->url, NULL);
@@ -538,6 +568,40 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
     ui_show(scr);
 }
 
+// ------------------------------------------------------------- a menu -----
+
+static ui_index_cb_t s_choice_pick;
+
+static void choice_event(lv_event_t *e)
+{
+    if (s_choice_pick != NULL) s_choice_pick((size_t)(intptr_t)lv_event_get_user_data(e));
+}
+
+void ui_choice_screen_show(const char *title, const char *const *labels, size_t count, size_t selected,
+                           ui_index_cb_t on_pick, ui_button_cb_t on_back)
+{
+    s_choice_pick = on_pick;
+    lv_coord_t top;
+    lv_obj_t *scr = ui_new_screen(title, &top);
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
+    const lv_coord_t pad = 16, gap = 12, back_h = ui_landscape() ? 72 : 88;
+    const lv_coord_t cols = ui_landscape() ? 4 : 3, rows = ui_landscape() ? 3 : 4;
+    const lv_coord_t key_w = (w - 2 * pad - (cols - 1) * gap) / cols;
+    const lv_coord_t key_h = (h - top - 2 * pad - back_h - rows * gap) / rows;
+    for (size_t i = 0; i < count && i < (size_t)(cols * rows); i++) {
+        lv_obj_t *key = ui_tile(scr, labels[i], &lv_font_montserrat_28, i == selected, choice_event,
+                                (void *)(intptr_t)i);
+        lv_obj_set_size(key, key_w, key_h);
+        lv_obj_set_pos(key, pad + (lv_coord_t)i % cols * (key_w + gap),
+                       top + pad + (lv_coord_t)i / cols * (key_h + gap));
+    }
+    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
+    lv_obj_set_size(back, w - 2 * pad, back_h);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    ui_show(scr);
+}
+
 // ------------------------------------------------------ generator page -----
 // A new random password in big type (made by the app), with keys:
 // [New One] [Length N] [Type It] [Home]. The label holding it is wiped when
@@ -547,7 +611,15 @@ static struct {
     lv_obj_t *text;
     lv_obj_t *length;
     lv_obj_t *note;
+    lv_coord_t text_w, text_h;  // room for the password
 } s_gen;
+
+// Long ones in smaller type, so the whole password is always seen.
+static const lv_font_t *gen_font(const char *password)
+{
+    static const lv_font_t *const fonts[] = {&lv_font_montserrat_48, &lv_font_montserrat_28, &lv_font_montserrat_20};
+    return fit_font(password, s_gen.text_w, s_gen.text_h, fonts, 3);
+}
 
 static void gen_wipe_label(void)
 {
@@ -569,6 +641,7 @@ void ui_generator_screen_update(const char *password, const char *length_label)
 {
     if (s_gen.text == NULL || !lv_obj_is_valid(s_gen.text)) return;
     gen_wipe_label();
+    lv_obj_set_style_text_font(s_gen.text, gen_font(password), 0);
     lv_label_set_text(s_gen.text, password);
     lv_label_set_text(s_gen.length, length_label);
     lv_label_set_text(s_gen.note, "");
@@ -603,9 +676,11 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
     lv_obj_t *inner = ui_box(frame, 4, 4, w - 2 * pad - 8, box_h - 8, UI_WHITE, 12);
     lv_obj_set_clickable(frame, false);
     lv_obj_set_clickable(inner, false);
-    s_gen.text = ui_text(inner, password, &lv_font_montserrat_48);
+    s_gen.text_w = w - 2 * pad - 40;
+    s_gen.text_h = box_h - 8 - 12;
+    s_gen.text = ui_text(inner, password, gen_font(password));
     lv_label_set_long_mode(s_gen.text, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_width(s_gen.text, w - 2 * pad - 40);
+    lv_obj_set_width(s_gen.text, s_gen.text_w);
     lv_obj_set_style_text_align(s_gen.text, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(s_gen.text);
 
@@ -615,7 +690,7 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
         bool filled;
     } keys[4] = {
         {"New One", actions->regenerate, false},
-        {length_label, actions->next_length, false},
+        {length_label, actions->choose_length, false},
         {"Type It", actions->type, false},
         {"Home", actions->on_back, true},
     };
