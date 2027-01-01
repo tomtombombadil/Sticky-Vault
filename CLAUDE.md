@@ -143,7 +143,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   until let go.
 - PC preview (Claude's side, Linux): `tools/preview/build.sh
   managed_components/lvgl <out>` renders the screens with the same rules.
-  Re-render and look after any screen change.
+  Re-render and look after any screen change. On Windows it also works without
+  Linux: compile the same files with `python -m ziglang cc` (pip package ziglang
+  in a scratch venv; link bcrypt and ws2_32).
 
 ## Bluetooth keyboard (v0.8.0, pairing v0.23.0)
 - **The PC used for the hardware tests of v0.15 - v0.22 (2026-12-16 to 19)
@@ -174,7 +176,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   refused and advertising stops, and the window closes after that one
   pairing whatever the outcome. A pairing without a code is deleted. Text is
   typed only over a bonded + encrypted + authenticated link; an unsecured
-  link is dropped after 20 s. Max 3 computers (oldest dropped). The typed
+  link is dropped after 20 s. Max 8 devices (oldest dropped). The typed
   copy is wiped after typing and by the wipe hook; never log what is typed,
   nor a pairing code. Nor how many keys a short job had (Tom, 2026-12-31): 64 or
   fewer logs no count, time or report number, and no start line (`log_job`);
@@ -185,13 +187,23 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   breaks saved pairings.
 - Key reports are notified by us (`ble_gatts_notify_custom`) to the
   computer's own link. Never `esp_hidd_dev_input_set()`: esp_hid tracks only
-  the last link. Two links (`LINKS_MAX`): a computer stays connected while
-  another pairs. `CONFIG_BT_CTRL_BLE_MAX_ACT` and
+  the last link. Four links (`LINKS_MAX`): the chosen device stays connected
+  while another pairs. `CONFIG_BT_CTRL_BLE_MAX_ACT` and
   `CONFIG_BT_NIMBLE_MAX_CONNECTIONS` must stay EQUAL (a NimBLE table is
   indexed by connection handle; v0.18.1 crashed).
 - Advertising: none while a link is securing or a code is wanted; with a
   computer connected only in the pairing window. Discoverable only in the
   window.
+- **Connections page, one chosen device (v0.25.0, Tom 2026-12-31: the Sticky in
+  his pocket types on his PC, phone or tablet)**: the owner taps the saved device
+  to type to (`ble_keyboard_choose`, NVS `kbd`/`target`); only that link counts
+  (`computer_link`), the others are disconnected, and outside the pairing window
+  the radio's accept list holds only it. Never "whoever connected last", never
+  switch by itself; a newly paired device is chosen. Forgetting the chosen one
+  leaves none chosen. In the pairing window other saved devices may connect but
+  are never typed to. Its name is a key in the title bar of every page that types
+  (`app_typing_page`, `ui_set_target_key`): a tap opens Connections, Back returns.
+  Tested on his PC: away at once, back in about 0.1 s, nothing arrives meanwhile.
 - Forget: `ble_gap_unpair` refuses while advertising, so advertising is
   stopped around it.
 - Typing: ready when the computer turned the keyboard report on (SUBSCRIBE,
@@ -230,16 +242,16 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   tell Tom to pair again. Avoid it.
 - The UI stays Bluetooth-free: `ui_bluetooth_screen.c` shows a view the app
   fills (`main/app_bluetooth.c`), polled twice a second, labels changed only
-  when they differ. Type notes ("Typed", "No computer connected") go in the
+  when they differ. Type notes ("Typed", "No device chosen") go in the
   title bar (`ui_bar_note`).
-- Device names (v0.15.2, Tom: "Work PC"...): tap a saved
-  device's row to name it (our key grid, 20 characters, printable ASCII).
+- Device names (v0.15.2, Tom: "Work PC"...): Edit beside a saved device, then
+  Rename (our key grid, 20 characters, printable ASCII) or Forget.
   NVS namespace `btnames`, key = the address as 12 hex digits; removed on
   Forget; shown instead of "Device N (...AC:2D)" and in "Connected to ...".
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
-- Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
+- Typing Settings (v0.24.2, Tom 2026-12-31; Connections page, NVS `typing`):
   speed, what to press after a user name (Tab / Enter / Nothing), after a
   password (Enter / Nothing; also New Password's Type It) and after a 2FA code
   (Tab / Enter / Nothing). Defaults Tab, Enter, Nothing. Login types exactly user name + key + password + key:

@@ -756,7 +756,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             ble_store_util_delete_peer(&desc.peer_id_addr);
             return BLE_GAP_REPEAT_PAIRING_RETRY;
         }
-        ESP_LOGW(TAG, "a saved device tried to pair again outside pairing mode: refused (open Pair with Computer)");
+        ESP_LOGW(TAG, "a saved device tried to pair again outside pairing mode: refused (open Pair New Device)");
         return BLE_GAP_REPEAT_PAIRING_IGNORE;
     default:
         return 0;

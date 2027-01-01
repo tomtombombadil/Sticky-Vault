@@ -1,10 +1,10 @@
-// Sticky Vault - the Bluetooth page and typing (app_bluetooth.c).
+// Sticky Vault - the Connections page and typing (app_bluetooth.c).
 #pragma once
 
 #include "esp_err.h"
 #include "ui_screens.h"
 
-// The Bluetooth page; on_back leaves it (an open pairing window closes).
+// The Connections page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
 
 // A page that types is about to be shown; `show` shows it again, after a look at

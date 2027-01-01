@@ -130,6 +130,12 @@ Two cases, both look like "it won't connect":
 - Don't advertise while a link is still pairing / securing (v0.17 broke
   Windows pairing that way) - keep.
 - Advertising while a PC is connected: only in the pairing window.
+- [measured, v0.25.0] With several saved devices the accept list
+  (`ble_gap_wl_set` with the chosen device's identity address,
+  `BLE_HCI_ADV_FILT_CONN`) keeps the others from connecting: Windows 11 stayed
+  away for 20 s and was back within 0.2 s of being chosen. The list can't change
+  while advertising. [test] A phone uses rotating addresses, which the controller
+  resolves with the bonded IRK before looking at the list; not yet tried with one.
 
 ## 6. Typing: when is the PC really listening?
 
@@ -179,7 +185,7 @@ Two cases, both look like "it won't connect":
   today; each controller activity costs ~830 bytes) and limit real links in
   our code (`LINKS_MAX`). IDF's Kconfig help says the two must be set
   together.
-- [source] `CONFIG_BT_NIMBLE_MAX_CCCDS` must cover every bonded host's
+- [source] `CONFIG_BT_NIMBLE_MAX_CCCDS` (64 since v0.25.0) must cover every bonded host's
   subscriptions (~5 each for our HID map); when the store is full the
   round-robin status callback deletes the **oldest bond**, which may be the
   phone. 48 is enough for 7 bonds.

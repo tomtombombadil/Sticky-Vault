@@ -113,6 +113,38 @@ fuel gauge, buzzer, 3 buttons) that makes it an all-in-one:
   Phones are listened for ("Add a Phone"); a phone added with Connect
   Phone becomes a listened-for one at the first start.
 
+## Phone app and unlocking with a device (Tom, 2026-12-31: "Go ahead")
+
+The Sticky goes in a pocket and types long passwords on any device; a phone makes
+it safer and gets 2FA codes onto it. In this order:
+
+1. **Connections page** (v0.25.0): pick which paired device is typed to.
+2. **Test app** for Android (his phone: Pixel 10a; also his Android tablet): only
+   answers the Sticky. To measure: how fast and how reliably it answers with the
+   phone locked and the app closed, also after hours; the PC staying connected and
+   typing meanwhile.
+3. **Unlock with a device**: each phone / tablet holds its own half of a key, kept
+   in its hardware key store; the vault key is wrapped once per device with PIN +
+   that half, so reading the Sticky's flash no longer allows guessing the PIN. Any
+   one enrolled device + the PIN opens it. The half changes after each unlock.
+   Devices are added only while unlocked and removed one by one. The master
+   password always works without any. Optional. Optional "approve on the phone".
+4. **2FA codes by camera**: "Add Authenticator Code via Phone" on the Sticky, the
+   app opens the camera (or a notification to tap), reads the QR code and sends it;
+   the Sticky saves it in its own encrypted file and shows the account's name. Also
+   Google Authenticator's transfer codes, and from the PC page over USB (webcam,
+   picture). The same storage can later keep new passwords.
+
+- One Bluetooth pairing and link for both: the phone's own keyboard support and, for
+  the app, a second GATT service. It goes AFTER the keyboard's services, so their
+  handles don't move and no computer has to pair again. Other apps on a phone may
+  reach a paired device's services: the app and the Sticky agree on a key of their own.
+- The phone app keeps its link for unlocking while another device is the keyboard.
+- Installed from our website (APK), not the Play Store.
+- Later: locking when the phone leaves (Bluetooth drops out now and then: must not
+  lock in the middle of work). **Smart watches as a key** (Wear OS most likely; it can
+  require being worn): on the back burner, Tom has none to test with.
+
 ## Design rules (Tom)
 
 - Screens are mostly **black and white**. Light and dark grey are only
