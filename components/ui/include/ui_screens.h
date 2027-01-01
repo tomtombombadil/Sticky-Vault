@@ -122,11 +122,18 @@ void ui_entry_screen_set_note(const char *note);
 #define UI_QR_SECONDS 15
 bool ui_qr_screen_show(const char *title, const char *caption, const char *payload, ui_button_cb_t on_close);
 
+// ---- A menu: up to 12 choices as big keys (ui_vault_screens.c) ----
+
+// `labels` are copied; the one at `selected` is black. A tap calls
+// on_pick(index), Back calls on_back.
+void ui_choice_screen_show(const char *title, const char *const *labels, size_t count, size_t selected,
+                           ui_index_cb_t on_pick, ui_button_cb_t on_back);
+
 // ---- New password generator (ui_vault_screens.c) ----
 
 typedef struct {
     ui_button_cb_t regenerate;   // New One
-    ui_button_cb_t next_length;  // Length N
+    ui_button_cb_t choose_length;  // Length N: opens the menu
     ui_button_cb_t type;         // Type It
     ui_button_cb_t on_back;      // Home
 } ui_generator_actions_t;

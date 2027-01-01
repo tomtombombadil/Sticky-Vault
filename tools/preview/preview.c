@@ -318,6 +318,13 @@ int main(int argc, char **argv)
     shot(dir, "generator");
     ui_generator_screen_update("Xp7!aK2m#Rt9=Hq4_Zc8@Wv3$Nj6&Bd5", "Length 32");
     shot(dir, "generator_32");
+    static char long_pw[257];
+    for (int i = 0; i < 256; i++) long_pw[i] = "W@k7#Vq2x!mR9-hZt4Wc&%"[i % 22];
+    ui_generator_screen_update(long_pw, "Length 256");
+    shot(dir, "generator_256");
+    static const char *const lengths[] = {"16", "20", "24", "32", "40", "48", "64", "80", "96", "128", "192", "256"};
+    ui_choice_screen_show("Password Length", lengths, 12, 1, on_select, on_button);
+    shot(dir, "generator_lengths");
 
     ui_lock_screen_preview();
     shot(dir, "lock");

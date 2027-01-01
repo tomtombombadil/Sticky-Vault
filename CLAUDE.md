@@ -258,8 +258,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Later (planned): editing the keys over Bluetooth, without the cable.
 
 ## New Password (v0.13.0)
-- Home tile "New Password" (`main/app_generator.c`): 16 / 20 / 24 / 32
-  characters from the hardware RNG (rejection sampling, at least one lower,
+- Home tile "New Password" (`main/app_generator.c`): 16 to 256
+  characters (Tom, 2026-12-31: 32 was too short, and a key that steps through
+  the lengths is poor: it opens a menu, `ui_choice_screen_show`; the choice is
+  kept in NVS) from the hardware RNG (rejection sampling, at least one lower,
   upper, digit, symbol), no look-alikes (0 O o 1 l I |), symbols every layout
   types. Shown big, typed with Type It. Nothing saved (the vault is read
   only); wiped on leaving and by the wipe hook.
