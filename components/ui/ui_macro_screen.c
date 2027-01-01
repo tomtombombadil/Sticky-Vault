@@ -41,7 +41,7 @@ static void key_event(lv_event_t *e)
 
 void ui_macro_screen_set_note(const char *note)
 {
-    if (s_mp.note != NULL && lv_obj_is_valid(s_mp.note)) lv_label_set_text(s_mp.note, note != NULL ? note : "");
+    if (s_mp.note != NULL) lv_label_set_text(s_mp.note, note != NULL ? note : "");
 }
 
 static void build(void)
@@ -82,6 +82,7 @@ static void build(void)
         lv_obj_center(label);
     }
     s_mp.note = ui_bar_note(scr);
+    ui_ref(&s_mp.note);
     if (s_mp.first_note[0]) lv_label_set_text(s_mp.note, s_mp.first_note);
     ui_bottom_row(scr, "Home", s_mp.on_back, page_event, n_pages > 1);
     ui_show(scr);

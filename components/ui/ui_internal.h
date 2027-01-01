@@ -18,6 +18,10 @@ lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top);
 lv_obj_t *ui_text(lv_obj_t *parent, const char *s, const lv_font_t *font);
 // Loads `scr`, deletes the old screen, asks for a full refresh.
 void ui_show(lv_obj_t *scr);
+// Keeps *ref true: it turns NULL when the object it points to is deleted (and stays when
+// a new page has put its own there). Never ask lv_obj_is_valid() about an object that may
+// be gone: LVGL 9.6 follows its freed memory (a crash on the keypad page, 2027-01-01).
+void ui_ref(lv_obj_t **ref);
 // A big outlined button (`filled` = black with white text).
 lv_obj_t *ui_tile(lv_obj_t *parent, const char *label, const lv_font_t *font, bool filled, lv_event_cb_t cb,
                   void *user);

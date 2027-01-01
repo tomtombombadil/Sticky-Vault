@@ -22,7 +22,7 @@ static struct {
 
 static void set_text(lv_obj_t *label, const char *text)
 {
-    if (label != NULL && lv_obj_is_valid(label) && strcmp(lv_label_get_text(label), text) != 0) {
+    if (label != NULL && strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
     }
 }
@@ -64,11 +64,13 @@ void ui_pair_wait_show(const char *title, const char *heading, const char *body,
     const lv_coord_t pad = 24, key_h = 80;
 
     s_pair.heading = ui_text(scr, heading, &lv_font_montserrat_48);
+    ui_ref(&s_pair.heading);
     lv_label_set_long_mode(s_pair.heading, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_pair.heading, w - 2 * pad);
     lv_obj_set_pos(s_pair.heading, pad, top + 20);
 
     s_pair.body = ui_text(scr, body, &lv_font_montserrat_28);
+    ui_ref(&s_pair.body);
     lv_label_set_long_mode(s_pair.body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_pair.body, w - 2 * pad);
     lv_obj_align_to(s_pair.body, s_pair.heading, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 20);
@@ -156,6 +158,7 @@ void ui_pair_pin_show(const char *title, const char *prompt, ui_code_submit_cb_t
     const lv_coord_t left_w = wide ? w - keys_w - 12 : w;  // 12 = the grey band, as on the PIN page
 
     s_pair.heading = ui_text(scr, prompt, &lv_font_montserrat_28);
+    ui_ref(&s_pair.heading);
     lv_label_set_long_mode(s_pair.heading, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_pair.heading, left_w - 2 * pad);
     lv_obj_set_style_text_align(s_pair.heading, LV_TEXT_ALIGN_CENTER, 0);
@@ -174,6 +177,7 @@ void ui_pair_pin_show(const char *title, const char *prompt, ui_code_submit_cb_t
     }
 
     s_pair.body = ui_text(scr, "", &lv_font_montserrat_20);
+    ui_ref(&s_pair.body);
     lv_obj_set_width(s_pair.body, left_w - 2 * pad);
     lv_obj_set_style_text_align(s_pair.body, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_pair.body, pad, row_y + box_h + 16);
@@ -203,7 +207,7 @@ void ui_pair_wait_set(const char *heading, const char *body)
     if (heading != NULL) set_text(s_pair.heading, heading);
     if (body != NULL) {
         set_text(s_pair.body, body);
-        if (s_pair.heading != NULL && s_pair.body != NULL && lv_obj_is_valid(s_pair.body)) {
+        if (s_pair.heading != NULL && s_pair.body != NULL) {
             lv_obj_align_to(s_pair.body, s_pair.heading, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 20);
         }
     }
