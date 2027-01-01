@@ -92,6 +92,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   power off. USB command `logdump`; the flasher's "Get the Sticky's log"
   reads it in one click (+ Copy / Download). Ask Tom for it after any
   hardware problem. Logs never hold secrets, so neither does the card copy.
+- Crashes (v0.24.2): `main/crash_note.c` keeps the call chain of a crash (code
+  addresses only) through the restart; the next start logs "crash: build ...".
+  Decode with addr2line and that build's ELF. One crash on 2026-12-31 while Tom
+  tapped a password, on a touch test build, was never explained.
 - Face-down lock (v0.12.0): unlocked and screen down (IMU z < -0.7 g and
   the strongest axis, Seeed's calibration) for 1.5 s -> `bsp_secure_sleep()`.
   IMU polled every 100 ms from the main loop (`bsp_imu_read`), powered down
@@ -108,6 +112,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   gets each as an instant press + release (no waiting for the lift, no
   long-press or drag anywhere); only the changed area is converted;
   refreshes coalesce. Keys give a short buzzer click.
+- Keys' tap areas meet halfway, no dead gaps (Tom, 2026-12-31): a tap beside a
+  key goes to the nearest one, up to 30 px into empty space (`aim` in
+  `ui_display.cpp`; keep gaps between keys under 60 px). Not further: a tap on
+  the text of an entry must not press Login. (Tom, 2026-12-31: taps clicked but did nothing; 5 of 59
+  measured taps, all 1 to 11 px beside a key, none lost to a refresh).
 - Sleep shows a non-secret lock screen (padlock, "Locked", "Tap the AI
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
   put something on the screen, not blank white). Plain white, no grey
@@ -191,6 +200,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   key release; every job starts and ends with all keys up. An early tap is
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
+- Typing speed (v0.24.2; Tom: a setting to match what the PC can handle): a
+  menu under Typing Settings, NVS `speed`: Slow 60 ms a report, Normal 1 / Fast
+  2 / Fastest 4 reports per connection interval. The order of the reports never
+  changes. Default Fastest (Tom tested it: flawless); the
+  log says which at start. Don't blame apps for a slow or lost key without
+  evidence.
 - Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log
@@ -224,8 +239,13 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
-- Typing: Login = user name, Tab, password, Enter; a tapped 2FA row
-  types the digits only (no Enter).
+- Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
+  speed, what to press after a user name (Tab / Enter / Nothing), after a
+  password (Enter / Nothing; also New Password's Type It) and after a 2FA code
+  (Tab / Enter / Nothing). Defaults Tab, Enter, Nothing. Login types exactly user name + key + password + key:
+  Tom had added safeguards taken out again ("Stop trying to outguess the user.
+  Just type what its told to type the way it is told to type it"). His users are
+  savvy: offer the setting, don't override it.
 
 ## Macro Pad (v0.11.0; editor v0.15.0)
 - Tom, 2026-12-16: simple shortcuts (copy, paste, volume) are NOT what a

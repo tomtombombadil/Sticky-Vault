@@ -10,4 +10,6 @@ file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/VERSION" STICKY_VAULT_VERSION LIMIT_COUN
 set(PROJECT_VER "${STICKY_VAULT_VERSION}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# A new VERSION is noticed without a clean build.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/VERSION")
 project(sticky_vault)

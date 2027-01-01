@@ -270,7 +270,7 @@ static void free_codes(void)
     s_code_count = 0;
 }
 
-// A tap on a 2FA row types its current code (digits only, no Enter).
+// A tap on a 2FA row types its current code.
 static void type_code(size_t index)
 {
     int64_t now;
@@ -283,7 +283,7 @@ static void type_code(size_t index)
         return;
     }
     totp_format(code, s_codes[index].params.digits, digits, sizeof digits);
-    ui_totp_screen_set_note(app_type(digits, NULL, NULL, NULL));
+    ui_totp_screen_set_note(app_type_code(digits));
     wipe(digits, sizeof digits);
     wipe(&code, sizeof code);
 }
@@ -346,21 +346,19 @@ static void type_login(void)
 {
     const kp_entry_t *e = vault_entry(s_list_index);
     if (e == NULL) return;
-    // User name, Tab, password, Enter - or just the password and Enter.
-    ui_entry_screen_set_note(e->username[0] ? app_type(e->username, "\t", e->password, "\n")
-                                            : app_type(e->password, NULL, NULL, "\n"));
+    ui_entry_screen_set_note(app_type_login(e->username, e->password));
 }
 
 static void type_username(void)
 {
     const kp_entry_t *e = vault_entry(s_list_index);
-    if (e != NULL) ui_entry_screen_set_note(app_type(e->username, NULL, NULL, NULL));
+    if (e != NULL) ui_entry_screen_set_note(app_type_username(e->username));
 }
 
 static void type_password(void)
 {
     const kp_entry_t *e = vault_entry(s_list_index);
-    if (e != NULL) ui_entry_screen_set_note(app_type(e->password, NULL, NULL, NULL));
+    if (e != NULL) ui_entry_screen_set_note(app_type_password(e->password));
 }
 
 static void show_entry_again(void);

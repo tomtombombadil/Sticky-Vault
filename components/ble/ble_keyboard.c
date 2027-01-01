@@ -130,7 +130,7 @@ static int64_t s_fast_adv_until;
 
 // Settings.
 static keymap_t s_layout = KEYMAP_US_ANSI;
-static bool s_slow;
+static ble_speed_t s_speed = BLE_SPEED_FASTEST;
 
 // Typing jobs, oldest first; [0] is the one being typed. Every tap clicks, so
 // every tap has to type (Tom, 2026-12-31): quick ones wait their turn here.
@@ -216,7 +216,11 @@ static void load_settings(void)
     if (nvs_open(NVS_NS, NVS_READONLY, &nvs) != ESP_OK) return;
     uint8_t v;
     if (nvs_get_u8(nvs, "layout", &v) == ESP_OK && v < KEYMAP_COUNT) s_layout = (keymap_t)v;
-    if (nvs_get_u8(nvs, "slow", &v) == ESP_OK) s_slow = v != 0;
+    if (nvs_get_u8(nvs, "speed", &v) == ESP_OK && v < BLE_SPEED_COUNT) {
+        s_speed = (ble_speed_t)v;
+    } else if (nvs_get_u8(nvs, "slow", &v) == ESP_OK && v != 0) {  // before v0.24.2
+        s_speed = BLE_SPEED_SLOW;
+    }
     nvs_close(nvs);
 }
 
@@ -230,7 +234,13 @@ static void save_u8(const char *key, uint8_t v)
 }
 
 keymap_t ble_keyboard_layout(void) { return s_layout; }
-bool ble_keyboard_slow(void) { return s_slow; }
+ble_speed_t ble_keyboard_speed(void) { return s_speed; }
+
+const char *ble_keyboard_speed_name(ble_speed_t speed)
+{
+    static const char *const names[BLE_SPEED_COUNT] = {"Slow", "Normal", "Fast", "Fastest"};
+    return speed < BLE_SPEED_COUNT ? names[speed] : "";
+}
 
 void ble_keyboard_set_layout(keymap_t map)
 {
@@ -239,10 +249,11 @@ void ble_keyboard_set_layout(keymap_t map)
     save_u8("layout", (uint8_t)map);
 }
 
-void ble_keyboard_set_slow(bool slow)
+void ble_keyboard_set_speed(ble_speed_t speed)
 {
-    s_slow = slow;
-    save_u8("slow", slow);
+    if (speed >= BLE_SPEED_COUNT) return;
+    s_speed = speed;
+    save_u8("speed", (uint8_t)speed);
 }
 
 // ----------------------------------------------------- saved computers ----
@@ -713,6 +724,7 @@ static void host_started(void)
     choose_address();
     ESP_LOGI(TAG, "Bluetooth ready: keyboard report at %u, media at %u, %d computer(s) saved",
              (unsigned)s_kbd_handle, (unsigned)s_media_handle, bonded(all, MYNEWT_VAL(BLE_STORE_MAX_BONDS)));
+    ESP_LOGI(TAG, "typing speed: %s", ble_keyboard_speed_name(s_speed));
     s_started = true;
     advertise();
 }
@@ -1091,17 +1103,29 @@ static void finish_job(bool ok, const char *note)
     if (!cancelled && !more) done(note);
 }
 
-// One key in two reports, each in its own connection interval: its Shift
-// (Ctrl...) down with no key, which also lets the key before go, then the key.
-// So Shift is always down a full interval before its key and stays until the
-// key is up, and a capital takes no longer than a small letter. The caller
-// lets everything go after the last key.
-static bool press_key(uint16_t h, keystroke_t ks, TickType_t gap)
+// The pause after a report: every s_burst reports (the speed setting). Only
+// the typing task uses these.
+static TickType_t s_gap;
+static unsigned s_burst, s_in_burst;
+
+static void pace(void)
+{
+    if (++s_in_burst < s_burst) return;
+    s_in_burst = 0;
+    vTaskDelay(s_gap);
+}
+
+// One key in two reports: its Shift (Ctrl...) down with no key, which also
+// lets the key before go, then the key. So the computer always gets Shift
+// before its key and the key up before Shift changes, in that order, at every
+// speed (Bluetooth keeps the order), and a capital takes no longer than a
+// small letter. The caller lets everything go after the last key.
+static bool press_key(uint16_t h, keystroke_t ks)
 {
     bool ok = send_keys(h, ks.mod, 0);
-    vTaskDelay(gap);
+    pace();
     ok = ok && send_keys(h, ks.mod, ks.usage);
-    vTaskDelay(gap);
+    pace();
     return ok;
 }
 
@@ -1173,8 +1197,11 @@ static void run_job(bool queued)
         return;
     }
     const uint32_t itvl = interval_ms(h);
-    // One report per connection interval; Typing Slow = 60 ms apart.
-    const TickType_t gap = pdMS_TO_TICKS(s_slow ? 60 : itvl);
+    const ble_speed_t speed = s_speed;
+    const TickType_t gap = pdMS_TO_TICKS(speed == BLE_SPEED_SLOW ? 60 : itvl);
+    s_gap = gap;
+    s_burst = speed == BLE_SPEED_FASTEST ? 4 : speed == BLE_SPEED_FAST ? 2 : 1;
+    s_in_burst = 0;
     memset(&s_stats, 0, sizeof s_stats);
     const int64_t t0 = esp_timer_get_time();
     size_t sent = 0;
@@ -1200,7 +1227,7 @@ static void run_job(bool queued)
             ok = send_media(h, 0) && ok;  // always let go
             vTaskDelay(gap);
         } else {
-            ok = press_key(h, ks, gap);
+            ok = press_key(h, ks);
             held = true;
         }
         sent++;

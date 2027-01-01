@@ -22,6 +22,7 @@
 #include "clock_sync.h"
 #include "owner.h"
 #include "console.h"
+#include "crash_note.h"
 #include "log_ring.h"
 #include "usb_lock.h"
 #include "freertos/FreeRTOS.h"
@@ -50,6 +51,7 @@ static void report_board(void)
         ESP_LOGW(TAG, "the last run ended with a %s",
                  why == ESP_RST_PANIC ? "crash" : why == ESP_RST_BROWNOUT ? "power dip" : "watchdog reset");
     }
+    crash_note_report();
 
     int64_t now = 0;
     bool valid = false;

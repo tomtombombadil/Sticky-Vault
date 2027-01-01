@@ -112,7 +112,7 @@ static void fill_view(ui_bluetooth_view_t *v)
     // Fixed keys: each always does the same thing (Tom, 2026-12-17).
     v->key[0] = "Pair with\nComputer";
     v->key[1] = s_layout_key;
-    v->key[2] = ble_keyboard_slow() ? "Typing\nSlow" : "Typing\nNormal";
+    v->key[2] = "Typing\nSettings";
 }
 
 // ------------------------------------------------------------ pairing ---
@@ -268,14 +268,119 @@ static void forget(size_t index)
     ble_keyboard_forget((int)index);
 }
 
-static void next_layout(void)
+// Menus, not keys that step through the choices (Tom, 2026-12-31).
+static void show_again(void)
 {
-    ble_keyboard_set_layout((keymap_t)((ble_keyboard_layout() + 1) % KEYMAP_COUNT));
+    app_bluetooth_show(s_back);
 }
 
-static void toggle_speed(void)
+static void pick_layout(size_t index)
 {
-    ble_keyboard_set_slow(!ble_keyboard_slow());
+    ble_keyboard_set_layout((keymap_t)index);
+    show_again();
+}
+
+static void choose_layout(void)
+{
+    const char *labels[KEYMAP_COUNT];
+    for (int i = 0; i < KEYMAP_COUNT; i++) labels[i] = keymap_name((keymap_t)i);
+    ui_choice_screen_show("The Computer's Keyboard", labels, KEYMAP_COUNT, (size_t)ble_keyboard_layout(),
+                          pick_layout, show_again);
+}
+
+// What to press after a user name, a password (also New Password) and a 2FA
+// code (Tom, 2026-12-31).
+typedef enum { AFTER_TAB = 0, AFTER_ENTER, AFTER_NOTHING, AFTER_COUNT } after_t;
+#define AFTER_NS "typing"
+static uint8_t s_after_user = AFTER_TAB, s_after_password = AFTER_ENTER, s_after_code = AFTER_NOTHING;
+static const char *const k_after[AFTER_COUNT] = {"Tab", "Enter", "Nothing"};
+
+static void load_after(void)
+{
+    static bool loaded;
+    nvs_handle_t nvs;
+    if (loaded) return;
+    loaded = true;
+    if (nvs_open(AFTER_NS, NVS_READONLY, &nvs) != ESP_OK) return;
+    uint8_t v;
+    if (nvs_get_u8(nvs, "after_user", &v) == ESP_OK && v < AFTER_COUNT) s_after_user = v;
+    if (nvs_get_u8(nvs, "after_pass", &v) == ESP_OK && (v == AFTER_ENTER || v == AFTER_NOTHING)) s_after_password = v;
+    if (nvs_get_u8(nvs, "after_code", &v) == ESP_OK && v < AFTER_COUNT) s_after_code = v;
+    nvs_close(nvs);
+}
+
+static void save_after(const char *key, uint8_t v)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(AFTER_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_set_u8(nvs, key, v) == ESP_OK) nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+static void show_typing(void);
+
+static void pick_speed(size_t index)
+{
+    ble_keyboard_set_speed((ble_speed_t)index);
+    show_typing();
+}
+
+static void pick_after_user(size_t index)
+{
+    s_after_user = (uint8_t)index;
+    save_after("after_user", s_after_user);
+    show_typing();
+}
+
+static void pick_after_password(size_t index)
+{
+    s_after_password = index == 0 ? AFTER_ENTER : AFTER_NOTHING;
+    save_after("after_pass", s_after_password);
+    show_typing();
+}
+
+static void pick_after_code(size_t index)
+{
+    s_after_code = (uint8_t)index;
+    save_after("after_code", s_after_code);
+    show_typing();
+}
+
+static void choose_speed(void)
+{
+    // About how many characters a second, at the usual 15 ms interval.
+    static const char *const labels[BLE_SPEED_COUNT] = {
+        "Slow: 8 characters a second", "Normal: 33 a second", "Fast: 65 a second", "Fastest: 130 a second"};
+    ui_choice_screen_show("Typing Speed", labels, BLE_SPEED_COUNT, (size_t)ble_keyboard_speed(), pick_speed,
+                          show_typing);
+}
+
+static void pick_typing(size_t index)
+{
+    if (index == 0) {
+        choose_speed();
+    } else if (index == 1) {
+        ui_choice_screen_show("After the User Name, Press", k_after, AFTER_COUNT, s_after_user, pick_after_user,
+                              show_typing);
+    } else if (index == 3) {
+        ui_choice_screen_show("After a 2FA Code, Press", k_after, AFTER_COUNT, s_after_code, pick_after_code,
+                              show_typing);
+    } else {
+        ui_choice_screen_show("After the Password, Press", &k_after[AFTER_ENTER], 2, s_after_password - AFTER_ENTER,
+                              pick_after_password, show_typing);
+    }
+}
+
+static void show_typing(void)
+{
+    load_after();
+    char text[4][40];
+    snprintf(text[0], sizeof text[0], "Speed: %s", ble_keyboard_speed_name(ble_keyboard_speed()));
+    snprintf(text[1], sizeof text[1], "After the user name: %s", k_after[s_after_user]);
+    snprintf(text[2], sizeof text[2], "After the password: %s", k_after[s_after_password]);
+    snprintf(text[3], sizeof text[3], "After a 2FA code: %s", k_after[s_after_code]);
+    const char *const labels[4] = {text[0], text[1], text[2], text[3]};
+    ui_choice_screen_show("Typing Settings", labels, 4, SIZE_MAX, pick_typing, show_again);
 }
 
 static void back(void)
@@ -289,7 +394,7 @@ void app_bluetooth_show(ui_button_cb_t on_back)
     static const ui_bluetooth_actions_t actions = {
         .title = "Bluetooth",
         .view = fill_view,
-        .key = {pair_computer, next_layout, toggle_speed},
+        .key = {pair_computer, choose_layout, show_typing},
         .forget = forget,
         .rename = rename_host,
         .back_label = "Home",
@@ -310,24 +415,8 @@ void app_type_done(const char *note)
     ui_unlock();
 }
 
-const char *app_type(const char *a, const char *b, const char *c, const char *d)
+static const char *type_note(esp_err_t err)
 {
-
-    const char *parts[4] = {a, b, c, d};
-    size_t len = 0;
-    for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;
-    char *text = malloc(len + 1);
-    if (text == NULL) return "Not enough memory";
-    size_t at = 0;
-    for (int i = 0; i < 4; i++) {
-        const size_t n = parts[i] ? strlen(parts[i]) : 0;
-        if (n > 0) memcpy(text + at, parts[i], n);
-        at += n;
-    }
-    text[len] = 0;
-    const esp_err_t err = ble_keyboard_type(text);
-    kdbx_wipe(text, len);
-    free(text);
     switch (err) {
     case ESP_OK:
         return "Typing...";
@@ -339,7 +428,59 @@ const char *app_type(const char *a, const char *b, const char *c, const char *d)
         return "Can't type it on this layout";
     case ESP_ERR_INVALID_SIZE:
         return "Still typing...";
+    case ESP_ERR_NO_MEM:
+        return "Not enough memory";
     default:
         return "Nothing to type";
     }
+}
+
+const char *app_type(const char *a, const char *b, const char *c, const char *d)
+{
+    const char *parts[4] = {a, b, c, d};
+    size_t len = 0;
+    for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;
+    char *text = malloc(len + 1);
+    if (text == NULL) return type_note(ESP_ERR_NO_MEM);
+    size_t at = 0;
+    for (int i = 0; i < 4; i++) {
+        const size_t n = parts[i] ? strlen(parts[i]) : 0;
+        if (n > 0) memcpy(text + at, parts[i], n);
+        at += n;
+    }
+    text[len] = 0;
+    const esp_err_t err = ble_keyboard_type(text);
+    kdbx_wipe(text, len);
+    free(text);
+    return type_note(err);
+}
+
+// The key a typing setting stands for; loads the settings the first time.
+static const char *after_key(const uint8_t *setting)
+{
+    load_after();
+    return *setting == AFTER_TAB ? "\t" : *setting == AFTER_ENTER ? "\n" : NULL;
+}
+
+const char *app_type_username(const char *username)
+{
+    return app_type(username, after_key(&s_after_user), NULL, NULL);
+}
+
+const char *app_type_password(const char *password)
+{
+    return app_type(password, after_key(&s_after_password), NULL, NULL);
+}
+
+const char *app_type_code(const char *code)
+{
+    return app_type(code, after_key(&s_after_code), NULL, NULL);
+}
+
+// Exactly the one and then the other, as set (Tom, 2026-12-31: type what it is
+// told to, no second-guessing).
+const char *app_type_login(const char *username, const char *password)
+{
+    if (!username[0]) return app_type_password(password);
+    return app_type(username, after_key(&s_after_user), password, after_key(&s_after_password));
 }
