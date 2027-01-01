@@ -36,10 +36,14 @@ or Edge.
    - Format **KDBX 4**, encryption AES-256 or ChaCha20
    - Key derivation **Argon2id**, memory **6 MB or less** (the usual 64 MB doesn't fit in the
      Sticky), parallelism 1
-   - Transform rounds: start at 20. More is safer but makes the first unlock after every edit
-     slower. The Sticky shows how long it took.
-   - Protect it with a **long master password**: five or six random words. Key files don't work
-     on the Sticky.
+   - Transform rounds **20**. More rounds add less than one more random character in the password.
+   - A **master password made by chance**: at least **five random words**, or 12 random characters.
+     KeePassXC makes both (the dice button beside the password). Don't make one up yourself: a sentence or
+     a word with swapped letters and a "!" is what guessing programs try first, however long it is.
+     Write it on paper and keep that somewhere safe. Key files don't work on the Sticky.
+
+   **Expect a wait of about 20 seconds** (at 20 rounds) the first time the Sticky opens the file, after every
+   changed file you send, and when you type the master password. Unlocking with your PIN is fast.
 3. **Send it to the Sticky.** On the same web page, use **Files on the Sticky**. Your file goes
    over the cable, not over the internet.
 4. **Set the clock** on the web page. 2FA codes need the right time.

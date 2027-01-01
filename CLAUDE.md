@@ -63,10 +63,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `inflate.c` (gzip), `vault.c` (device: SD, NVS, PIN). Supported: AES-256
   / ChaCha20, Argon2d / Argon2id (memory <= 6 MB: PSRAM is 8 MB) / AES-KDF,
   password only. Strength (Tom, 2026-12-16: "We shouldn't use weak
-  encryption"): Argon2id 6 MB, parallelism 1, rounds raised until the
-  one-time unlock after an edit takes as long as he accepts (the Sticky
+  encryption"): Argon2id 6 MB, parallelism 1, 20 rounds (Tom, 2027-01-01: one more
+  random character beats more rounds, so recommend the password, not the rounds: at least five random
+  words or 12 random characters, generated; and warn about the wait: 60 rounds took 53 s) (the Sticky
   shows "Opened in N s" on Choose a PIN, and the home page always shows
-  the last one, kept in NVS - Tom missed the one-off message), plus a long master password. Don't recommend
+  the last one, kept in NVS - Tom missed the one-off message), plus that master password. Don't recommend
   weaker settings; AES-KDF only as a fallback (weak against GPUs). TOTP from KeePassXC's `otp` field or `TOTP Seed` /
   `TOTP Settings`.
 - Master password typed once; then NVS keeps the composite + transformed
