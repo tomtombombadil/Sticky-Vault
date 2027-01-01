@@ -198,8 +198,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - NVS `kbd`: `layout` is the KEYBOARD layout, `gatt` the GATT layout. An
   unreleased 0.24.0 build mixed them up and set a US Sticky to German: check
   for a used key before adding one.
-- Key order (`press_key`): Shift (Ctrl...) down, key down, key up, Shift up,
-  one report per connection interval, as a precaution for slow apps and remote
+- Key order (`press_key`, v0.24.1): each key is two reports, one per connection
+  interval: its Shift (Ctrl...) alone, which also releases the key before, then
+  the key. Shift is down a full interval before its key; capitals cost no extra
+  time (Tom: generated passwords typed too slowly). Done as a precaution for slow apps and remote
   desktops. Tom saw "User Name" arrive as "User name" once in Notepad
   (2026-12-31); before this change 27 of 27 were right in a plain text box, so
   lost Shift is not proven. Notepad 11 has an Autocorrect setting: check it.
