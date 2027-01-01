@@ -437,6 +437,7 @@ static const char *type_note(esp_err_t err)
 
 const char *app_type(const char *a, const char *b, const char *c, const char *d)
 {
+    if (ui_display_double_tap()) return APP_DOUBLE_TAP;
     const char *parts[4] = {a, b, c, d};
     size_t len = 0;
     for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;

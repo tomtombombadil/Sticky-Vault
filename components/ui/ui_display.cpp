@@ -68,6 +68,13 @@ std::atomic<int64_t> s_last_touch_us{0};
 // Taps waiting for LVGL (guarded by s_touch_mux). A tap is queued the moment
 // the finger lands, so fast typing is never lost, whatever the panel is doing.
 lv_point_t s_taps[kTapQueueLen];
+bool s_tap_again[kTapQueueLen];  // ...landed right after another tap on the same spot
+// A second tap this soon and this close to the one before is a double tap
+// (20 px is about 2 mm). By place, not by key: on an entry in the list the second
+// tap meets the page that just opened, where a typing key may be.
+constexpr int64_t kDoubleTapUs = 1000 * 1000;
+constexpr int kDoubleTapPx = 60;
+std::atomic<bool> s_double_tap{false};  // the tap LVGL is handling is one
 int s_tap_head = 0;
 int s_tap_count = 0;
 bool s_release_next = false;  // LVGL saw a queued press; report its release next
@@ -285,9 +292,19 @@ void touch_task(void *)
                 // screen's handler, so no key can miss it and a busy redraw
                 // can't delay it.
                 ui_key_click();
+                static int64_t last_us = -kDoubleTapUs;
+                static int last_x = 0, last_y = 0;
+                const int64_t now = now_us();
+                const int dx = lx - last_x, dy = ly - last_y;
+                const bool again = now - last_us < kDoubleTapUs &&
+                                   dx * dx + dy * dy <= kDoubleTapPx * kDoubleTapPx;
+                last_us = now;
+                last_x = lx;
+                last_y = ly;
                 // A new tap: queue it where the finger landed.
                 portENTER_CRITICAL(&s_touch_mux);
                 if (s_tap_count < kTapQueueLen) {
+                    s_tap_again[(s_tap_head + s_tap_count) % kTapQueueLen] = again;
                     s_taps[(s_tap_head + s_tap_count) % kTapQueueLen] = {
                         static_cast<int32_t>(lx), static_cast<int32_t>(ly)};
                     s_tap_count++;
@@ -364,6 +381,7 @@ void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
         data->state = LV_INDEV_STATE_RELEASED;
     } else if (s_tap_count > 0) {
         s_last_tap = s_taps[s_tap_head];
+        s_double_tap = s_tap_again[s_tap_head];
         s_tap_head = (s_tap_head + 1) % kTapQueueLen;
         s_tap_count--;
         s_release_next = true;
@@ -473,6 +491,8 @@ extern "C" esp_err_t ui_display_start(ui_orientation_t orientation)
 extern "C" void ui_display_request_full_refresh(void) { s_full_requested = true; }
 
 extern "C" void ui_display_suspend_touch(void) { s_touch_suspended = true; }
+
+extern "C" bool ui_display_double_tap(void) { return s_double_tap; }
 
 extern "C" void ui_lock(void) { lv_lock(); }
 

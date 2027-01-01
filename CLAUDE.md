@@ -210,7 +210,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   and "fjl-q" for "FJL_q" show the PC read Shift late); the
   log says which at start. Don't blame apps for a slow or lost key without
   evidence.
-- Every tap types (Tom, 2026-12-31: three quick taps = three times; 2027-01-01: 8 is enough): up to 8
+- A double tap types once (v0.24.5, Tom 2027-01-01: the Sticky sits on a desk, an
+  accidental second tap could put a password in a chat; replaces his earlier
+  "three quick taps = three times"): a tap within 1 s and 60 px of the one before,
+  ignored ones included, is a double tap (`ui_display_double_tap`), and keys that
+  type ignore it ("Double tap ignored"), also when the first tap opened the page.
+  Media keys and keys that don't type are not affected. Slower taps: up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log
   line of their own (back-to-back times would tell a password's length).
