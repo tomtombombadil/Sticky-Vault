@@ -36,6 +36,10 @@
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
 #include "host/ble_sm.h"
+
+#if CONFIG_BT_NIMBLE_LOG_LEVEL < 2
+#error "NimBLE would log every key report (a password's length): set CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING"
+#endif
 #include "host/ble_store.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"

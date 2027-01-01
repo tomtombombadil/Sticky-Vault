@@ -39,7 +39,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   module holding secrets registers a wipe hook (`bsp_register_wipe_hook`);
   `bsp_secure_sleep()` / `bsp_power_off()` run them, then a full white
   screen refresh, before power is cut.
-- Never log secrets, PINs or vault contents, not even at debug level.
+- Never log secrets, PINs or vault contents, not even at debug level. That
+  includes what libraries log: until v0.24.3 NimBLE (at Info) wrote a line for
+  every key report, so a password's length. Look at the raw log, unfiltered.
 - Flash encryption / Secure Boot burn eFuses permanently: never enable them
   in `sdkconfig.defaults`; only in a separate production config, and only
   when Tom says so.
