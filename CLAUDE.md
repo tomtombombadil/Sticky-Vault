@@ -68,7 +68,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   words or 12 random characters, generated; and warn about the wait: 60 rounds took 53 s) (the Sticky
   shows "Opened in N s" on Choose a PIN, and the home page always shows
   the last one, kept in NVS - Tom missed the one-off message), plus that master password. Don't recommend
-  weaker settings; AES-KDF only as a fallback (weak against GPUs). TOTP from KeePassXC's `otp` field or `TOTP Seed` /
+  weaker settings; AES-KDF only as a fallback (weak against GPUs). Tom uses **KeePass 2.62**, not KeePassXC (2027-01-01):
+  give KeePass steps, and keep both working. TOTP (`kp_totp.c`) from KeePassXC's `otp`, KeePass's `TimeOtp-...` or `TOTP Seed` /
   `TOTP Settings`.
 - Master password typed once; then NVS keeps the composite + transformed
   key, AES-GCM wrapped with HMAC(random device key, PBKDF2(PIN)).
