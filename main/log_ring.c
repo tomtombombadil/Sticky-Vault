@@ -92,15 +92,16 @@ static char *copy_out(uint32_t *len)
 
 #define LOG_FILE "log.txt"
 
-// Once (v0.24.0): drops everything logged before, as older versions wrote how
-// many keys they typed - a password's length. Marked done only once the
+// Once (v0.24.0, again v0.24.3): drops everything logged before, as older
+// versions wrote how many keys they typed, and the Bluetooth library a line for
+// each key report - a password's length. Marked done only once the
 // card's copy is gone.
 static void drop_old_log(void)
 {
     nvs_handle_t nvs;
     if (nvs_open("log", NVS_READWRITE, &nvs) != ESP_OK) return;
     uint8_t done = 0;
-    if (nvs_get_u8(nvs, "no_counts", &done) != ESP_OK || done == 0) {
+    if (nvs_get_u8(nvs, "no_reports", &done) != ESP_OK || done == 0) {
         portENTER_CRITICAL(&s_mux);
         memset(s_ring.data, 0, RING_SIZE);
         s_ring.head = 0;
@@ -121,7 +122,7 @@ static void drop_old_log(void)
                 gone = remove(path) == 0 && gone;
             }
             bsp_spi_unlock();
-            saved = gone && nvs_set_u8(nvs, "no_counts", 1) == ESP_OK && nvs_commit(nvs) == ESP_OK;
+            saved = gone && nvs_set_u8(nvs, "no_reports", 1) == ESP_OK && nvs_commit(nvs) == ESP_OK;
         }
         if (saved) {
             ESP_LOGI("log", "older log lines cleared");
