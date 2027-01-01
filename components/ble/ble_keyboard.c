@@ -138,6 +138,15 @@ static int s_adv_for_n;
 // device is typed to.
 static ble_addr_t s_app[APPS_MAX];
 static int s_apps;
+// The app test (see app_ask).
+static uint16_t s_ask_handle;
+static struct {
+    uint16_t h;              // the link asked last
+    uint8_t ask[16];
+    bool waiting;
+    int64_t asked, last, dropped, connected, next_drop;
+    unsigned answers, missed, late_ms, total_ms, back, back_total_ms, back_worst_ms;
+} s_pt = {.h = BLE_HS_CONN_HANDLE_NONE};
 static int64_t s_fast_adv_until;
 
 // The device typed to (Tom, 2026-12-31: choose which pairing is the keyboard).
@@ -775,14 +784,6 @@ static void battery_send(uint16_t h)
 #define DROP_EVERY_US   (15 * 60 * 1000000LL)
 #define NO_ANSWER_US    (30 * 1000000LL)
 static const ble_uuid128_t k_app_svc = APP_UUID(1), k_app_ask = APP_UUID(2), k_app_answer = APP_UUID(3);
-static uint16_t s_ask_handle;
-static struct {
-    uint16_t h;              // the link asked last
-    uint8_t ask[16];
-    bool waiting;
-    int64_t asked, last, dropped, connected, next_drop;
-    unsigned answers, missed, late_ms, total_ms, back, back_total_ms, back_worst_ms;
-} s_pt = {.h = BLE_HS_CONN_HANDLE_NONE};
 
 static void app_ask(uint16_t h)
 {
@@ -923,6 +924,58 @@ static const struct ble_gatt_svc_def k_app_svcs[] = {
          {0}}},
     {0}};
 
+// Saved devices remember which services the Sticky has and don't look again, so
+// one that paired before the app's service existed is told once that there is
+// something new ("Service Changed", only the new handles: the keyboard's stay).
+// NVS "told": SERVICES_VERSION, then the addresses (7 bytes each) that know.
+// (ble_svc_gatt_changed() forgets the range at a restart, so not that.)
+#define SERVICES_VERSION 1
+#define TOLD_MAX MYNEWT_VAL(BLE_STORE_MAX_BONDS)
+static uint16_t s_changed_handle, s_app_svc_handle;
+
+// Does this device know the services? With add: it does now.
+static bool knows_services(uint16_t h, bool add)
+{
+    struct ble_gap_conn_desc desc;
+    if (ble_gap_conn_find(h, &desc) != 0) return true;
+    uint8_t who[7] = {desc.peer_id_addr.type};
+    memcpy(who + 1, desc.peer_id_addr.val, 6);
+    uint8_t v[1 + 7 * TOLD_MAX];
+    size_t len = sizeof v;
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) return true;
+    if (nvs_get_blob(nvs, "told", v, &len) != ESP_OK || len < 1 || v[0] != SERVICES_VERSION) {
+        v[0] = SERVICES_VERSION;
+        len = 1;
+    }
+    bool known = false;
+    for (size_t k = 1; k + 7 <= len; k += 7) known = known || memcmp(v + k, who, 7) == 0;
+    if (add && !known) {
+        if (len + 7 > sizeof v) {  // full: the oldest goes
+            memmove(v + 1, v + 8, len - 8);
+            len -= 7;
+        }
+        memcpy(v + len, who, 7);
+        nvs_set_blob(nvs, "told", v, len + 7);
+        nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    return known;
+}
+
+static void tell_services(uint16_t h)
+{
+    if (s_app_svc_handle == 0 || knows_services(h, false)) return;
+    const uint16_t last = s_app_svc_handle + 5;  // the service, ask (2) + its switch, answer (2)
+    const uint8_t range[4] = {(uint8_t)s_app_svc_handle, (uint8_t)(s_app_svc_handle >> 8), (uint8_t)last, (uint8_t)(last >> 8)};
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(range, sizeof range);
+    if (om != NULL) {
+        const int rc = ble_gatts_indicate_custom(h, s_changed_handle, om);
+        ESP_LOGI(TAG, "link %u: told about the new service, handles %u to %u (%d)", (unsigned)h,
+                 (unsigned)s_app_svc_handle, (unsigned)last, rc);
+    }
+}
+
 static int gap_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
@@ -965,6 +1018,11 @@ static int gap_event(struct ble_gap_event *event, void *arg)
                  event->subscribe.cur_notify ? "on" : "off",
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE ? "remembered" :
                  event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_WRITE ? "set by the host" : "link ended");
+        if (a == s_changed_handle && event->subscribe.cur_indicate) {
+            // Switched on just now = it has just read the whole list.
+            if (event->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_RESTORE) tell_services(event->subscribe.conn_handle);
+            else knows_services(event->subscribe.conn_handle, true);
+        }
         if (a == s_ask_handle && event->subscribe.cur_notify) app_ready(event->subscribe.conn_handle);
         if (a == s_battery_handle && event->subscribe.cur_notify) battery_send(event->subscribe.conn_handle);
         if (a == s_kbd_handle) {
@@ -975,6 +1033,13 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     }
+    case BLE_GAP_EVENT_NOTIFY_TX:
+        if (event->notify_tx.indication && event->notify_tx.attr_handle == s_changed_handle &&
+            event->notify_tx.status == BLE_HS_EDONE) {
+            ESP_LOGI(TAG, "link %u: knows the new service", (unsigned)event->notify_tx.conn_handle);
+            knows_services(event->notify_tx.conn_handle, true);
+        }
+        return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING:
         // A saved device pairs again (it forgot the Sticky): only in the window.
         if (!s_pairing) s_refused_at = esp_timer_get_time();
@@ -1051,6 +1116,9 @@ static void host_started(void)
     forget_old_layout();
     static const ble_uuid16_t bas = BLE_UUID16_INIT(0x180F), level = BLE_UUID16_INIT(0x2A19);
     ble_gatts_find_chr(&bas.u, &level.u, NULL, &s_battery_handle);
+    static const ble_uuid16_t gatt = BLE_UUID16_INIT(0x1801), changed = BLE_UUID16_INIT(0x2A05);
+    ble_gatts_find_chr(&gatt.u, &changed.u, NULL, &s_changed_handle);
+    ble_gatts_find_svc(&k_app_svc.u, &s_app_svc_handle);
     battery_tell();
     choose_address();
     load_target();
