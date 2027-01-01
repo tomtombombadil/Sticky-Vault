@@ -39,6 +39,9 @@ esp_err_t ui_display_start(ui_orientation_t orientation);
 
 // The next refresh is a full one (screen changes, unlock, clearing ghosts).
 void ui_display_request_full_refresh(void);
+// Right after showing a page (still under ui_lock()): draw it the quick way, as the PIN
+// dots are. Slight traces of the page before may stay until the next one.
+void ui_display_quick_page(void);
 
 // Stop reading touch (before the touch power is cut for sleep).
 void ui_display_suspend_touch(void);

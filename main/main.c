@@ -119,6 +119,7 @@ void app_main(void)
     if (vault_init() != ESP_OK) {
         ESP_LOGE(TAG, "vault storage (NVS) did not start");
     }
+    vault_on_phone_ask(app_phone_ask);
     dev_mode_init();
     console_start();
     bsp_register_wipe_hook(app_wipe);
@@ -184,6 +185,11 @@ void app_main(void)
             app_lock();  // stays on, on battery too: it sleeps when idle
             ui_unlock();
             cleared = esp_timer_get_time();
+        }
+        if (app_restart_wanted()) {
+            vTaskDelay(pdMS_TO_TICKS(4000));  // time to read why
+            ui_restart_screen_show();
+            bsp_restart();
         }
         // Up / Down: the page keys of a paged screen (Tom: the Sticky's own
         // buttons; acts on the press, once).

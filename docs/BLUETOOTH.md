@@ -304,3 +304,24 @@ saved computer is also typed to 300 ms after its link is secure.
   stays, gets no typing, and after a drop is back and answered in under 1 s. Answers take
   about 30 ms. [test] Everything on a real phone: locked, in a pocket, after hours. Android
   may also hide its on-screen keyboard while the app keeps the Sticky connected.
+
+## The phone app's service (v0.27.0, Phone Key v0.28.0)
+
+After the keyboard's services, so their handles don't move. Every message fits the smallest packet
+(20 bytes). "Ask" (Sticky to phone, notifications) and "answer" (phone to Sticky, writes; paired,
+code-checked, encrypted links only):
+
+| Ask | Answer |
+|---|---|
+| 16 random bytes: are you there? | the same 16 bytes |
+| `10` + `1` locked / `0` unlocked | nothing |
+| `11` + `1` this phone is a key / `0` it isn't | nothing |
+| `20` + 16 bytes: the Phone Key's question | `21` + 16 bytes, or `03` = I have no key |
+| `23` + 16 bytes: the same, and make the key if there is none | as above |
+| | `01`: the app listens now; `02`: lock the Sticky |
+
+- An app before 0.5 sends a 17-byte question back as it came: "the app is too old".
+- Android uses the Sticky as a keyboard too and may connect without telling the app (within 60 ms):
+  the app looks for itself on `ACL_CONNECTED`.
+- Signal at the Sticky in Tom's house (2027-01-01): desk -34 to -51 dBm, hall -63 to -73, kitchen and
+  basement mostly -82 to -93. The link never dropped, so only the signal tells that the phone left.

@@ -9,6 +9,7 @@
 #include "app_bluetooth.h"
 #include "ble_keyboard.h"
 #include "ui_display.h"
+#include "vault.h"
 #include "kdbx.h"
 #include "nvs.h"
 #include "ui_screens.h"
@@ -65,6 +66,17 @@ static void name_set(const uint8_t addr[6], const char *name)
 static void host_name(int index, const uint8_t addr[6], char *out, size_t len)
 {
     if (!name_get(addr, out, len)) snprintf(out, len, "Device %d", index + 1);
+}
+
+void app_device_name(const uint8_t addr[6], char *out, size_t len)
+{
+    uint8_t all[BLE_KEYBOARD_MAX_HOSTS][6];
+    int chosen, index = 0;
+    const int n = ble_keyboard_hosts(all, &chosen);
+    for (int i = 0; i < n; i++) {
+        if (memcmp(all[i], addr, 6) == 0) index = i;
+    }
+    host_name(index, addr, out, len);
 }
 
 // The chosen device's name, for the title bar and the notes.
@@ -259,6 +271,16 @@ static void rename_done(const char *text)
     show_again();
 }
 
+static bool is_phone_key(const uint8_t addr[6])
+{
+    uint8_t id[VAULT_PHONES_MAX][7];
+    const int n = vault_phones(id);
+    for (int i = 0; i < n; i++) {
+        if (memcmp(id[i] + 1, addr, 6) == 0) return true;
+    }
+    return false;
+}
+
 static void pick_edit(size_t what)
 {
     const int i = edit_index();
@@ -270,6 +292,9 @@ static void pick_edit(size_t what)
         snprintf(prompt, sizeof prompt, "A name for \"%s\", e.g. Work PC (up to %d letters)", current,
                  HOST_NAME_MAX);
         ui_text_entry_show("Name This Device", prompt, false, rename_done, show_again);
+    } else if (is_phone_key(s_edit_addr)) {
+        ui_message_screen_show("Phone Key", "This device is half of the key to your vault.\n\nFirst turn the Phone Key off: "
+                               "Home, Lock Settings, Unlock With.", "Back", show_again);
     } else {
         ble_keyboard_forget(i);
         name_set(s_edit_addr, NULL);

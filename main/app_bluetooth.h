@@ -1,11 +1,17 @@
 // Sticky Vault - the Connections page and typing (app_bluetooth.c).
 #pragma once
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "esp_err.h"
 #include "ui_screens.h"
 
 // The Connections page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
+
+// A saved device's name ("Device N" without one); addr as in ble_keyboard_hosts().
+void app_device_name(const uint8_t addr[6], char *out, size_t len);
 
 // A page that types is about to be shown; `show` shows it again, after a look at
 // Connections (a tap on the device's name in its title bar).

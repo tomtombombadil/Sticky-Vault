@@ -22,6 +22,7 @@ static ui_pin_submit_cb_t s_on_submit;
 static lv_obj_t *s_dots[PIN_MAX];
 static lv_obj_t *s_note;
 static lv_obj_t *s_pad;  // the PIN page's keypad
+static ui_button_cb_t s_on_first_digit;  // the unlock page's
 static ui_button_cb_t s_on_button;
 
 #define KEY_CLICK_HZ 3000
@@ -267,13 +268,16 @@ static void keypad_event(lv_event_t *e)
         } else if (s_on_submit != NULL) {
             s_on_submit(s_pin, s_pin_len);  // may change screens
             ui_pin_wipe();
-            if (s_pad == pad) {  // still the same page
+            // Still the same page. The unlock page leaves its dots: redrawing them would
+            // hold up the page that comes next.
+            if (s_pad == pad && s_on_first_digit == NULL) {
                 update_dots();
             }
             return;
         }
     } else if (key[0] >= '0' && key[0] <= '9' && s_pin_len < PIN_MAX) {
         s_pin[s_pin_len++] = key[0];
+        if (s_pin_len == 1 && s_on_first_digit != NULL) s_on_first_digit();
     }
     update_dots();
 }
@@ -301,6 +305,7 @@ static void show_pin_page(const char *prompt, ui_pin_submit_cb_t on_submit, bool
 {
     ui_pin_wipe();
     s_on_submit = on_submit;
+    s_on_first_digit = NULL;
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen("Sticky Vault", &top);
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
@@ -375,7 +380,11 @@ static void show_pin_page(const char *prompt, ui_pin_submit_cb_t on_submit, bool
 
 void ui_pin_screen_show(const char *prompt, ui_pin_submit_cb_t on_submit) { show_pin_page(prompt, on_submit, false); }
 
-void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit) { show_pin_page("Enter your PIN", on_submit, true); }
+void ui_unlock_screen_show(ui_pin_submit_cb_t on_submit, ui_button_cb_t on_start)
+{
+    show_pin_page("Enter your PIN", on_submit, true);
+    s_on_first_digit = on_start;
+}
 
 // -------------------------------------------------------- message page -----
 
@@ -491,7 +500,7 @@ void ui_call_user_cb(lv_event_t *e)
 
 // ----------------------------------------------------------- home page -----
 
-void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_lock, const ui_home_actions_t *actions)
+void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions)
 {
     s_note = NULL;
     lv_coord_t top;
@@ -505,7 +514,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_loc
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
     // The parts as tiles (a row of 5 in landscape, 2 x 3 in portrait), a
-    // Dev Mode key, an Auto-Lock key and a Lock key at the bottom.
+    // Dev Mode key, a Lock Settings key and a Lock key at the bottom.
     const int cols = ui_landscape() ? 5 : 2, rows = (5 + cols - 1) / cols;
     const lv_coord_t lock_h = ui_landscape() ? 76 : 96;
     const lv_coord_t grid_top = top + 66;  // Room for two status lines.
@@ -538,9 +547,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const char *auto_loc
                             ui_call_user_cb, (void *)actions->dev_mode);
     lv_obj_set_size(dev, dev_w, lock_h);
     lv_obj_align(dev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
-    char text[48];
-    snprintf(text, sizeof text, "Auto-Lock:\n%s", auto_lock);
-    lv_obj_t *idle = ui_tile(scr, text, &lv_font_montserrat_20, false, ui_call_user_cb, (void *)actions->auto_lock);
+    lv_obj_t *idle = ui_tile(scr, "Lock Settings", &lv_font_montserrat_20, false, ui_call_user_cb, (void *)actions->auto_lock);
     lv_obj_set_size(idle, dev_w, lock_h);
     lv_obj_align(idle, LV_ALIGN_BOTTOM_LEFT, 2 * pad + dev_w, -pad);
 

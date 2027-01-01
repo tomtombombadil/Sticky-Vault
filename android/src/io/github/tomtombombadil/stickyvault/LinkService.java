@@ -29,6 +29,7 @@ import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
@@ -36,8 +37,8 @@ import java.util.UUID;
 /**
  * Keeps a Bluetooth link to the paired Sticky and sends back what it asks.
  *
- * A test (docs/SPEC.md, step 2): how fast and how reliably does a phone answer
- * with its screen off and the app closed? It holds no secret and unlocks nothing.
+ * It shows whether the Sticky is locked, can lock it, and can be half of its key (PhoneKey):
+ * the Sticky asks for that only after its owner typed the PIN there.
  */
 @SuppressWarnings("deprecation")  // the older GATT calls also work on Android 10 to 12
 public final class LinkService extends Service {
@@ -53,16 +54,48 @@ public final class LinkService extends Service {
     static int answers;
     static String lockResult = "";  // only a Lock tap that failed
     private static final byte STATUS = 0x10;
+    private static final byte KEY_STATUS = 0x11;
     private static final int UNKNOWN = -1, UNLOCKED = 0, LOCKED = 1;
     private static int lockState = UNKNOWN;  // what the Sticky said last...
     private static String lockSince = "";    // ...and when
     private static boolean live;             // it is connected, so that is how it is now
+    // Is this phone half of the key? The Sticky must have it on its list AND the key must still be
+    // in this phone: uninstalling the app deletes it (Tom was shown green without one, 2027-01-01).
+    private static final int NOT_A_KEY = 0, A_KEY = 1, KEY_LOST = 2;
+    private static int keyState = UNKNOWN;
     static int signal;                       // dBm, 0 = not measured
 
     /** Green "Locked", red "Unlocked", grey when the app can't know (Tom, 2027-01-01). */
     static int lockColor() {
         if (!live || lockState == UNKNOWN) return 0xFF616161;
         return lockState == LOCKED ? 0xFF1B7F3B : 0xFFC62828;
+    }
+
+    static int keyColor() {
+        if (!live || keyState == UNKNOWN) return 0xFF616161;
+        return keyState == A_KEY ? 0xFF1B7F3B : 0xFFC62828;
+    }
+
+    /** Connected, and the Sticky says this phone is not a key. */
+    static boolean notAKey() {
+        return live && keyState == NOT_A_KEY;
+    }
+
+    static boolean isAKey() {
+        return live && keyState == A_KEY;
+    }
+
+    /** The Sticky expects this phone's key, but it is gone. */
+    static boolean keyLost() {
+        return live && keyState == KEY_LOST;
+    }
+
+    static String keyText() {
+        if (live && keyState == A_KEY) return "This phone is a key\nDon't uninstall this app";
+        if (live && keyState == KEY_LOST) return "Key deleted\nTap to see why";
+        if (live && keyState == NOT_A_KEY) return "Not a key\nTap to see how";
+        if (live) return "Key: unknown";
+        return keyState == UNKNOWN ? "Key: not connected" : "Key: not connected\nLast seen " + (keyState == A_KEY ? "on" : "off");
     }
 
     static String lockButton() {
@@ -97,6 +130,9 @@ public final class LinkService extends Service {
     private boolean up;     // Android told us the Sticky is connected
     private boolean ready;  // ...and the app can answer
     private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
+    private static final int KEY = 4;
+    // The Phone Key's messages: see KEY_ASK in components/ble/ble_keyboard.c.
+    private static final byte KEY_ASK = 0x20, KEY_ANSWER = 0x21, KEY_ASK_MAKE = 0x23, NO_KEY = 3;
     private static final String DO_LOCK = "lock";
     private int sending = ANSWERING;  // what the message on its way is
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
@@ -137,7 +173,7 @@ public final class LinkService extends Service {
         c.startForegroundService(new Intent(c, LinkService.class));
     }
 
-    /** Asks the Sticky to lock. All the app can do: it never unlocks. */
+    /** Asks the Sticky to lock. */
     static Intent lockIntent(Context c) {
         return new Intent(c, LinkService.class).setAction(DO_LOCK);
     }
@@ -356,8 +392,73 @@ public final class LinkService extends Service {
                 main.post(() -> status(g, value[1] == 1 ? LOCKED : UNLOCKED));
                 return;
             }
+            if (value.length == 2 && value[0] == KEY_STATUS) {
+                keyStatus(g, value[1] == 1);
+                return;
+            }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
+            if (value.length == 17) {
+                if (value[0] == KEY_ASK || value[0] == KEY_ASK_MAKE) half(g, back, value);
+                return;
+            }
             main.post(() -> send(g, back, value, ANSWERING, 0));
+        }
+
+        /** The Sticky said if this phone is on its list; the phone's key store says if the key is here. */
+        private void keyStatus(BluetoothGatt g, boolean listed) {
+            new Thread(() -> {
+                int found = NOT_A_KEY;
+                String problem = null;
+                if (listed) {
+                    try {
+                        found = PhoneKey.exists() ? A_KEY : KEY_LOST;
+                    } catch (Exception e) {
+                        found = UNKNOWN;
+                        problem = "The phone's key store failed: " + e.getClass().getSimpleName();
+                    }
+                }
+                final int now = found;
+                final String bad = problem;
+                main.post(() -> {
+                    if (g != gatt) return;
+                    if (bad != null) note(bad);
+                    else if (now != keyState) {
+                        note(now == A_KEY ? "This phone is a key to the Sticky"
+                                : now == KEY_LOST ? "The Sticky expects a key this phone no longer has"
+                                : "This phone is not a key to the Sticky");
+                    }
+                    keyState = now;
+                    changed();
+                });
+            }).start();
+        }
+
+        /** The security chip may take a moment: not on the main thread. */
+        private void half(BluetoothGatt g, BluetoothGattCharacteristic back, byte[] question) {
+            new Thread(() -> {
+                byte[] message;
+                String problem = null;
+                try {
+                    final byte[] answer = PhoneKey.answer(Arrays.copyOfRange(question, 1, 17), question[0] == KEY_ASK_MAKE);
+                    if (answer == null) {
+                        message = new byte[] {NO_KEY};
+                        problem = "The Sticky asked for a key this phone doesn't have";
+                    } else {
+                        message = new byte[17];
+                        message[0] = KEY_ANSWER;
+                        System.arraycopy(answer, 0, message, 1, 16);
+                    }
+                } catch (Exception e) {
+                    message = null;
+                    problem = "The phone's key store failed: " + e.getClass().getSimpleName();
+                }
+                final byte[] out = message;
+                final String bad = problem;
+                main.post(() -> {
+                    if (bad != null) note(bad);
+                    if (out != null) send(g, back, out, out.length == 1 ? ANSWERING : KEY, 0);
+                });
+            }).start();
         }
 
         private void status(BluetoothGatt g, int now) {
@@ -409,6 +510,11 @@ public final class LinkService extends Service {
                     // That it is locked now, the Sticky says itself (status).
                     if (status != BluetoothGatt.GATT_SUCCESS) tell("NOT locked: the Sticky refused (" + status + ")");
                     else Toast.makeText(LinkService.this, "Sent: lock", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (what == KEY) {
+                    note(status == BluetoothGatt.GATT_SUCCESS ? "Gave the Sticky this phone's half of the key"
+                            : "The Sticky didn't take the key (" + status + ")");
                     return;
                 }
                 if (what == READY) {

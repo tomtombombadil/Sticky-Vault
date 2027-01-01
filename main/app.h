@@ -1,6 +1,7 @@
 // Sticky Vault - the app's pages (unlock, home, 2FA codes, passwords).
 #pragma once
 
+#include "vault.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -30,3 +31,8 @@ bool app_busy(void);
 // The vault file was replaced or deleted over USB: lock, wipe the codes and
 // go back to the unlock page. Call with ui_lock() held.
 void app_vault_file_changed(void);
+// For vault_on_phone_ask(): asks the phone over Bluetooth.
+vault_phone_result_t app_phone_ask(const vault_phone_question_t *q, size_t n, bool make, size_t *which,
+                                   uint8_t answer[16]);
+// A restart is needed, which wipes an old key for good; the page already says so.
+bool app_restart_wanted(void);

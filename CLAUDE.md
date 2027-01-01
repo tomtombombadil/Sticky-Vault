@@ -81,7 +81,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - **Always ready on USB (v0.26.0, Tom 2027-01-01)**: it sits on a desk, unlocked
   maybe twice a day, so on USB power it never sleeps. The AI button, face down, the Lock
   key and Auto-Lock lock it where it is (`app_lock`: the wipe hooks, then the keypad;
-  no restart, Bluetooth stays). Auto-Lock: home page key, NVS `lock`/`minutes`, default
+  no restart, Bluetooth stays). Auto-Lock: home page, Lock Settings, NVS `lock`/`minutes`, default
   30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
   before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
   not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.
@@ -113,6 +113,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   power off. USB command `logdump`; the flasher's "Get the Sticky's log"
   reads it in one click (+ Copy / Download). Ask Tom for it after any
   hardware problem. Logs never hold secrets, so neither does the card copy.
+- Keep the ELF of every build put on Tom's Sticky (`.session/elf/<version>-<first 8 of its
+  SHA-256>.elf`) before flashing the next: a crash is decoded with it.
+- A page part kept in a static pointer gets `ui_ref(&pointer)`; never `lv_obj_is_valid()` (it
+  follows freed memory: the keypad crash of 2027-01-01, fixed in v0.28.0).
 - Crashes (v0.24.2): `main/crash_note.c` keeps the call chain of a crash (code
   addresses only) through the restart; the next start logs "crash: build ...".
   Decode with addr2line and that build's ELF. One crash on 2026-12-31 while Tom
@@ -180,6 +184,22 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
+- **Phone Key (v0.28.0, app 0.7; Tom 2027-01-01)**: a phone or tablet with the app is half
+  of the key, next to the PIN (`components/vault/pin_record.h`: the scheme;
+  `ble_keyboard_phone_ask`: the messages; `PhoneKey.java`: a key in Android's secure
+  hardware). Up to 4, any one will do. Lock Settings (was Auto-Lock), Unlock With. Without the phone no PIN is checked and no
+  try counted; the master password always opens it. Forgetting such a device is refused.
+  After adding one the Sticky restarts: the start wipes deleted settings for real
+  (`nvs_scrub.c`, before `nvs_flash_init`; ESP-IDF 5.4 only marks them), else the old PIN-only record
+  would undo it. Raising `GATT_LAYOUT` or a new address doesn't lose the key, a reinstalled app does.
+  Uninstalling the app deletes the phone's key for good (Tom was locked out, 2027-01-01): always tell him to
+  install over the old app, never to uninstall. The app's key is green only if the Sticky lists the phone AND
+  the key is still in it. Asking for the master password before adding a phone: Tom said no, it doesn't address
+  the cause.
+- **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
+  phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
+  (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw
+  (`ui_display_quick_page`). The half of the key waits in RAM 30 s at most. The log says "unlock: key N ms, file N ms".
 - **Pairing (Tom, 2026-12-31): the person holding the Sticky makes the
   connection.** The computer shows a 6-digit code, the owner types it on the
   Sticky's keypad (the unlock keypad) and taps OK; nothing to confirm on the
