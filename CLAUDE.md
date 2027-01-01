@@ -184,7 +184,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
-- **Phone Key (v0.28.0, app 0.5; Tom 2027-01-01)**: a phone or tablet with the app is half
+- **Phone Key (v0.28.0, app 0.7; Tom 2027-01-01)**: a phone or tablet with the app is half
   of the key, next to the PIN (`components/vault/pin_record.h`: the scheme;
   `ble_keyboard_phone_ask`: the messages; `PhoneKey.java`: a key in Android's secure
   hardware). Up to 4, any one will do. Lock Settings (was Auto-Lock), Unlock With. Without the phone no PIN is checked and no
