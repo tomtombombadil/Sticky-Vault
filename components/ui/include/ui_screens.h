@@ -124,7 +124,8 @@ bool ui_qr_screen_show(const char *title, const char *caption, const char *paylo
 
 // ---- A menu: up to 12 choices as big keys (ui_vault_screens.c) ----
 
-// `labels` are copied; the one at `selected` is black. A tap calls
+// `labels` are copied; the one at `selected` is black (SIZE_MAX: none). Up to
+// three are full-width keys. A tap calls
 // on_pick(index), Back calls on_back.
 void ui_choice_screen_show(const char *title, const char *const *labels, size_t count, size_t selected,
                            ui_index_cb_t on_pick, ui_button_cb_t on_back);

@@ -586,7 +586,9 @@ void ui_choice_screen_show(const char *title, const char *const *labels, size_t 
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t h = lv_display_get_vertical_resolution(NULL);
     const lv_coord_t pad = 16, gap = 12, back_h = ui_landscape() ? 72 : 88;
-    const lv_coord_t cols = ui_landscape() ? 4 : 3, rows = ui_landscape() ? 3 : 4;
+    // Up to three: full-width keys, room for a few words.
+    const bool few = count <= 3;
+    const lv_coord_t cols = few ? 1 : ui_landscape() ? 4 : 3, rows = few || ui_landscape() ? 3 : 4;
     const lv_coord_t key_w = (w - 2 * pad - (cols - 1) * gap) / cols;
     const lv_coord_t key_h = (h - top - 2 * pad - back_h - rows * gap) / rows;
     for (size_t i = 0; i < count && i < (size_t)(cols * rows); i++) {

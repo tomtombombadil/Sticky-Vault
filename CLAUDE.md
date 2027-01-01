@@ -192,9 +192,11 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   queued ("Types when the computer connects"). The title bar says how a job
   ended (`ble_keyboard_on_done` -> `app_type_done`).
 - Typing speed (v0.24.2; Tom: a setting to match what the PC can handle): a
-  menu on the Bluetooth page, NVS `speed`: Slow 60 ms a report, Normal 1 / Fast
+  menu under Typing Settings, NVS `speed`: Slow 60 ms a report, Normal 1 / Fast
   2 / Fastest 4 reports per connection interval. The order of the reports never
-  changes. Default Normal; the log says which at start.
+  changes. Default Fastest (Tom tested it: flawless); the
+  log says which at start. Don't blame apps for a slow or lost key without
+  evidence.
 - Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
   jobs in a queue (`s_job`), all dropped when the link is lost or on the wipe
   hook; without a computer only one tap waits. Queued short jobs get no log
@@ -228,8 +230,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Entry page (Tom, 2026-12-16): big keys - a 2 x 3 grid beside the entry
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
-- Typing: Login = user name, Tab, password, Enter; a tapped 2FA row
-  types the digits only (no Enter).
+- Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
+  speed, what to press after a user name (Tab / Enter / Nothing) and after a
+  password (Enter / Nothing), for the Username, Password and Login keys.
+  Defaults Tab and Enter. Login never puts both in one box (the user name's is
+  readable): Nothing still means Tab there, Enter waits 2 s for a second page.
+  A tapped 2FA row and New Password's Type It add nothing.
 
 ## Macro Pad (v0.11.0; editor v0.15.0)
 - Tom, 2026-12-16: simple shortcuts (copy, paste, volume) are NOT what a

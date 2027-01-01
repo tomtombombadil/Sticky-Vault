@@ -130,7 +130,7 @@ static int64_t s_fast_adv_until;
 
 // Settings.
 static keymap_t s_layout = KEYMAP_US_ANSI;
-static ble_speed_t s_speed = BLE_SPEED_NORMAL;
+static ble_speed_t s_speed = BLE_SPEED_FASTEST;
 
 // Typing jobs, oldest first; [0] is the one being typed. Every tap clicks, so
 // every tap has to type (Tom, 2026-12-31): quick ones wait their turn here.
@@ -1300,21 +1300,34 @@ esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count)
     return ready ? ESP_OK : ESP_ERR_NOT_FINISHED;
 }
 
+static size_t add_text(keystroke_t *keys, const char *text)
+{
+    size_t n = 0;
+    uint32_t ch;
+    while ((ch = keymap_next_utf8(&text)) != 0) n += (size_t)keymap_char(s_layout, ch, keys + n);
+    return n;
+}
+
 esp_err_t ble_keyboard_type(const char *text)
 {
+    return ble_keyboard_type_two(text, 0, "");
+}
+
+esp_err_t ble_keyboard_type_two(const char *first, unsigned pause_ms, const char *second)
+{
     if (!s_started) return ESP_ERR_INVALID_STATE;
-    const size_t len = strlen(text);
+    const size_t len = strlen(first) + strlen(second);
     if (len == 0 || len > TYPE_MAX) return ESP_ERR_INVALID_ARG;
-    if (keymap_untypable(s_layout, text) > 0) return ESP_ERR_NOT_SUPPORTED;
-    keystroke_t *keys = malloc(2 * len * sizeof *keys);
+    if (keymap_untypable(s_layout, first) > 0 || keymap_untypable(s_layout, second) > 0) return ESP_ERR_NOT_SUPPORTED;
+    const size_t size = (2 * len + 1) * sizeof(keystroke_t);
+    keystroke_t *keys = malloc(size);
     if (keys == NULL) return ESP_ERR_NO_MEM;
-    size_t n = 0;
-    const char *p = text;
-    uint32_t ch;
-    while ((ch = keymap_next_utf8(&p)) != 0) n += (size_t)keymap_char(s_layout, ch, keys + n);
+    size_t n = add_text(keys, first);
+    if (pause_ms > 0) keys[n++] = (keystroke_t){KEY_WAIT_MOD, (uint8_t)(pause_ms > 2550 ? 255 : pause_ms / 10)};
+    n += add_text(keys + n, second);
     const esp_err_t err = ble_keyboard_send(keys, n);
     volatile uint8_t *w = (volatile uint8_t *)keys;
-    for (size_t i = 0; i < 2 * len * sizeof *keys; i++) w[i] = 0;
+    for (size_t k = 0; k < size; k++) w[k] = 0;
     free(keys);
     return err;
 }
