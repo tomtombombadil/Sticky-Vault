@@ -284,8 +284,17 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   (`app_vault_file_changed()`), refused while an unlock runs (`app_busy()`).
   The page sends a `.kdbx` as `vault.kdbx`.
 - USB is a cable, not a radio: no Wi-Fi / BLE file transfer for the vault.
-  No unlock is needed for file commands (the card itself can be pulled out
-  and read anyway; the file is encrypted).
+- **USB lock (v0.24.0, `main/usb_lock.c`)**: files, `logdump` and `owner` work
+  only while unlocked or in Dev Mode; else "<command> fail Unlock the Sticky
+  first." (the page waits and asks again). Always allowed: `time`, and sending
+  the first `.kdbx` to a card without one. Limits to be honest about: the card
+  can still be pulled out and read (the vault file is encrypted), live log
+  lines still print on the port, and USB flashing / reading the chip's memory
+  is only stopped by flash encryption + Secure Boot.
+- **Dev Mode** (Tom, 2026-12-31: a button, so Claude can work on it): home page
+  key, only while unlocked; USB open while locked, kept across restarts (NVS
+  `devmode`/`start`), 24 hours, shown on the PIN page and lock screen. It never
+  bypasses the PIN. Ask Tom to turn it on before reading the log over COM3.
 - Host-tested: `tools/host_tests/test_files.c` (stubs in `files_stubs/`).
 
 ## Tests
@@ -297,6 +306,9 @@ Tom, 2026-12-16: no more swapping the SD card; replace the vault file safely.
   password "correct horse 9!"), plus damaged / cut files and XML fuzzing.
 
 ## Toolchain
+- Outside code is pinned (v0.24.0): GitHub Actions by commit, ESP-IDF and
+  mbedTLS by tag + commit check, and esp-web-tools by SHA-256, served from our
+  own site (`tools/make_site.py`), never from a CDN.
 - ESP-IDF v5.4.2, target esp32s3. LVGL 9.6.1 from GitHub via
   `components/ui/idf_component.yml`; `dependencies.lock` is committed.
 - Building on Windows: git's line-ending conversion makes the LVGL download

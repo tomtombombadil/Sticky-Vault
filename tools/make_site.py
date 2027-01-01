@@ -12,12 +12,37 @@ Bluetooth pairings and settings on every update (Tom, 2026-12-16: a reflash
 must keep the PIN).
 """
 import argparse
+import hashlib
+import io
 import json
 import re
 import shutil
+import tarfile
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+# The browser flasher, served from our own site instead of a CDN: whoever
+# controls that code controls what gets flashed. The exact package, checked
+# against its SHA-256. To update: change both after looking at the new one.
+FLASHER_URL = "https://registry.npmjs.org/esp-web-tools/-/esp-web-tools-10.4.0.tgz"
+FLASHER_SHA256 = "f18da75335d2f0dca044c4bb052848c0696e7b03cc23d61d8530dd6eba0a9008"
+
+
+def add_flasher(out):
+    data = urllib.request.urlopen(FLASHER_URL, timeout=60).read()
+    if hashlib.sha256(data).hexdigest() != FLASHER_SHA256:
+        raise SystemExit("esp-web-tools is not the package we checked: not publishing")
+    out.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        for m in tar.getmembers():
+            folder, _, name = m.name.rpartition("/")
+            if m.isfile() and (folder == "package/dist/web" or m.name == "package/LICENSE"):
+                (out / name).write_bytes(tar.extractfile(m).read())
+    if not (out / "install-button.js").exists():
+        raise SystemExit("esp-web-tools has no install-button.js")
 
 
 def macro_defaults():
@@ -61,6 +86,8 @@ def main():
             raise SystemExit(f"{p['path']} would overwrite NVS")
     if not any(p["offset"] == 0 for p in parts) or len(parts) < 3:
         raise SystemExit("flash_args is missing pieces")
+
+    add_flasher(out / "esp-web-tools")
 
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     (out / "index.html").write_text(html.replace("__VERSION__", args.version)

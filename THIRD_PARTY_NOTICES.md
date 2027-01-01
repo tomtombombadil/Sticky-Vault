@@ -49,3 +49,9 @@ your option) and uses the `esp_hid` component (Apache 2.0).
 Espressif's framework, including NimBLE (Apache 2.0) and mbedTLS
 (Apache 2.0), is used as the build platform and is not copied into this
 repository.
+
+## ESP Web Tools 10.4.0 (Apache 2.0)
+
+The web flasher page serves it from our own site; fetched when the site is
+built from https://github.com/esphome/esp-web-tools (npm package
+`esp-web-tools`), with its LICENSE beside it. Not copied into this repository.

@@ -33,6 +33,7 @@
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 #include "ui_display.h"
+#include "usb_lock.h"
 #include "vault.h"
 
 static const char *TAG = "files";
@@ -450,8 +451,37 @@ static void cmd_get(const char *name)
 
 // ---------------------------------------------------------------- entry ----
 
+// While locked (usb_lock.h): only what sends the first vault to a card that
+// has none - there is nothing to unlock yet. Checked again at `end`, as
+// `put` may have put a vault back (recover) or one may have arrived since.
+// Call without the SPI lock.
+static bool allowed(const char *line)
+{
+    if (usb_access_open()) return true;
+    if (strcmp(line, "cancel") == 0) return true;
+    if (strncmp(line, "data ", 5) == 0) return true;  // only fills the memory `put` was given
+    const bool first = strcmp(line, "ls") == 0 || (strncmp(line, "put ", 4) == 0 && ends_with(line, ".kdbx")) ||
+                       (strcmp(line, "end") == 0 && s_put.active && ends_with(s_put.name, ".kdbx"));
+    return first && vault_probe() == VAULT_NO_FILE;
+}
+
 bool files_handle(char *line)
 {
+    static const char *const answers[][2] = {{"ls", "ls"},   {"put ", "put"}, {"data ", "data"},
+                                             {"end", "put"}, {"rm ", "rm"},   {"get ", "get"}};
+    if (!allowed(line)) {
+        for (size_t i = 0; i < sizeof answers / sizeof answers[0]; i++) {
+            const char *cmd = answers[i][0];
+            const size_t n = strlen(cmd);
+            if (cmd[n - 1] == ' ' ? strncmp(line, cmd, n) == 0 : strcmp(line, cmd) == 0) {
+                if (strcmp(cmd, "end") == 0) put_reset();
+                printf("%s fail " USB_LOCKED_TEXT "\n", answers[i][1]);
+                fflush(stdout);
+                return true;
+            }
+        }
+        return false;
+    }
     if (strcmp(line, "ls") == 0) {
         cmd_ls();
     } else if (strncmp(line, "put ", 4) == 0) {

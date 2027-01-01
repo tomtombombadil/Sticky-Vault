@@ -23,6 +23,7 @@
 #include "totp.h"
 #include "ui_display.h"
 #include "ui_screens.h"
+#include "usb_lock.h"
 #include "vault.h"
 
 static const char *TAG = "app";
@@ -202,6 +203,7 @@ static void on_pin(const char *pin, size_t length)
 static void show_pin_entry(const char *note)
 {
     ui_pin_screen_show("Enter your PIN", on_pin);
+    if (note == NULL && dev_mode_on()) note = "Dev Mode is on: USB is open.";
     if (note != NULL) {
         ui_pin_screen_set_note(note);
     }
@@ -468,6 +470,39 @@ static void show_bluetooth(void)
     app_bluetooth_show(show_home);
 }
 
+static void dev_mode_turn_on(void)
+{
+    if (dev_mode_set(true) == ESP_OK) {
+        show_home();
+    } else {
+        ui_message_screen_show("Dev Mode", "It couldn't be turned on. Is the Sticky's clock set?", "Home", show_home);
+    }
+}
+
+static void dev_mode_turn_off(void)
+{
+    if (dev_mode_set(false) == ESP_OK) {
+        show_home();
+    } else {
+        ui_message_screen_show("Dev Mode", "It's off for now, but that couldn't be saved. Please try again.",
+                               "Home", show_home);
+    }
+}
+
+static void show_dev_mode(void)
+{
+    if (dev_mode_on()) {
+        ui_message_screen_show2("Dev Mode", "Dev Mode is on: USB works while the Sticky is locked.", "Turn Off",
+                                dev_mode_turn_off, "Back", show_home);
+    } else {
+        ui_message_screen_show2("Dev Mode",
+                                "Anyone with a USB cable can then read the log and copy, replace or delete the "
+                                "files, even while the Sticky is locked. Your PIN is still needed to open the "
+                                "vault.\n\nIt turns itself off after 24 hours.",
+                                "Turn On", dev_mode_turn_on, "Back", show_home);
+    }
+}
+
 static void lock_now(void)
 {
     free_codes();
@@ -503,6 +538,7 @@ static void show_home(void)
         .bluetooth = show_bluetooth,
         .generator = show_generator,
         .lock = lock_now,
+        .dev_mode = show_dev_mode,
     };
     char status[120];
     int len = snprintf(status, sizeof(status), "%u passwords", (unsigned)vault_entry_count());
@@ -521,7 +557,7 @@ static void show_home(void)
         snprintf(status + len, sizeof(status) - (size_t)len, "\nFull unlock (after a file change): %u s",
                  (unsigned)((ms + 500) / 1000));
     }
-    ui_home_screen_show(status, &actions);
+    ui_home_screen_show(status, dev_mode_on(), &actions);
 }
 
 void app_wipe(void)

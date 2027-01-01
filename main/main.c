@@ -23,6 +23,7 @@
 #include "owner.h"
 #include "console.h"
 #include "log_ring.h"
+#include "usb_lock.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ui_display.h"
@@ -81,10 +82,11 @@ void app_main(void)
     log_ring_start();  // keep the log on the Sticky (USB command logdump)
     ESP_ERROR_CHECK(bsp_init());
     report_board();
-    console_start();
     if (vault_init() != ESP_OK) {
         ESP_LOGE(TAG, "vault storage (NVS) did not start");
     }
+    dev_mode_init();
+    console_start();
     bsp_register_wipe_hook(app_wipe);
     bsp_register_wipe_hook(log_ring_save);  // the log to the card before sleep / restart
 
@@ -152,6 +154,7 @@ void app_main(void)
         down_was = down;
         log_ring_tick();
         clock_sync_tick();
+        dev_mode_tick();
 
         // Face-down panic lock (spec): turned screen-down while unlocked for
         // FACE_DOWN_MS -> wipe and sleep. The IMU is read every 100 ms.

@@ -387,7 +387,7 @@ void ui_call_user_cb(lv_event_t *e)
 
 // ----------------------------------------------------------- home page -----
 
-void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
+void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions)
 {
     s_note = NULL;
     lv_coord_t top;
@@ -401,7 +401,7 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
     lv_obj_align(line, LV_ALIGN_TOP_MID, 0, top + 10);
 
     // The parts as tiles (a row of 5 in landscape, 2 x 3 in portrait), a
-    // full-width Lock key at the bottom.
+    // Dev Mode key and a wide Lock key at the bottom.
     const int cols = ui_landscape() ? 5 : 2, rows = (5 + cols - 1) / cols;
     const lv_coord_t lock_h = ui_landscape() ? 76 : 96;
     const lv_coord_t grid_top = top + 66;  // Room for two status lines.
@@ -428,8 +428,13 @@ void ui_home_screen_show(const char *status, const ui_home_actions_t *actions)
 
     lv_obj_t *lock = ui_tile(scr, "Lock", &lv_font_montserrat_28, true, ui_call_user_cb,
                           (void *)actions->lock);
-    lv_obj_set_size(lock, w - 2 * pad, lock_h);
-    lv_obj_align(lock, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    const lv_coord_t dev_w = ui_landscape() ? 250 : 170;
+    lv_obj_set_size(lock, w - 3 * pad - dev_w, lock_h);
+    lv_obj_align(lock, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
+    lv_obj_t *dev = ui_tile(scr, dev_mode ? "Dev Mode: On" : "Dev Mode: Off", &lv_font_montserrat_20, dev_mode,
+                            ui_call_user_cb, (void *)actions->dev_mode);
+    lv_obj_set_size(dev, dev_w, lock_h);
+    lv_obj_align(dev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
 
     ui_show(scr);
 }
@@ -686,6 +691,12 @@ lv_obj_t *ui_box(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_
 
 static char s_owner_name[64];
 static char s_owner_contact[64];
+static bool s_dev_mode;
+
+void ui_set_dev_mode(bool on)
+{
+    s_dev_mode = on;
+}
 
 void ui_set_owner(const char *name, const char *contact)
 {
@@ -731,7 +742,7 @@ static void build_lock_screen(void)
     ui_box(scr, cx - 8, body_y + 70, 16, 44, UI_WHITE, 4);
 
     lv_obj_t *title = ui_text(scr, "Sticky Vault", &lv_font_montserrat_48);
-    lv_obj_t *locked = ui_text(scr, "Locked", &lv_font_montserrat_28);
+    lv_obj_t *locked = ui_text(scr, s_dev_mode ? "Locked - Dev Mode is on" : "Locked", &lv_font_montserrat_28);
     lv_obj_t *hint = ui_text(scr, "Tap the AI button to wake", &lv_font_montserrat_20);
     if (wide) {
         const lv_coord_t tx = w / 2 + 10;

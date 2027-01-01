@@ -164,8 +164,8 @@ Two cases, both look like "it won't connect":
   phone that is only "present": 30-50 ms (or longer), latency 0-4, timeout
   ~2 s (timeout must exceed `(1 + latency) x interval x 2`).
 - Pace typing from the interval actually in use (`conn_itvl` after
-  `BLE_GAP_EVENT_CONN_UPDATE`), and log it - the log line "typed N keys in M
-  ms (link interval I ms)" is how we check on Tom's PC.
+  `BLE_GAP_EVENT_CONN_UPDATE`), and log it - the "typed" log
+  line (a range and the speed, never a short job's length) is how we check on Tom's PC.
 - [test] One radio serves the PC link, the phone link, the nearby scan and
   advertising. A 7.5 ms PC link plus a 30 % duty scan means skipped PC
   connection events. Pause the nearby scan while typing.

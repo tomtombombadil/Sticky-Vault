@@ -12,6 +12,7 @@
 
 #include "bsp_sticky.h"
 #include "files.h"
+#include "usb_lock.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/sha256.h"
 #include "vault.h"
@@ -21,6 +22,8 @@
 // ------------------------------------------------------------------ stubs --
 static bool s_busy;
 static int s_changed;
+static bool s_open = true;
+bool usb_access_open(void) { return s_open; }
 static int s_ui_depth, s_spi_depth;
 esp_err_t bsp_spi_lock(TickType_t t) { (void)t; s_spi_depth++; return ESP_OK; }
 void bsp_spi_unlock(void) { s_spi_depth--; }
@@ -29,6 +32,18 @@ void ui_unlock(void) { s_ui_depth--; }
 bool app_busy(void) { return s_busy; }
 void app_vault_file_changed(void) { s_changed++; }
 bool vault_card_ready(void) { mkdir(BSP_SD_MOUNT_POINT, 0777); return true; }
+vault_state_t vault_probe(void)
+{
+    bool found = false;
+    DIR *dir = opendir(FOLDER);
+    struct dirent *e;
+    while (dir && (e = readdir(dir)) != NULL) {
+        const size_t n = strlen(e->d_name);
+        if (n > 5 && strcmp(e->d_name + n - 5, ".kdbx") == 0) found = true;
+    }
+    if (dir) closedir(dir);
+    return found ? VAULT_HAS_PIN : VAULT_NO_FILE;
+}
 int64_t esp_timer_get_time(void) { return 0; }
 esp_err_t esp_vfs_fat_info(const char *p, uint64_t *total, uint64_t *free_bytes)
 {
@@ -242,6 +257,47 @@ int main(int argc, char **argv)
     cmd("ls");
     CHECK(same_file(target, a, a_len));
     CHECK(count_temp_files() == 0);
+
+    // Locked, with a vault: nothing is read or changed.
+    static const char locked[] = "fail " USB_LOCKED_TEXT;
+    CHECK(starts(send("notes.txt", text, sizeof text, SIZE_MAX, NULL), "put ok"));
+    const int changed = s_changed;
+    s_open = false;
+    CHECK(strcmp(cmd("ls"), "ls fail " USB_LOCKED_TEXT "\n") == 0);
+    CHECK(strcmp(cmd("get vault.kdbx"), "get fail " USB_LOCKED_TEXT "\n") == 0);
+    CHECK(strstr(cmd("get notes.txt"), locked) != NULL);
+    CHECK(strcmp(cmd("rm vault.kdbx"), "rm fail " USB_LOCKED_TEXT "\n") == 0);
+    CHECK(strstr(send("vault.kdbx", b, b_len, SIZE_MAX, NULL), locked) != NULL);
+    CHECK(strstr(send("other.kdbx", b, b_len, SIZE_MAX, NULL), locked) != NULL);
+    CHECK(starts(cmd("cancel"), "cancel ok"));
+    CHECK(same_file(target, a, a_len));
+    // Locked between `put` and `end`: refused, and the send is dropped.
+    s_open = true;
+    sha_hex(text, 4, hex);
+    CHECK(starts(cmd("put 4 %s more.txt", hex), "put ready"));
+    CHECK(starts(cmd("data bm90IA=="), "data ok 4"));
+    s_open = false;
+    CHECK(strstr(cmd("end"), locked) != NULL);
+    s_open = true;
+    CHECK(starts(cmd("end"), "put fail no send"));
+    CHECK(strstr(cmd("ls"), "more.txt") == NULL);
+
+    // Locked, no vault on the card: the first one may be sent, nothing else.
+    CHECK(starts(cmd("rm vault.kdbx"), "rm ok"));
+    s_open = false;
+    CHECK(strstr(cmd("ls"), "ls end ") != NULL);
+    CHECK(strstr(cmd("get notes.txt"), locked) != NULL);
+    CHECK(strstr(cmd("rm notes.txt"), locked) != NULL);
+    CHECK(strstr(send("macros.txt", text, sizeof text, SIZE_MAX, NULL), locked) != NULL);
+    CHECK(starts(send("vault.kdbx", a, a_len, SIZE_MAX, NULL), "put ok"));
+    CHECK(strstr(send("vault.kdbx", b, b_len, SIZE_MAX, NULL), locked) != NULL);
+    CHECK(same_file(target, a, a_len));
+    // A vault cut off mid-replace (.bak only) comes back and is not replaced.
+    CHECK(rename(FOLDER "/vault.kdbx", FOLDER "/vault.kdbx.bak") == 0);
+    CHECK(strstr(send("vault.kdbx", b, b_len, SIZE_MAX, NULL), locked) != NULL);
+    CHECK(same_file(target, a, a_len));
+    CHECK(s_changed == changed + 2);
+    s_open = true;
 
     CHECK(s_ui_depth == 0 && s_spi_depth == 0);
     free(a);

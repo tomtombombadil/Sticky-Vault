@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sticky Vault - install on a reTerminal Sticky</title>
 <meta name="description" content="Install Sticky Vault on a Seeed Studio reTerminal Sticky straight from your browser.">
-<script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+<script type="module" src="esp-web-tools/install-button.js"></script>
 <style>
   /* Black and white like the Sticky's e-paper; grey only as an accent. */
   :root { --ink: #000; --paper: #fff; --grey: #d8d8d8; --muted: #444; }
@@ -277,6 +277,7 @@
     <li><strong>Lock</strong> on the home page, or <strong>tap the AI button</strong> to lock and sleep: everything decrypted is wiped and the screen shows a padlock. Tap AI again to wake. <strong>Hold AI 3 seconds</strong> to restart the Sticky (it wipes everything first, like a phone).</li>
     <li>On battery it sleeps by itself after 5 minutes without a touch.</li>
     <li>The vault is read only on the Sticky: edit it in KeePassXC, then send it again with <strong>Files on the Sticky</strong> (no need to take the card out). The Sticky locks, and the next PIN unlock takes the full-unlock time.</li>
+    <li><strong>USB is locked with the Sticky</strong>: its files, log and owner details can only be read or changed over USB while it is unlocked. Only the clock can be set, and the first vault sent to a card that has none. <strong>Dev Mode</strong> on the home page leaves USB open for 24 hours, for working on the firmware; the lock screen says so while it is on.</li>
     <li><strong>Files on the Sticky</strong>: list, send, download (for a backup) and delete the files in the card's <code>vault</code> folder over USB. A replaced file is only swapped in once it has arrived whole and was checked.</li>
       <li><strong>Name your devices</strong> on the Bluetooth page: tap a saved computer to call it "Work PC"...</li>
       <li><strong>Clock over Wi-Fi</strong>: once a day after an unlock, the Sticky sets its clock from a time server using your vault's Wi-Fi entries (an entry whose URL is <code>wifi:</code> followed by the network name, with the Wi-Fi password as its password). No separate Wi-Fi setup; Wi-Fi is on only for a few seconds. "Set the clock" below still works over USB.</li>
@@ -388,6 +389,19 @@
     return p;
   }
 
+  // Since v0.24.0 a locked Sticky answers "<command> fail Unlock the Sticky
+  // first.": say so and ask again until it's unlocked (3 minutes).
+  const LOCKED = "Unlock the Sticky first";
+  async function whenUnlocked(say, ask) {
+    const until = Date.now() + 180000;
+    while (true) {
+      const line = await ask();
+      if (!line.includes(LOCKED) || Date.now() > until) return line;
+      say("The Sticky is locked: enter your PIN on it. This page carries on by itself.");
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+
   // ------------------------------------------------------------ clock ---
   $("set-clock").addEventListener("click", async () => {
     const status = $("clock-status");
@@ -423,8 +437,10 @@
     const name = ownerText($("owner-name").value), contact = ownerText($("owner-contact").value);
     status.textContent = "Saving...";
     try {
-      await request("owner " + name + "\t" + contact, l => l.startsWith("owner "),
-                    {timeout: 15000, resend: 2000}).then(l => {
+      await whenUnlocked(m => { status.textContent = m; },
+                         () => request("owner " + name + "\t" + contact, l => l.startsWith("owner "),
+                                       {timeout: 15000, resend: 2000})).then(l => {
+        if (l.includes(LOCKED)) throw new Error("Not saved: the Sticky is still locked.");
         if (!l.startsWith("owner ok")) throw new Error("The Sticky couldn't save it.");
       });
       status.textContent = (name || contact ? "Saved: the lock screen shows it from the next lock."
@@ -472,13 +488,13 @@
     const found = [];
     let end;
     try {
-      end = await request("ls", l => l.startsWith("ls end") || l.startsWith("ls fail"), {
+      end = await whenUnlocked(m => { fstatus.textContent = m; }, () => request("ls", l => l.startsWith("ls end") || l.startsWith("ls fail"), {
         timeout: 15000, resend: 3000,
         onLine: l => {
           const m = /^ls (\d+) (.+)$/.exec(l);
           if (m && !found.some(f => f.name === m[2])) found.push({size: +m[1], name: m[2]});
           return !!m;
-        }});
+        }}));
     } catch (e) {
       fstatus.textContent = e.message;
       return false;
@@ -556,10 +572,10 @@
 
   // Sends a file to the Sticky's vault folder: checked (size + SHA-256) and
   // swapped in there. onProgress(done, total). Throws with the reason.
-  async function putFile(name, data, onProgress) {
+  async function putFile(name, data, onProgress, say = m => { fstatus.textContent = m; }) {
     const sha = hex(await crypto.subtle.digest("SHA-256", data));
     try {
-      let line = await request(`put ${data.length} ${sha} ${name}`, l => l.startsWith("put "));
+      let line = await whenUnlocked(say, () => request(`put ${data.length} ${sha} ${name}`, l => l.startsWith("put ")));
       if (!line.startsWith("put ready")) throw new Error(why(line));
       const CHUNK = 3072;
       for (let off = 0; off < data.length; off += CHUNK) {
@@ -577,10 +593,10 @@
 
   // Reads a file from the vault folder, checked against its SHA-256.
   // onProgress(bytes so far). Throws with the reason.
-  async function getFile(name, size, onProgress) {
+  async function getFile(name, size, onProgress, say = m => { fstatus.textContent = m; }) {
     const parts = [];
     let got = 0;
-    const end = await request("get " + name, l => l.startsWith("get end") || l.startsWith("get fail"), {
+    const end = await whenUnlocked(say, () => request("get " + name, l => l.startsWith("get end") || l.startsWith("get fail"), {
       timeout: 15000,
       onLine: l => {
         if (!l.startsWith("got ")) return false;
@@ -591,7 +607,7 @@
         got += bytes.length;
         if (onProgress) onProgress(got);
         return true;
-      }});
+      }}));
     if (end.startsWith("get fail")) throw new Error(why(end));
     const data = new Uint8Array(got);
     let at = 0;
@@ -627,7 +643,13 @@
     }
     progress.hidden = true;
     const msg = fstatus.textContent;
-    if (conn.port) await refresh();
+    if (ok && /\.kdbx$/i.test(name)) {  // it has locked: the list can't be read, so add the file here
+      files = files.filter(f => f.name !== name).concat({name, size: data.length})
+                   .sort((a, b) => a.name.localeCompare(b.name));
+      renderFiles();
+    } else if (ok && conn.port) {
+      await refresh();
+    }
     fstatus.textContent = msg;
     if (ok) { $("files-pick").value = ""; }
     busy(false);
@@ -664,7 +686,8 @@
     busy(true);
     let msg;
     try {
-      const line = await request("rm " + f.name, l => l.startsWith("rm "));
+      const line = await whenUnlocked(m => { fstatus.textContent = m; },
+                                      () => request("rm " + f.name, l => l.startsWith("rm ")));
       msg = line.startsWith("rm ok") ? "Deleted " + f.name + "." : "Not deleted: " + why(line);
     } catch (e) {
       msg = "Not deleted: " + e.message;
@@ -1138,7 +1161,8 @@
     try {
       // Asked again every 2 s until it starts: a Sticky that is just waking
       // up or restarting misses the first request.
-      await request("logdump", line => line.includes(LOG_END), {timeout: 15000, resend: 2000, onLine: line => {
+      const end = await whenUnlocked(m => { status.textContent = m; }, () => request("logdump",
+                    line => line.includes(LOG_END) || line.startsWith("logdump fail"), {timeout: 15000, resend: 2000, onLine: line => {
         if (line.includes("---- the Sticky's log ----")) {
           inside = true;
           lines.length = 0;
@@ -1146,7 +1170,8 @@
         }
         if (inside && !line.includes(LOG_END)) lines.push(clean(line));
         return inside;
-      }});
+      }}));
+      if (end.includes(LOCKED)) throw new Error("The Sticky is still locked: unlock it, then click Get the Sticky's log again.");
       show();
       status.textContent = "Got " + lines.length + " lines. Copy or Download them and send them to the developer.";
     } catch (e) {
@@ -1184,7 +1209,7 @@
     mstatus.textContent = "Reading the Sticky's keys...";
     let bytes;
     try {
-      bytes = await getFile("macros.txt", 0, null);
+      bytes = await getFile("macros.txt", 0, null, m => { mstatus.textContent = m; });
     } catch (e) {
       if (/isn't there/i.test(e.message)) {
         useText(SAMPLE_MACROS, "the samples");
@@ -1205,7 +1230,7 @@
     }
     return withSticky(async () => {
       mstatus.textContent = "Sending the keys...";
-      await putFile("macros.txt", new TextEncoder().encode(fileText()), null);
+      await putFile("macros.txt", new TextEncoder().encode(fileText()), null, m => { mstatus.textContent = m; });
       mstatus.textContent = "Sent: " + macros.length + " key" + (macros.length === 1 ? "" : "s") +
                             ". Open the Macro Pad on the Sticky to use them.";
     });

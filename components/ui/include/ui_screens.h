@@ -44,10 +44,12 @@ typedef struct {
     ui_button_cb_t bluetooth;  // Bluetooth (computers)
     ui_button_cb_t generator;  // New Password
     ui_button_cb_t lock;       // Lock
+    ui_button_cb_t dev_mode;   // Dev Mode
 } ui_home_actions_t;
 
 // `status` = one or two lines under the title bar, e.g. "Battery 82%".
-void ui_home_screen_show(const char *status, const ui_home_actions_t *actions);
+// `dev_mode` = it is on (its key turns black).
+void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_actions_t *actions);
 
 // The 2FA page: each entry's name, its code in big digits and a bar for the
 // time left. Codes change when due; the bar moves in 5-second steps, so the
@@ -194,6 +196,9 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
 // Please contact if found: <contact>"); an empty one leaves its line out.
 // Copied (up to 63 characters each).
 void ui_set_owner(const char *name, const char *contact);
+
+// Says "Dev Mode is on" on the lock screen, from the next one shown.
+void ui_set_dev_mode(bool on);
 
 // The side buttons: step < (-1) or > (+1) on a paged screen, as if that key
 // was tapped. Returns false if the screen has no page keys.

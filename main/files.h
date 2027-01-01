@@ -13,6 +13,10 @@
 //   get <name>                -> "get size <bytes>", "got <base64>" lines,
 //                                "get end <sha256>"
 //
+// While the Sticky is locked and Dev Mode is off (usb_lock.h) each answers
+// "<command> fail Unlock the Sticky first.", except what sends the first
+// .kdbx to a card without one.
+//
 // Replacing or deleting a .kdbx locks the vault and goes back to the unlock
 // page, so the next unlock runs on the new file.
 #pragma once
