@@ -59,6 +59,19 @@ public final class LinkService extends Service {
     private static boolean live;             // it is connected, so that is how it is now
     static int signal;                       // dBm, 0 = not measured
 
+    /** Green "Locked", red "Unlocked", grey when the app can't know (Tom, 2027-01-01). */
+    static int lockColor() {
+        if (!live || lockState == UNKNOWN) return 0xFF616161;
+        return lockState == LOCKED ? 0xFF1B7F3B : 0xFFC62828;
+    }
+
+    static String lockButton() {
+        if (live && lockState == LOCKED) return "Locked\nsince " + lockSince;
+        if (live && lockState == UNLOCKED) return "Unlocked\nTap to lock";
+        if (lockState == UNKNOWN) return "Not connected";
+        return "Not connected\nLast seen " + (lockState == LOCKED ? "locked" : "unlocked");
+    }
+
     /** "Unlocked", "Locked", or that the app can't know right now. */
     static String lockText() {
         final String word = lockState == LOCKED ? "LOCKED" : "UNLOCKED";

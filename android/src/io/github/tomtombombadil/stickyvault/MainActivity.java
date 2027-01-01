@@ -3,6 +3,7 @@ package io.github.tomtombombadil.stickyvault;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -17,7 +18,6 @@ import android.widget.TextView;
 
 /** One page: on / off, Android's Bluetooth settings, and what happened. */
 public final class MainActivity extends Activity {
-    private TextView lockStatus;
     private TextView status;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private final Runnable measure = this::measure;
@@ -32,29 +32,27 @@ public final class MainActivity extends Activity {
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         final TextView what = new TextView(this);
-        what.setText("Lock your Sticky from here, or with the button in this app's notification. The app can't "
+        what.setText("Lock your Sticky with the button above, or with the button in this app's notification. The app can't "
                 + "unlock it and keeps no secrets. It also measures how fast your phone answers.\n\n1. Pair the Sticky in Bluetooth settings.\n2. Tap Start.\n3. Close the app and use the "
                 + "phone as always.");
         what.setTextSize(16);
-        lockStatus = new TextView(this);
-        lockStatus.setTextSize(28);
-        lockStatus.setPadding(0, pad, 0, 0);
         status = new TextView(this);
         status.setTextSize(18);
         status.setPadding(0, pad, 0, pad);
         power = new Button(this);
         power.setOnClickListener(v -> toggle());
         lock = new Button(this);
-        lock.setText("Lock the Sticky");
-        lock.setTextSize(22);
-        lock.setMinHeight(4 * pad);
+        lock.setTextSize(28);
+        lock.setAllCaps(false);
+        lock.setTextColor(0xFFFFFFFF);
+        lock.setMinHeight(8 * pad);
         lock.setOnClickListener(v -> startForegroundService(LinkService.lockIntent(this)));
         final Button bluetooth = new Button(this);
         bluetooth.setText("Bluetooth settings");
         bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         history = new TextView(this);
         history.setPadding(0, pad, 0, 0);
-        for (View v : new View[] {lockStatus, status, lock, what, power, bluetooth, history}) page.addView(v);
+        for (View v : new View[] {lock, status, what, power, bluetooth, history}) page.addView(v);
         final ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         scroll.setPadding(pad, pad, pad, pad);
@@ -121,7 +119,8 @@ public final class MainActivity extends Activity {
         final boolean on = LinkService.isOn(this);
         power.setText(on ? "Stop" : "Start");
         lock.setEnabled(on);
-        lockStatus.setText("Sticky: " + LinkService.lockText());
+        lock.setText(on ? LinkService.lockButton() : "Off\nTap Start below");
+        lock.setBackgroundTintList(ColorStateList.valueOf(on ? LinkService.lockColor() : 0xFF616161));
         status.setText((on ? LinkService.state : "Off")
                 + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
                 + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
