@@ -15,11 +15,13 @@
 #include <string.h>
 #include <strings.h>
 
+#include "ble_keyboard.h"
 #include "bsp_sticky.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "kdbx.h"
+#include "nvs.h"
 #include "totp.h"
 #include "ui_display.h"
 #include "ui_screens.h"
@@ -86,6 +88,7 @@ static struct {
 } s_job;
 
 static bool s_job_running;
+static bool s_lock_after;  // lock as soon as the running unlock ends
 
 static void job_done(void);
 static void kdf_time_text(char *out, size_t size);
@@ -202,7 +205,7 @@ static void on_pin(const char *pin, size_t length)
 
 static void show_pin_entry(const char *note)
 {
-    ui_pin_screen_show("Enter your PIN", on_pin);
+    ui_unlock_screen_show(on_pin);
     if (note == NULL && dev_mode_on()) note = "Dev Mode is on: USB is open.";
     if (note != NULL) {
         ui_pin_screen_set_note(note);
@@ -213,6 +216,10 @@ static void show_pin_entry(const char *note)
 
 static void job_done(void)
 {
+    if (s_lock_after) {
+        app_lock();
+        return;
+    }
     if (s_job.kind == JOB_PASSWORD) {
         if (s_job.status == KDBX_OK) {
             show_choose_pin();
@@ -503,11 +510,66 @@ static void show_dev_mode(void)
     }
 }
 
-static void lock_now(void)
+void app_lock(void)
 {
-    free_codes();
-    vault_lock();
+    s_lock_after = s_job_running;
+    if (s_job_running) return;
+    bsp_run_wipe_hooks();  // the vault, codes, PIN, generated password, waiting typing jobs...
+    ble_keyboard_status_t bt;
+    ble_keyboard_status(&bt);
+    if (bt.pairing) ble_keyboard_pair(false);
     app_start();
+}
+
+// Auto-Lock (Tom, 2027-01-01): on a desk the Sticky stays open while it is used, and
+// this is the net for when its owner forgets to lock it.
+static const struct {
+    uint16_t minutes;
+    const char *name;
+} k_idle[] = {{5, "5 minutes"}, {30, "30 minutes"}, {60, "1 hour"}, {240, "4 hours"}, {0, "Never"}};
+#define IDLE_CHOICES (sizeof k_idle / sizeof k_idle[0])
+#define LOCK_NS "lock"
+static size_t s_idle = 1;
+
+static void load_idle(void)
+{
+    static bool loaded;
+    if (loaded) return;
+    loaded = true;
+    nvs_handle_t nvs;
+    uint16_t minutes;
+    if (nvs_open(LOCK_NS, NVS_READONLY, &nvs) != ESP_OK) return;
+    if (nvs_get_u16(nvs, "minutes", &minutes) == ESP_OK) {
+        for (size_t i = 0; i < IDLE_CHOICES; i++) {
+            if (k_idle[i].minutes == minutes) s_idle = i;
+        }
+    }
+    nvs_close(nvs);
+}
+
+int64_t app_auto_lock_us(void)
+{
+    load_idle();
+    return k_idle[s_idle].minutes * 60 * 1000000LL;
+}
+
+static void pick_idle(size_t index)
+{
+    s_idle = index;
+    nvs_handle_t nvs;
+    if (nvs_open(LOCK_NS, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_u16(nvs, "minutes", k_idle[index].minutes) == ESP_OK) nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    show_home();
+}
+
+static void show_auto_lock(void)
+{
+    const char *names[IDLE_CHOICES];
+    for (size_t i = 0; i < IDLE_CHOICES; i++) names[i] = k_idle[i].name;
+    load_idle();
+    ui_choice_screen_show("Lock After No Taps For", names, IDLE_CHOICES, s_idle, pick_idle, show_home);
 }
 
 bool app_busy(void)
@@ -537,7 +599,8 @@ static void show_home(void)
         .macros = show_macros,
         .bluetooth = show_bluetooth,
         .generator = show_generator,
-        .lock = lock_now,
+        .lock = app_lock,
+        .auto_lock = show_auto_lock,
         .dev_mode = show_dev_mode,
     };
     char status[120];
@@ -557,7 +620,8 @@ static void show_home(void)
         snprintf(status + len, sizeof(status) - (size_t)len, "\nFull unlock (after a file change): %u s",
                  (unsigned)((ms + 500) / 1000));
     }
-    ui_home_screen_show(status, dev_mode_on(), &actions);
+    load_idle();
+    ui_home_screen_show(status, dev_mode_on(), k_idle[s_idle].name, &actions);
 }
 
 void app_wipe(void)

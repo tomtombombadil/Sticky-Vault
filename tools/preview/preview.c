@@ -221,10 +221,10 @@ int main(int argc, char **argv)
     ui_busy_screen_show("Sticky Vault", "Opening the vault...");
     shot(dir, "busy");
 
-    const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button, on_button, on_button};
-    ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", false, &actions);
+    const ui_home_actions_t actions = {on_button, on_button, on_button, on_button, on_button, on_button, on_button, on_button};
+    ui_home_screen_show("42 passwords  -  Battery 82%\nFull unlock (after a file change): 14 s", false, "30 minutes", &actions);
     shot(dir, "home");
-    ui_home_screen_show("42 passwords  -  Battery 82%", true, &actions);
+    ui_home_screen_show("42 passwords  -  Battery 82%", true, "30 minutes", &actions);
     shot(dir, "home_dev_mode");
 
     static const uint8_t key[] = "12345678901234567890";
@@ -344,6 +344,12 @@ int main(int argc, char **argv)
     ui_set_owner("Tom Bombadil", "555-0100 or tom.bombadil@example.com");
     ui_lock_screen_preview();
     shot(dir, "lock_owner");
+    ui_unlock_screen_show(on_pin);
+    ui_pin_screen_set_note("Wrong PIN. 4 tries left.");
+    shot(dir, "unlock_owner");
+    ui_set_owner("", "");
+    ui_unlock_screen_show(on_pin);
+    shot(dir, "unlock_plain");
     ui_set_owner("", "555-0100");
     ui_lock_screen_preview();
     shot(dir, "lock_contact_only");
