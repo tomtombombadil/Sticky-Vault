@@ -98,7 +98,7 @@ static void set_page(kb_page_t page)
 
 static void wipe_textarea(void)
 {
-    if (s_entry.ta == NULL || !lv_obj_is_valid(s_entry.ta)) {
+    if (s_entry.ta == NULL) {
         return;
     }
     char *t = (char *)lv_textarea_get_text(s_entry.ta);
@@ -114,7 +114,7 @@ static void wipe_textarea(void)
 
 void ui_text_entry_set_note(const char *note)
 {
-    if (s_entry.note != NULL && lv_obj_is_valid(s_entry.note)) {
+    if (s_entry.note != NULL) {
         lv_label_set_text(s_entry.note, note != NULL ? note : "");
     }
 }
@@ -225,6 +225,7 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     lv_obj_set_style_border_color(ta, ui_grey(UI_BLACK), LV_STATE_FOCUSED);
     lv_obj_add_state(ta, LV_STATE_FOCUSED);  // Shows the cursor.
     s_entry.ta = ta;
+    ui_ref(&s_entry.ta);
 
     // Hide / Show and Back: right of the box (landscape, stacked when both),
     // or in the row under it (portrait: Back left, Hide right).
@@ -249,6 +250,7 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     }
 
     s_entry.note = ui_text(scr, "", &lv_font_montserrat_20);
+    ui_ref(&s_entry.note);
     lv_label_set_long_mode(s_entry.note, LV_LABEL_LONG_MODE_WRAP);
     const lv_coord_t note_x = pad + (back_w ? back_w + pad : 0);
     lv_obj_set_width(s_entry.note, wide ? box_w : w - note_x - pad - (secret ? side_w + pad : 0));
@@ -422,7 +424,7 @@ static struct {
 
 static void wipe_password_label(void)
 {
-    if (s_view.password != NULL && lv_obj_is_valid(s_view.password)) {
+    if (s_view.password != NULL) {
         char *t = lv_label_get_text(s_view.password);
         if (t != NULL) {
             ui_secure_zero(t, strlen(t));
@@ -456,7 +458,7 @@ static void view_show_event(lv_event_t *e)
 
 void ui_entry_screen_set_note(const char *note)
 {
-    if (s_view.note != NULL && lv_obj_is_valid(s_view.note)) {
+    if (s_view.note != NULL) {
         lv_label_set_text(s_view.note, note != NULL ? note : "");
     }
 }
@@ -533,6 +535,7 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
     if (entry->url[0] && (wide || y < grid_y - 60)) y = field(scr, pad, y, col_w, "Website", entry->url, NULL);
     if (entry->group[0] && (wide || y < grid_y - 60)) y = field(scr, pad, y, col_w, "Group", entry->group, NULL);
     if (!entry->password[0]) s_view.password = NULL;
+    ui_ref(&s_view.password);
 
     // [Login] [Username] / [Password] [Show Password] / [QR Code] [Back]
     entry_key_t keys[6];
@@ -563,6 +566,7 @@ void ui_entry_screen_show(const ui_entry_view_t *entry, const ui_entry_actions_t
         if (key_def.cb == view_show_event) s_view.show_label = lv_obj_get_child(key, 0);
     }
     s_view.note = ui_bar_note(scr);
+    ui_ref(&s_view.note);
 
     lv_obj_add_event_cb(scr, view_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);
@@ -625,7 +629,7 @@ static const lv_font_t *gen_font(const char *password)
 
 static void gen_wipe_label(void)
 {
-    if (s_gen.text != NULL && lv_obj_is_valid(s_gen.text)) {
+    if (s_gen.text != NULL) {
         char *t = lv_label_get_text(s_gen.text);
         if (t != NULL) ui_secure_zero(t, strlen(t));
     }
@@ -641,7 +645,7 @@ static void gen_deleted(lv_event_t *e)
 
 void ui_generator_screen_update(const char *password, const char *length_label)
 {
-    if (s_gen.text == NULL || !lv_obj_is_valid(s_gen.text)) return;
+    if (s_gen.text == NULL) return;
     gen_wipe_label();
     lv_obj_set_style_text_font(s_gen.text, gen_font(password), 0);
     lv_label_set_text(s_gen.text, password);
@@ -651,7 +655,7 @@ void ui_generator_screen_update(const char *password, const char *length_label)
 
 void ui_generator_screen_set_note(const char *note)
 {
-    if (s_gen.note != NULL && lv_obj_is_valid(s_gen.note)) lv_label_set_text(s_gen.note, note ? note : "");
+    if (s_gen.note != NULL) lv_label_set_text(s_gen.note, note ? note : "");
 }
 
 void ui_generator_screen_show(const char *password, const char *length_label, const ui_generator_actions_t *actions)
@@ -681,6 +685,7 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
     s_gen.text_w = w - 2 * pad - 40;
     s_gen.text_h = box_h - 8 - 12;
     s_gen.text = ui_text(inner, password, gen_font(password));
+    ui_ref(&s_gen.text);
     lv_label_set_long_mode(s_gen.text, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(s_gen.text, s_gen.text_w);
     lv_obj_set_style_text_align(s_gen.text, LV_TEXT_ALIGN_CENTER, 0);
@@ -706,6 +711,7 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
         if (k == 1) s_gen.length = lv_obj_get_child(key, 0);
     }
     s_gen.note = ui_bar_note(scr);
+    ui_ref(&s_gen.note);
     lv_obj_add_event_cb(scr, gen_deleted, LV_EVENT_DELETE, NULL);
     ui_show(scr);
 }

@@ -21,6 +21,7 @@ static size_t s_pin_len;
 static ui_pin_submit_cb_t s_on_submit;
 static lv_obj_t *s_dots[PIN_MAX];
 static lv_obj_t *s_note;
+static lv_obj_t *s_pad;  // the PIN page's keypad
 static ui_button_cb_t s_on_button;
 
 #define KEY_CLICK_HZ 3000
@@ -125,6 +126,17 @@ lv_obj_t *ui_text(lv_obj_t *parent, const char *s, const lv_font_t *font)
     lv_obj_set_style_text_font(label, font, 0);
     lv_obj_set_style_text_color(label, ui_grey(UI_BLACK), 0);
     return label;
+}
+
+static void ref_deleted(lv_event_t *e)
+{
+    lv_obj_t **ref = lv_event_get_user_data(e);
+    if (*ref == lv_event_get_target_obj(e)) *ref = NULL;
+}
+
+void ui_ref(lv_obj_t **ref)
+{
+    if (*ref != NULL) lv_obj_add_event_cb(*ref, ref_deleted, LV_EVENT_DELETE, ref);
 }
 
 void ui_show(lv_obj_t *scr)
@@ -255,7 +267,7 @@ static void keypad_event(lv_event_t *e)
         } else if (s_on_submit != NULL) {
             s_on_submit(s_pin, s_pin_len);  // may change screens
             ui_pin_wipe();
-            if (lv_obj_is_valid(pad)) {
+            if (s_pad == pad) {  // still the same page
                 update_dots();
             }
             return;
@@ -336,6 +348,7 @@ static void show_pin_page(const char *prompt, ui_pin_submit_cb_t on_submit, bool
     lv_obj_set_width(s_note, left_w - 2 * pad);
     lv_obj_set_style_text_align(s_note, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_note, pad, row_y + box + (locked ? 12 : 20));
+    ui_ref(&s_note);
     if (locked) draw_owner_small(scr, pad, left_w - 2 * pad, h - 14);
 
     // Dark grey band: separates the entry area from the keypad (accent only).
@@ -346,6 +359,8 @@ static void show_pin_page(const char *prompt, ui_pin_submit_cb_t on_submit, bool
         ui_box(scr, 0, band_y, w, 12, UI_DARK_GREY, 0);
     }
     lv_obj_t *keys = ui_keypad(scr, keypad_event);  // last child (the preview finds it there)
+    s_pad = keys;
+    ui_ref(&s_pad);
     if (wide) {
         lv_obj_set_pos(keys, w - keys_w, top);
         lv_obj_set_size(keys, keys_w, h - top);
@@ -614,7 +629,7 @@ static void totp_row_event(lv_event_t *e)
 
 void ui_totp_screen_set_note(const char *note)
 {
-    if (s_totp.bar_note != NULL && lv_obj_is_valid(s_totp.bar_note)) {
+    if (s_totp.bar_note != NULL) {
         lv_label_set_text(s_totp.bar_note, note != NULL ? note : "");
     }
 }
@@ -737,6 +752,7 @@ static void totp_build(void)
         lv_label_set_text(s_totp.note, "Tap a code to type it.");
     }
     s_totp.bar_note = ui_bar_note(scr);
+    ui_ref(&s_totp.bar_note);
 
     ui_bottom_row(scr, "Home", s_totp.on_back, totp_page_event, pages > 1);
 
