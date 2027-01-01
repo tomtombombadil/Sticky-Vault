@@ -233,8 +233,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
   speed, what to press after a user name (Tab / Enter / Nothing) and after a
   password (Enter / Nothing), for the Username, Password and Login keys.
-  Defaults Tab and Enter. Login never puts both in one box (the user name's is
-  readable): Nothing still means Tab there, Enter waits 2 s for a second page.
+  Defaults Tab and Enter. Login types exactly user name + key + password + key:
+  Tom had added safeguards taken out again ("Stop trying to outguess the user.
+  Just type what its told to type the way it is told to type it"). His users are
+  savvy: offer the setting, don't override it.
   A tapped 2FA row and New Password's Type It add nothing.
 
 ## Macro Pad (v0.11.0; editor v0.15.0)

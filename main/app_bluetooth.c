@@ -291,8 +291,7 @@ static void choose_layout(void)
 // What to press after a user name and a password (Tom, 2026-12-31), for the
 // Username, Password and Login keys. Never after a 2FA code or New Password.
 typedef enum { AFTER_TAB = 0, AFTER_ENTER, AFTER_NOTHING, AFTER_COUNT } after_t;
-#define AFTER_NS     "typing"
-#define NEXT_PAGE_MS 2000
+#define AFTER_NS "typing"
 static uint8_t s_after_user = AFTER_TAB, s_after_password = AFTER_ENTER;
 static const char *const k_after[AFTER_COUNT] = {"Tab", "Enter", "Nothing"};
 
@@ -424,14 +423,13 @@ static const char *type_note(esp_err_t err)
     }
 }
 
-// The parts in one string (free it with wipe_free); NULL parts are skipped.
-static char *join(const char *a, const char *b, const char *c, const char *d)
+const char *app_type(const char *a, const char *b, const char *c, const char *d)
 {
     const char *parts[4] = {a, b, c, d};
     size_t len = 0;
     for (int i = 0; i < 4; i++) len += parts[i] ? strlen(parts[i]) : 0;
     char *text = malloc(len + 1);
-    if (text == NULL) return NULL;
+    if (text == NULL) return type_note(ESP_ERR_NO_MEM);
     size_t at = 0;
     for (int i = 0; i < 4; i++) {
         const size_t n = parts[i] ? strlen(parts[i]) : 0;
@@ -439,49 +437,33 @@ static char *join(const char *a, const char *b, const char *c, const char *d)
         at += n;
     }
     text[len] = 0;
-    return text;
-}
-
-static void wipe_free(char *text)
-{
-    if (text == NULL) return;
-    kdbx_wipe(text, strlen(text));
+    const esp_err_t err = ble_keyboard_type(text);
+    kdbx_wipe(text, len);
     free(text);
+    return type_note(err);
 }
 
-const char *app_type(const char *a, const char *b, const char *c, const char *d)
+// The key a typing setting stands for; loads the settings the first time.
+static const char *after_key(const uint8_t *setting)
 {
-    char *text = join(a, b, c, d);
-    const esp_err_t err = text ? ble_keyboard_type(text) : ESP_ERR_NO_MEM;
-    wipe_free(text);
-    return type_note(err);
+    load_after();
+    return *setting == AFTER_TAB ? "\t" : *setting == AFTER_ENTER ? "\n" : NULL;
 }
 
 const char *app_type_username(const char *username)
 {
-    load_after();
-    return app_type(username, s_after_user == AFTER_TAB ? "\t" : s_after_user == AFTER_ENTER ? "\n" : NULL, NULL, NULL);
+    return app_type(username, after_key(&s_after_user), NULL, NULL);
 }
 
 const char *app_type_password(const char *password)
 {
-    load_after();
-    return app_type(password, s_after_password == AFTER_ENTER ? "\n" : NULL, NULL, NULL);
+    return app_type(password, after_key(&s_after_password), NULL, NULL);
 }
 
-// User name and password must never end up in one box, as the user name's is
-// readable: with "Nothing" after the user name a login still uses Tab. Enter
-// is for sites that ask for the password on a second page: give it time.
+// Exactly the one and then the other, as set (Tom, 2026-12-31: type what it is
+// told to, no second-guessing).
 const char *app_type_login(const char *username, const char *password)
 {
-    load_after();
     if (!username[0]) return app_type_password(password);
-    if (!password[0]) return app_type_username(username);
-    const char *end = s_after_password == AFTER_ENTER ? "\n" : NULL;
-    if (s_after_user != AFTER_ENTER) return app_type(username, "\t", password, end);
-    char *first = join(username, "\n", NULL, NULL), *second = join(password, end, NULL, NULL);
-    const esp_err_t err = first && second ? ble_keyboard_type_two(first, NEXT_PAGE_MS, second) : ESP_ERR_NO_MEM;
-    wipe_free(first);
-    wipe_free(second);
-    return type_note(err);
+    return app_type(username, after_key(&s_after_user), password, after_key(&s_after_password));
 }

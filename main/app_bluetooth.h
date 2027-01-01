@@ -17,7 +17,7 @@ void app_macros_show(ui_button_cb_t on_back);
 // the title bar ("Typed", "No computer connected"...).
 const char *app_type(const char *a, const char *b, const char *c, const char *d);
 // The same for an entry's keys, followed by what the typing settings say (Tab /
-// Enter / nothing). A login always moves to the next box in between.
+// Enter / nothing). A login is the one and then the other.
 const char *app_type_username(const char *username);
 const char *app_type_password(const char *password);
 const char *app_type_login(const char *username, const char *password);

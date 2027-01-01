@@ -75,8 +75,6 @@ esp_err_t ble_keyboard_forget(int index);
 // ESP_ERR_INVALID_SIZE: too many waiting. While one is typed up to 7 more wait
 // their turn; they are dropped if the link is lost or on ble_keyboard_cancel().
 esp_err_t ble_keyboard_type(const char *text);
-// Types `first`, waits pause_ms (up to 2550), then types `second`, as one job.
-esp_err_t ble_keyboard_type_two(const char *first, unsigned pause_ms, const char *second);
 // Sends key presses as they are (from macro_compile(); a KEY_WAIT_MOD step
 // pauses). Same errors as ble_keyboard_type(). The copy is wiped after.
 esp_err_t ble_keyboard_send(const keystroke_t *keys, size_t count);
