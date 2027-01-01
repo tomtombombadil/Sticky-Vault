@@ -123,7 +123,7 @@ the phone.
 
 ### Phone Key: your phone as half of the key
 
-*Needs version 0.28.2 on the Sticky and app 0.6.*
+*Needs version 0.28.2 on the Sticky and app 0.7.*
 
 With the Phone Key on, the Sticky opens only with **your PIN and your phone nearby**. You do nothing
 extra: type the PIN, and the Sticky asks the phone by itself. Without the phone, a thief can't open it
@@ -133,8 +133,13 @@ even with the right PIN.
 restarts once, to wipe the old key that worked with the PIN alone. You can add up to 4 phones and
 tablets; any one of them is enough.
 
-The app shows a big key: **green** when this phone is a key, **red** when it isn't. Tap the red one for these
-steps.
+The app shows a big key: **green** when this phone is a key, **red** when it isn't or when its key was
+deleted. Tap it for what to do.
+
+**Don't uninstall the app while the phone is a key.** Uninstalling it, or clearing its storage, deletes the
+phone's key for good; installing the app again doesn't bring it back. To update, install the new version
+over the old one: that keeps the key. To stop using a phone, first unlock the Sticky and turn the Phone Key
+off under **Lock Settings**, **Unlock with**. A second phone or tablet added as a key is a good spare.
 
 **Know your master password first.** It's the way in when the phone is lost, its battery is empty, or the
 app was uninstalled (that deletes the phone's key). The Sticky offers it when the phone doesn't answer.

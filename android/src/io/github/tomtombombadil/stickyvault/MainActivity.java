@@ -61,7 +61,10 @@ public final class MainActivity extends Activity {
         key.setCompoundDrawablePadding(pad);
         key.setPadding(pad, pad, pad, pad);
         key.setOnClickListener(v -> {
-            if (LinkService.isOn(this) && LinkService.notAKey()) explainKey();
+            if (!LinkService.isOn(this)) return;
+            if (LinkService.notAKey()) explainKey();
+            else if (LinkService.isAKey()) explain("Keep this app installed", KEEP);
+            else if (LinkService.keyLost()) explain("This phone's key was deleted", LOST);
         });
         final Button bluetooth = new Button(this);
         bluetooth.setText("Bluetooth settings");
@@ -99,12 +102,30 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    private static final String KEEP =
+            "The key exists only in this app on this phone. Uninstalling the app or clearing its storage deletes "
+            + "the key for good.\n\n"
+            + "To update, install the new version over this one. That keeps the key.\n\n"
+            + "Before you uninstall or change phones, unlock the Sticky and turn the phone key off under "
+            + "Lock Settings, Unlock With.";
+
+    private static final String LOST =
+            "The Sticky expects a key from this phone, but it's gone. Uninstalling the app or clearing its storage "
+            + "deletes it, and it can't be brought back.\n\n"
+            + "If another device is a key too, bring it near the Sticky and unlock as usual.\n\n"
+            + "If not, open the Sticky with your master password and choose a new PIN. Then add this phone again "
+            + "under Lock Settings, Unlock With.";
+
+    private void explain(String title, String text) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
     private void explainKey() {
         new AlertDialog.Builder(this)
                 .setTitle("Make this phone a key")
                 .setMessage("The Sticky then opens only with your PIN and this phone nearby.\n\n"
                         + "First make sure you know your master password. It opens the Sticky if this phone is lost, its "
-                        + "battery is empty or you uninstall this app.\n\n"
+                        + "battery is empty or you uninstall this app. Uninstalling deletes the key for good.\n\n"
                         + "On the Sticky:\n"
                         + "1. Unlock it.\n"
                         + "2. On the home page, tap Lock Settings.\n"

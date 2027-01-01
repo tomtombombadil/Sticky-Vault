@@ -17,6 +17,9 @@ As of 2027-01-01, version 0.28.0. Most important first within each part.
 5. **An outside look** at the security, before calling it ready for everyone.
 
 ## Phone app
+0. **A spare way in when the phone's key is gone** (Tom, 2027-01-01: uninstalled the app to update it and was
+   locked out): uninstalling deletes the key and Android can't prevent that. Idea: a recovery code, shown once
+   when a phone is added and kept on paper, that takes the phone's place next to the PIN.
 
 1. **Use it for a few days.** Does the Sticky ever lock while you sit at your desk? How much of the
    phone's battery does it use? Does it survive a night, and a restart of the phone?

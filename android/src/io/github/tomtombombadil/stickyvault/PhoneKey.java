@@ -31,6 +31,11 @@ final class PhoneKey {
         return (SecretKey) store.getKey(NAME, null);
     }
 
+    /** Does this phone still have its key? A reinstalled app doesn't. */
+    static synchronized boolean exists() throws Exception {
+        return load() != null;
+    }
+
     private static SecretKey make(boolean strongBox) throws GeneralSecurityException {
         final KeyGenerator maker = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, STORE);
         maker.init(new KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_SIGN)

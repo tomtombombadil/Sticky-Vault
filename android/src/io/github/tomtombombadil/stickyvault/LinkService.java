@@ -59,8 +59,10 @@ public final class LinkService extends Service {
     private static int lockState = UNKNOWN;  // what the Sticky said last...
     private static String lockSince = "";    // ...and when
     private static boolean live;             // it is connected, so that is how it is now
-    // Is this phone half of the key? Only the Sticky knows: it may have been turned off there.
-    private static int keyState = UNKNOWN;   // UNKNOWN, 0 or 1
+    // Is this phone half of the key? The Sticky must have it on its list AND the key must still be
+    // in this phone: uninstalling the app deletes it (Tom was shown green without one, 2027-01-01).
+    private static final int NOT_A_KEY = 0, A_KEY = 1, KEY_LOST = 2;
+    private static int keyState = UNKNOWN;
     static int signal;                       // dBm, 0 = not measured
 
     /** Green "Locked", red "Unlocked", grey when the app can't know (Tom, 2027-01-01). */
@@ -71,19 +73,29 @@ public final class LinkService extends Service {
 
     static int keyColor() {
         if (!live || keyState == UNKNOWN) return 0xFF616161;
-        return keyState == 1 ? 0xFF1B7F3B : 0xFFC62828;
+        return keyState == A_KEY ? 0xFF1B7F3B : 0xFFC62828;
     }
 
     /** Connected, and the Sticky says this phone is not a key. */
     static boolean notAKey() {
-        return live && keyState == 0;
+        return live && keyState == NOT_A_KEY;
+    }
+
+    static boolean isAKey() {
+        return live && keyState == A_KEY;
+    }
+
+    /** The Sticky expects this phone's key, but it is gone. */
+    static boolean keyLost() {
+        return live && keyState == KEY_LOST;
     }
 
     static String keyText() {
-        if (live && keyState == 1) return "This phone is a key";
-        if (live && keyState == 0) return "Not a key\nTap to see how";
-        if (live) return "Key: unknown\nThe Sticky needs 0.28.2";
-        return keyState == UNKNOWN ? "Key: not connected" : "Key: not connected\nLast seen " + (keyState == 1 ? "on" : "off");
+        if (live && keyState == A_KEY) return "This phone is a key\nDon't uninstall this app";
+        if (live && keyState == KEY_LOST) return "Key deleted\nTap to see why";
+        if (live && keyState == NOT_A_KEY) return "Not a key\nTap to see how";
+        if (live) return "Key: unknown";
+        return keyState == UNKNOWN ? "Key: not connected" : "Key: not connected\nLast seen " + (keyState == A_KEY ? "on" : "off");
     }
 
     static String lockButton() {
@@ -381,13 +393,7 @@ public final class LinkService extends Service {
                 return;
             }
             if (value.length == 2 && value[0] == KEY_STATUS) {
-                main.post(() -> {
-                    if (g != gatt) return;
-                    final int now = value[1] == 1 ? 1 : 0;
-                    if (now != keyState) note(now == 1 ? "This phone is a key to the Sticky" : "This phone is not a key to the Sticky");
-                    keyState = now;
-                    changed();
-                });
+                keyStatus(g, value[1] == 1);
                 return;
             }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
@@ -396,6 +402,35 @@ public final class LinkService extends Service {
                 return;
             }
             main.post(() -> send(g, back, value, ANSWERING, 0));
+        }
+
+        /** The Sticky said if this phone is on its list; the phone's key store says if the key is here. */
+        private void keyStatus(BluetoothGatt g, boolean listed) {
+            new Thread(() -> {
+                int found = NOT_A_KEY;
+                String problem = null;
+                if (listed) {
+                    try {
+                        found = PhoneKey.exists() ? A_KEY : KEY_LOST;
+                    } catch (Exception e) {
+                        found = UNKNOWN;
+                        problem = "The phone's key store failed: " + e.getClass().getSimpleName();
+                    }
+                }
+                final int now = found;
+                final String bad = problem;
+                main.post(() -> {
+                    if (g != gatt) return;
+                    if (bad != null) note(bad);
+                    else if (now != keyState) {
+                        note(now == A_KEY ? "This phone is a key to the Sticky"
+                                : now == KEY_LOST ? "The Sticky expects a key this phone no longer has"
+                                : "This phone is not a key to the Sticky");
+                    }
+                    keyState = now;
+                    changed();
+                });
+            }).start();
         }
 
         /** The security chip may take a moment: not on the main thread. */

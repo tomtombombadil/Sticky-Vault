@@ -192,6 +192,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   After adding one the Sticky restarts: the start wipes deleted settings for real
   (`nvs_scrub.c`, before `nvs_flash_init`; ESP-IDF 5.4 only marks them), else the old PIN-only record
   would undo it. Raising `GATT_LAYOUT` or a new address doesn't lose the key, a reinstalled app does.
+  Uninstalling the app deletes the phone's key for good (Tom was locked out, 2027-01-01): always tell him to
+  install over the old app, never to uninstall. The app's key is green only if the Sticky lists the phone AND
+  the key is still in it. Asking for the master password before adding a phone: Tom said no, it doesn't address
+  the cause.
 - **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
   phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
   (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw
