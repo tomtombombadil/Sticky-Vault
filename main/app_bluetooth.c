@@ -288,11 +288,11 @@ static void choose_layout(void)
                           pick_layout, show_again);
 }
 
-// What to press after a user name and a password (Tom, 2026-12-31), for the
-// Username, Password and Login keys. Never after a 2FA code or New Password.
+// What to press after a user name, a password (also New Password) and a 2FA
+// code (Tom, 2026-12-31).
 typedef enum { AFTER_TAB = 0, AFTER_ENTER, AFTER_NOTHING, AFTER_COUNT } after_t;
 #define AFTER_NS "typing"
-static uint8_t s_after_user = AFTER_TAB, s_after_password = AFTER_ENTER;
+static uint8_t s_after_user = AFTER_TAB, s_after_password = AFTER_ENTER, s_after_code = AFTER_NOTHING;
 static const char *const k_after[AFTER_COUNT] = {"Tab", "Enter", "Nothing"};
 
 static void load_after(void)
@@ -305,6 +305,7 @@ static void load_after(void)
     uint8_t v;
     if (nvs_get_u8(nvs, "after_user", &v) == ESP_OK && v < AFTER_COUNT) s_after_user = v;
     if (nvs_get_u8(nvs, "after_pass", &v) == ESP_OK && (v == AFTER_ENTER || v == AFTER_NOTHING)) s_after_password = v;
+    if (nvs_get_u8(nvs, "after_code", &v) == ESP_OK && v < AFTER_COUNT) s_after_code = v;
     nvs_close(nvs);
 }
 
@@ -338,11 +339,18 @@ static void pick_after_password(size_t index)
     show_typing();
 }
 
+static void pick_after_code(size_t index)
+{
+    s_after_code = (uint8_t)index;
+    save_after("after_code", s_after_code);
+    show_typing();
+}
+
 static void choose_speed(void)
 {
     // About how many characters a second, at the usual 15 ms interval.
-    static const char *const labels[BLE_SPEED_COUNT] = {"Slow\n8 / sec", "Normal\n33 / sec", "Fast\n65 / sec",
-                                                        "Fastest\n130 / sec"};
+    static const char *const labels[BLE_SPEED_COUNT] = {
+        "Slow: 8 characters a second", "Normal: 33 a second", "Fast: 65 a second", "Fastest: 130 a second"};
     ui_choice_screen_show("Typing Speed", labels, BLE_SPEED_COUNT, (size_t)ble_keyboard_speed(), pick_speed,
                           show_typing);
 }
@@ -354,6 +362,9 @@ static void pick_typing(size_t index)
     } else if (index == 1) {
         ui_choice_screen_show("After the User Name, Press", k_after, AFTER_COUNT, s_after_user, pick_after_user,
                               show_typing);
+    } else if (index == 3) {
+        ui_choice_screen_show("After a 2FA Code, Press", k_after, AFTER_COUNT, s_after_code, pick_after_code,
+                              show_typing);
     } else {
         ui_choice_screen_show("After the Password, Press", &k_after[AFTER_ENTER], 2, s_after_password - AFTER_ENTER,
                               pick_after_password, show_typing);
@@ -363,12 +374,13 @@ static void pick_typing(size_t index)
 static void show_typing(void)
 {
     load_after();
-    char text[3][40];
+    char text[4][40];
     snprintf(text[0], sizeof text[0], "Speed: %s", ble_keyboard_speed_name(ble_keyboard_speed()));
     snprintf(text[1], sizeof text[1], "After the user name: %s", k_after[s_after_user]);
     snprintf(text[2], sizeof text[2], "After the password: %s", k_after[s_after_password]);
-    const char *const labels[3] = {text[0], text[1], text[2]};
-    ui_choice_screen_show("Typing Settings", labels, 3, SIZE_MAX, pick_typing, show_again);
+    snprintf(text[3], sizeof text[3], "After a 2FA code: %s", k_after[s_after_code]);
+    const char *const labels[4] = {text[0], text[1], text[2], text[3]};
+    ui_choice_screen_show("Typing Settings", labels, 4, SIZE_MAX, pick_typing, show_again);
 }
 
 static void back(void)
@@ -458,6 +470,11 @@ const char *app_type_username(const char *username)
 const char *app_type_password(const char *password)
 {
     return app_type(password, after_key(&s_after_password), NULL, NULL);
+}
+
+const char *app_type_code(const char *code)
+{
+    return app_type(code, after_key(&s_after_code), NULL, NULL);
 }
 
 // Exactly the one and then the other, as set (Tom, 2026-12-31: type what it is

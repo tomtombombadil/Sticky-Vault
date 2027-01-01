@@ -270,7 +270,7 @@ static void free_codes(void)
     s_code_count = 0;
 }
 
-// A tap on a 2FA row types its current code (digits only, no Enter).
+// A tap on a 2FA row types its current code.
 static void type_code(size_t index)
 {
     int64_t now;
@@ -283,7 +283,7 @@ static void type_code(size_t index)
         return;
     }
     totp_format(code, s_codes[index].params.digits, digits, sizeof digits);
-    ui_totp_screen_set_note(app_type(digits, NULL, NULL, NULL));
+    ui_totp_screen_set_note(app_type_code(digits));
     wipe(digits, sizeof digits);
     wipe(&code, sizeof code);
 }

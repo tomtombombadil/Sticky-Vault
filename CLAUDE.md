@@ -231,13 +231,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   (Login, Username, Password, Show Password, QR Code, Back), montserrat 28,
   no "Type" in the names.
 - Typing Settings (v0.24.2, Tom 2026-12-31; Bluetooth page, NVS `typing`):
-  speed, what to press after a user name (Tab / Enter / Nothing) and after a
-  password (Enter / Nothing), for the Username, Password and Login keys.
-  Defaults Tab and Enter. Login types exactly user name + key + password + key:
+  speed, what to press after a user name (Tab / Enter / Nothing), after a
+  password (Enter / Nothing; also New Password's Type It) and after a 2FA code
+  (Tab / Enter / Nothing). Defaults Tab, Enter, Nothing. Login types exactly user name + key + password + key:
   Tom had added safeguards taken out again ("Stop trying to outguess the user.
   Just type what its told to type the way it is told to type it"). His users are
   savvy: offer the setting, don't override it.
-  A tapped 2FA row and New Password's Type It add nothing.
 
 ## Macro Pad (v0.11.0; editor v0.15.0)
 - Tom, 2026-12-16: simple shortcuts (copy, paste, volume) are NOT what a

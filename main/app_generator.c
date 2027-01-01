@@ -121,7 +121,7 @@ static void choose_length(void)
 
 static void type_it(void)
 {
-    ui_generator_screen_set_note(app_type(s_password, NULL, NULL, NULL));
+    ui_generator_screen_set_note(app_type_password(s_password));
 }
 
 static void back(void)

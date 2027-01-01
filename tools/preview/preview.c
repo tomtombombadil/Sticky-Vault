@@ -325,11 +325,13 @@ int main(int argc, char **argv)
     static const char *const lengths[] = {"16", "20", "24", "32", "40", "48", "64", "80", "96", "128", "192", "256"};
     ui_choice_screen_show("Password Length", lengths, 12, 1, on_select, on_button);
     shot(dir, "generator_lengths");
-    static const char *const speeds[] = {"Slow\n8 / sec", "Normal\n33 / sec", "Fast\n65 / sec", "Fastest\n130 / sec"};
+    static const char *const speeds[] = {"Slow: 8 characters a second", "Normal: 33 a second", "Fast: 65 a second",
+                                         "Fastest: 130 a second"};
     ui_choice_screen_show("Typing Speed", speeds, 4, 1, on_select, on_button);
     shot(dir, "typing_speed");
-    static const char *const typing[] = {"Speed: Fastest", "After the user name: Nothing", "After the password: Enter"};
-    ui_choice_screen_show("Typing Settings", typing, 3, SIZE_MAX, on_select, on_button);
+    static const char *const typing[] = {"Speed: Fastest", "After the user name: Nothing", "After the password: Enter",
+                                         "After a 2FA code: Nothing"};
+    ui_choice_screen_show("Typing Settings", typing, 4, SIZE_MAX, on_select, on_button);
     shot(dir, "typing_settings");
 
     ui_lock_screen_preview();
