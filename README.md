@@ -18,8 +18,8 @@ computer on the **Bluetooth** page (the computer shows a 6-digit code to type
 on the Sticky); then Type Login (user name, Tab, password, Enter), Type
 User Name and Type Password on an entry, or a tap on a 2FA code, type it on
 that computer like a keyboard (US, UK, German or French layout). Tap the **AI button** to
-lock and sleep (a padlock screen); tap it again to wake; hold it 3 seconds
-to restart. The screen is
+lock it: on USB power the keypad stays ready, on battery the Sticky sleeps (tap
+again to wake). Hold the button 3 seconds to restart. The screen is
 landscape, USB port on the right. Set
 the clock, and your name and contact for the lock screen ("Property of ...
 Please contact if found: ..."), from the web flasher page. Its **Files on the Sticky** section

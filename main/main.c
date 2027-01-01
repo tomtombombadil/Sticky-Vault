@@ -11,6 +11,7 @@
 // on the AI button wakes it. Held 3 seconds: wipe and restart, like a phone.
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <time.h>
 
 #include "ble_keyboard.h"
@@ -92,6 +93,10 @@ static void battery_tick(void)
     next = now + (ok ? 600 : 5) * 1000000LL;
 }
 
+// The phone app's Lock button: the main loop does it.
+static atomic_bool s_phone_lock;
+static void phone_lock(void) { atomic_store(&s_phone_lock, true); }
+
 // Locks; on battery it sleeps too.
 static void lock_up(void)
 {
@@ -131,6 +136,7 @@ void app_main(void)
     log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
     battery_tick();
     ble_keyboard_on_done(app_type_done);
+    ble_keyboard_on_lock(phone_lock);
     if (ble_keyboard_start() != ESP_OK) {
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }
@@ -170,6 +176,14 @@ void app_main(void)
             }
             pressed_since = -1;
             armed = true;
+        }
+        if (atomic_exchange(&s_phone_lock, false)) {
+            ESP_LOGI(TAG, "phone: locking");
+            bsp_buzzer_tone(1000, 60);
+            ui_lock();
+            app_lock();  // stays on, on battery too: it sleeps when idle
+            ui_unlock();
+            cleared = esp_timer_get_time();
         }
         // Up / Down: the page keys of a paged screen (Tom: the Sticky's own
         // buttons; acts on the press, once).

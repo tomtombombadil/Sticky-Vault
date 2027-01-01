@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -50,6 +51,7 @@ public final class LinkService extends Service {
     /** What the app's page shows. Read and changed on the main thread only. */
     static String state = "Off";
     static int answers;
+    static String lockResult = "";
     static final ArrayDeque<String> history = new ArrayDeque<>();
     static Runnable onChange;
 
@@ -59,7 +61,9 @@ public final class LinkService extends Service {
     private boolean waits;  // gatt is one Android reconnects by itself
     private boolean up;     // Android told us the Sticky is connected
     private boolean ready;  // ...and the app can answer
-    private boolean sayingReady;  // the message on its way is "ready", not an answer
+    private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
+    private static final String DO_LOCK = "lock";
+    private int sending = ANSWERING;  // what the message on its way is
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -98,6 +102,11 @@ public final class LinkService extends Service {
         c.startForegroundService(new Intent(c, LinkService.class));
     }
 
+    /** Asks the Sticky to lock. All the app can do: it never unlocks. */
+    static Intent lockIntent(Context c) {
+        return new Intent(c, LinkService.class).setAction(DO_LOCK);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -118,7 +127,24 @@ public final class LinkService extends Service {
         }
         if (gatt == null) connect(true);
         else checkSoon();
+        if (intent != null && DO_LOCK.equals(intent.getAction())) lock();
         return START_STICKY;
+    }
+
+    private void lock() {
+        final BluetoothGattService service = ready && gatt != null ? gatt.getService(SERVICE) : null;
+        final BluetoothGattCharacteristic to = service == null ? null : service.getCharacteristic(ANSWER);
+        if (to == null) tell("NOT locked: the Sticky is out of reach");
+        else callback.send(gatt, to, new byte[] {LOCK}, LOCK, 0);
+    }
+
+    /** Also over whatever the phone shows: the notification's button has no page of its own. */
+    private void tell(String what) {
+        note(what);
+        lockResult = what;
+        getSystemService(NotificationManager.class).notify(1, notification());
+        Toast.makeText(this, what, Toast.LENGTH_LONG).show();
+        changed();
     }
 
     @Override
@@ -142,8 +168,10 @@ public final class LinkService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.status)
                 .setContentTitle("Sticky Vault Test")
-                .setContentText(state)
+                .setContentText(lockResult.isEmpty() ? state : state + ". " + lockResult)
                 .setContentIntent(open)
+                .addAction(new Notification.Action.Builder(null, "Lock the Sticky", PendingIntent.getForegroundService(
+                        this, 1, lockIntent(this), PendingIntent.FLAG_IMMUTABLE)).build())
                 .setOngoing(true)
                 .build();
     }
@@ -180,7 +208,7 @@ public final class LinkService extends Service {
         }
         up = false;
         ready = false;
-        sayingReady = false;
+        sending = ANSWERING;
         main.removeCallbacks(check);
     }
 
@@ -221,7 +249,9 @@ public final class LinkService extends Service {
         if (onChange != null) onChange.run();
     }
 
-    private final BluetoothGattCallback callback = new BluetoothGattCallback() {
+    private final Callback callback = new Callback();
+
+    private final class Callback extends BluetoothGattCallback {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int now) {
             if (g != gatt) return;
@@ -234,7 +264,8 @@ public final class LinkService extends Service {
             } else if (now == BluetoothProfile.STATE_DISCONNECTED) {
                 up = false;
                 ready = false;
-                sayingReady = false;
+                if (sending == LOCK) tell("The link broke: look whether the Sticky locked");
+                sending = ANSWERING;
                 say("Waiting for the Sticky");
                 // Android goes on waiting by itself, unless this one was for now only.
                 if (!waits) connect(true);
@@ -261,10 +292,8 @@ public final class LinkService extends Service {
             say(status == BluetoothGatt.GATT_SUCCESS ? "Connected" : "Set-up failed (" + status + ")");
             if (status != BluetoothGatt.GATT_SUCCESS) return;
             ready = true;
-            main.post(() -> {
-                sayingReady = true;
-                send(g, d.getCharacteristic().getService().getCharacteristic(ANSWER), new byte[] {1}, 0);
-            });
+            main.post(() -> send(g, d.getCharacteristic().getService().getCharacteristic(ANSWER),
+                    new byte[] {READY}, READY, 0));
         }
 
         // Android 12 and older.
@@ -281,24 +310,38 @@ public final class LinkService extends Service {
         private void answer(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
             if (!ASK.equals(c.getUuid())) return;
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
-            main.post(() -> send(g, back, value, 0));
+            main.post(() -> send(g, back, value, ANSWERING, 0));
         }
 
         /** Android takes one message at a time: busy with the one before, try again shortly. */
-        private void send(BluetoothGatt g, BluetoothGattCharacteristic to, byte[] value, int tries) {
-            if (g != gatt || to == null) return;
+        void send(BluetoothGatt g, BluetoothGattCharacteristic to, byte[] value, int what, int tries) {
+            if (g != gatt || to == null) {
+                if (what == LOCK) tell("NOT locked: the link to the Sticky broke");
+                return;
+            }
             to.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             to.setValue(value);
-            if (g.writeCharacteristic(to)) return;
-            if (tries < 100) main.postDelayed(() -> send(g, to, value, tries + 1), 20);
+            if (g.writeCharacteristic(to)) {
+                sending = what;
+                return;
+            }
+            if (tries < 100) main.postDelayed(() -> send(g, to, value, what, tries + 1), 20);
+            else if (what == LOCK) tell("NOT locked: Android did not send it. Try again");
             else note("Android did not send the answer");
         }
 
         @Override
         public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             main.post(() -> {
-                if (sayingReady) {
-                    sayingReady = false;
+                final int what = sending;
+                sending = ANSWERING;
+                if (what == LOCK) {
+                    tell(status == BluetoothGatt.GATT_SUCCESS ? "Locked at "
+                            + new SimpleDateFormat("HH:mm", Locale.US).format(new Date())
+                            : "NOT locked: the Sticky refused (" + status + ")");
+                    return;
+                }
+                if (what == READY) {
                     if (status != BluetoothGatt.GATT_SUCCESS) note("Saying ready failed (" + status + ")");
                     return;
                 }
@@ -306,5 +349,5 @@ public final class LinkService extends Service {
                 note(status == BluetoothGatt.GATT_SUCCESS ? "Answered the Sticky" : "Answer failed (" + status + ")");
             });
         }
-    };
+    }
 }

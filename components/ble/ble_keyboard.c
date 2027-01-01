@@ -807,6 +807,9 @@ static void app_ask(uint16_t h)
 
 static void app_ready(uint16_t h);
 
+static ble_keyboard_lock_cb_t s_lock_cb;
+void ble_keyboard_on_lock(ble_keyboard_lock_cb_t cb) { s_lock_cb = cb; }
+
 static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr;
@@ -817,6 +820,16 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
     const int rc = ble_hs_mbuf_to_flat(ctxt->om, got, sizeof got, &len);
     if (rc == 0 && len == 1 && got[0] == 1) {  // "ready": the app listens now
         app_ready(h);
+        return 0;
+    }
+    if (rc == 0 && len == 1 && got[0] == 2) {  // "lock": only from a device known to run the app
+        lock();
+        const link_t *l = find_link(h);
+        const bool app = l != NULL && l->secure && l->app;
+        unlock();
+        if (!app || s_lock_cb == NULL) return BLE_ATT_ERR_UNLIKELY;
+        ESP_LOGI(TAG, "link %u: the app asks to lock", (unsigned)h);
+        s_lock_cb();
         return 0;
     }
     if (rc != 0 || len != sizeof got) {

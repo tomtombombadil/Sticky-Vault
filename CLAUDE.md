@@ -81,6 +81,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   30 (Tom), 5 to 240 or never, counted from the last tap. On battery it sleeps as
   before (AI button, face down, 5 idle minutes whatever the setting). Hooks that must
   not run when it stays on (touch off, log to the card) are `bsp_register_sleep_hook`.
+  The phone app can lock it too (byte 2 to the answer characteristic, only from a
+  device registered as running the app; Tom: pulled into a meeting). Lock only, never
+  unlock that way.
   A keypad is shown only while it works: the unlock page is keypad + padlock + owner,
   the sleep screen has no keypad (Tom: a dead keypad frustrates). The Wi-Fi clock sync waits while a pairing
   or typing is going on (shared radio). A refused deep sleep restarts (the
