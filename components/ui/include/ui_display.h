@@ -46,6 +46,11 @@ void ui_display_suspend_touch(void);
 // esp_timer time (microseconds) of the last touch, 0 if none yet.
 int64_t ui_display_last_touch_us(void);
 
+// For a key's handler: this tap came within a second of the one before, on the
+// same spot. Keys that type do nothing then (Tom, 2027-01-01: no password typed
+// twice, or into a chat, by accident).
+bool ui_display_double_tap(void);
+
 // Build a final screen (the lock screen before sleep) with `build` and show
 // it at once with a full refresh. Nothing is drawn over it afterwards.
 esp_err_t ui_display_show_final(void (*build)(void));

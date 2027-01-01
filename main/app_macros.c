@@ -9,6 +9,7 @@
 #include "ble_keyboard.h"
 #include "esp_log.h"
 #include "macro.h"
+#include "ui_display.h"
 #include "vault.h"
 
 static const char *TAG = "macros";
@@ -39,6 +40,14 @@ static void press(size_t index)
     if (n < 0) {
         snprintf(s_note, sizeof s_note, "Line %d: %s", s_macros[index].line, error ? error : "can't type it");
         ui_macro_screen_set_note(s_note);
+        return;
+    }
+    // Media keys (Volume Up...) are meant to be tapped quickly; anything else not.
+    bool types = false;
+    for (int i = 0; i < n; i++) types = types || keys[i].mod != KEY_MEDIA_MOD;
+    if (types && ui_display_double_tap()) {
+        memset(keys, 0, sizeof keys);
+        ui_macro_screen_set_note(APP_DOUBLE_TAP);
         return;
     }
     const esp_err_t err = ble_keyboard_send(keys, (size_t)n);

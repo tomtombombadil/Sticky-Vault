@@ -19,6 +19,9 @@ void app_generator_show(ui_button_cb_t on_back);
 // The Macro Pad page (app_macros.c).
 void app_macros_show(ui_button_cb_t on_back);
 
+// The note when a typing key ignored a double tap (ui_display_double_tap).
+#define APP_DOUBLE_TAP "Double tap ignored"
+
 // Types a, b, c, d one after the other (any may be NULL) on the paired
 // computer, e.g. user name, "\t", password, "\n". Returns a short note for
 // the title bar ("Typed", "No computer connected"...).
