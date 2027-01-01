@@ -38,6 +38,11 @@ cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DARGON2_NO_THREADS \
    "$OUT/argon2.a" "$OUT/libmbedcrypto.a" -o "$OUT/test_vault"
 "$OUT/test_vault" "$HERE/kdbx"
 
+# The PIN's slow part, tied to the chip.
+cc -O1 -Wall -Wextra -Werror -Wno-format-extra-args -fsanitize=address,undefined -I"$MBED/include" -I"$L" -I"$V" \
+   "$HERE/test_pin_stretch.c" "$V/pin_stretch.c" "$OUT/libmbedcrypto.a" -o "$OUT/test_pin_stretch"
+"$OUT/test_pin_stretch"
+
 # The USB file manager (main/files.c) against a folder in /tmp.
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
    -DARGON2_NO_THREADS -I"$HERE/files_stubs" -I"$HERE" -I"$MBED/include" -I"$L" -I"$ROOT/main" -I"$V" -I"$V/include" \
