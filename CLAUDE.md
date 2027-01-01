@@ -205,7 +205,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Typing speed (v0.24.2; Tom: a setting to match what the PC can handle): a
   menu under Typing Settings, NVS `speed`: Slow 60 ms a report, Normal 1 / Fast
   2 / Fastest 4 reports per connection interval. The order of the reports never
-  changes. Default Fastest (Tom tested it: flawless); the
+  changes. Default Normal since v0.24.4 (Tom, 2027-01-01: at Fastest
+  6 of 25 quick lines of 48 characters were wrong, at Normal none; "^C" for "6C"
+  and "fjl-q" for "FJL_q" show the PC read Shift late); the
   log says which at start. Don't blame apps for a slow or lost key without
   evidence.
 - Every tap types (Tom, 2026-12-31: three quick taps = three times): up to 8
