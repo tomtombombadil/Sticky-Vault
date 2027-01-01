@@ -123,6 +123,20 @@ size_t vault_entry_count(void);
 const kp_entry_t *vault_entry(size_t index);
 const char *vault_name(void);
 
+// ---- Scanned 2FA codes that are not in the KeePass file yet (code_box.h) ----
+// otpauth://totp/ texts, encrypted in VAULT_CODES beside the KeePass file. One that
+// turns up in the KeePass file is deleted here at the next unlock.
+
+#define VAULT_CODES "codes.bin"
+#define VAULT_CODE_TEXT_MAX 512
+
+size_t vault_code_count(void);
+const char *vault_code(size_t index);  // Until the next add, remove or lock.
+// ESP_ERR_NOT_SUPPORTED: not a code the Sticky can show. ESP_ERR_INVALID_STATE: locked, or
+// the file on the card belongs to another master password. ESP_ERR_NOT_ALLOWED: already here.
+esp_err_t vault_code_add(const char *otpauth);
+esp_err_t vault_code_remove(size_t index);
+
 #ifdef __cplusplus
 }
 #endif
