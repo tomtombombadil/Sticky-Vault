@@ -109,26 +109,26 @@ static int s_bt_case;
 
 static void bt_view(ui_bluetooth_view_t *v)
 {
-    v->key[0] = "Pair with\nComputer";
+    static const char *const names[8] = {"Work PC", "Pixel", "Tablet", "Device 4 (...09:7E)", "Living Room PC",
+                                         "Laptop", "WWWWWWWWWWWWWWWWWWWW", "Mom's iPad"};
+    v->key[0] = "Pair New\nDevice";
     v->key[1] = "Keyboard\nUS";
-    v->key[2] = "Typing\nNormal";
-    v->list_heading = "No saved computers";
-    switch (s_bt_case) {
-    case 0:
-        v->status = "Tap Pair with Computer to use the Sticky as a keyboard: it types passwords and 2FA codes for you.";
-        break;
-    default:
-        v->status = "Connected to Work PC. Ready to type.";
-        v->list_heading = "Saved computers: tap one to name it";
-        v->host_count = 2;
-        v->host[0] = "Work PC";
-        v->host[1] = "Device 2\n(...09:7E)";
-        v->host_connected[0] = true;
-        v->key[1] = "Keyboard\nGerman";
-        v->key[2] = "Typing\nSettings";
-        break;
+    v->key[2] = "Typing\nSettings";
+    v->chosen = -1;
+    if (s_bt_case == 0) {
+        v->status = "Tap Pair New Device to use the Sticky as a keyboard for a computer, phone or tablet.";
+        return;
     }
+    v->host_count = s_bt_case == 1 ? 3 : 8;
+    for (size_t i = 0; i < v->host_count; i++) v->host[i] = names[i];
+    v->chosen = s_bt_case == 1 ? 0 : 6;
+    v->chosen_state = s_bt_case == 1 ? "Connected" : "Not connected";
+    v->status = s_bt_case == 1 ? "Typing goes to Work PC. Tap another device to switch."
+                               : "Waiting for WWWWWWWWWWWWWWWWWWWW. It connects by itself when it is near and its "
+                                 "Bluetooth is on.";
 }
+
+static const char *target_name(void) { return s_bt_case == 0 ? "Work PC" : "WWWWWWWWWWWWWWWWWWWW"; }
 
 static void on_code(uint32_t code) { (void)code; }
 
@@ -259,6 +259,7 @@ int main(int argc, char **argv)
     shot(dir, "passwords_empty");
 
     const ui_entry_view_t view = {"Bank & <Co>", "tom", "p@ss word!", "https://bank.example/login", "Finance"};
+    ui_set_target_key(target_name, on_button);
     const ui_entry_actions_t entry_actions = {on_button, on_button, on_button, on_button, on_button};
     ui_entry_screen_show(&view, &entry_actions);
     shot(dir, "entry");
@@ -272,20 +273,20 @@ int main(int argc, char **argv)
     shot(dir, "qr_wifi");
 
     static const ui_bluetooth_actions_t bt = {
-        .title = "Bluetooth", .view = bt_view, .key = {on_button, on_button, on_button},
-        .forget = on_select, .rename = on_select, .back_label = "Home", .on_back = on_button};
-    for (s_bt_case = 0; s_bt_case < 2; s_bt_case++) {
+        .title = "Connections", .view = bt_view, .key = {on_button, on_button, on_button},
+        .choose = on_select, .edit = on_select, .back_label = "Home", .on_back = on_button};
+    for (s_bt_case = 0; s_bt_case < 3; s_bt_case++) {
         ui_bluetooth_screen_show(&bt);
-        shot(dir, s_bt_case == 0 ? "bluetooth_new" : "bluetooth_hosts");
+        shot(dir, s_bt_case == 0 ? "connections_new" : s_bt_case == 1 ? "connections" : "connections_full");
     }
 
     // The pairing pages, each step its own page.
-    ui_pair_wait_show("Pair with Computer", "Ready to pair",
-                      "On your computer, open Bluetooth settings, choose Add device, then Bluetooth, and click "
+    ui_pair_wait_show("Pair New Device", "Ready to pair",
+                      "On the computer, phone or tablet, open Bluetooth settings, add a new device and choose "
                       "Sticky Vault. It then shows a code to type here.\n\nPairing mode ends in 120 seconds.",
                       "Cancel", on_button, NULL, NULL, NULL);
     shot(dir, "pair_ready");
-    ui_pair_pin_show("Pair with Computer", "Type the code shown on the computer", on_code, on_button, NULL);
+    ui_pair_pin_show("Pair New Device", "Type the code the other device shows", on_code, on_button, NULL);
     shot(dir, "pair_code_empty");
     scr = lv_screen_active();
     pad = lv_obj_get_child(scr, lv_obj_get_child_count(scr) - 1);
@@ -294,11 +295,11 @@ int main(int argc, char **argv)
         lv_obj_send_event(pad, LV_EVENT_VALUE_CHANGED, NULL);
     }
     shot(dir, "pair_code");
-    ui_pair_wait_show("Pair with Computer", "Pairing...", "", "Cancel", on_button, NULL, NULL, NULL);
+    ui_pair_wait_show("Pair New Device", "Pairing...", "", "Cancel", on_button, NULL, NULL, NULL);
     shot(dir, "pair_finishing");
-    ui_pair_wait_show("Pair with Computer", "Paired", "", "Done", on_button, NULL, NULL, NULL);
+    ui_pair_wait_show("Pair New Device", "Paired", "", "Done", on_button, NULL, NULL, NULL);
     shot(dir, "pair_done");
-    ui_pair_wait_show("Pair with Computer", "Not paired",
+    ui_pair_wait_show("Pair New Device", "Not paired",
                       "That was not the code on the computer, so nothing was paired. Each try gets a new code.",
                       "Done", on_button, "Try Again", on_button, NULL);
     shot(dir, "pair_failed");

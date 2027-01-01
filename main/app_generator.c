@@ -140,6 +140,7 @@ static void show_page(void)
     };
     char label[16];
     length_label(label, sizeof label);
+    app_typing_page(show_page);
     ui_generator_screen_show(s_password, label, &actions);
 }
 

@@ -37,15 +37,15 @@ CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 # controller's connection handle and sized MAX_CONNECTIONS + 1, but the S3
 # controller numbers links by activity (advertising and links share
 # BLE_MAX_ACT). A handle past the end overwrote memory and crashed v0.18.1:
-# keep the two equal. Links are limited to 2 in ble_keyboard.c (LINKS_MAX).
+# keep the two equal. Links are limited to 4 in ble_keyboard.c (LINKS_MAX).
 CONFIG_BT_CTRL_BLE_MAX_ACT=5
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=5
-# Up to 3 saved computers (trimmed in ble_keyboard.c) + 1 while another pairs;
+# Up to 8 saved devices (trimmed in ble_keyboard.c) + 1 while another pairs;
 # bonds kept in NVS.
-CONFIG_BT_NIMBLE_MAX_BONDS=4
+CONFIG_BT_NIMBLE_MAX_BONDS=9
 # Each bonded computer subscribes to ~5 characteristics (CCCDs): the default 8
 # overflowed with a second one and NimBLE then deleted the OLDEST bond.
-CONFIG_BT_NIMBLE_MAX_CCCDS=48
+CONFIG_BT_NIMBLE_MAX_CCCDS=64
 # The GAP callback reads and writes NVS on the host task; 4096 was too tight.
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=7168
 CONFIG_BT_NIMBLE_NVS_PERSIST=y

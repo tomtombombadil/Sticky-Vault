@@ -326,6 +326,7 @@ static void show_codes(void)
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
+    app_typing_page(show_codes);
     ui_totp_screen_show(s_codes, count, app_clock_now, type_code, codes_back);
 }
 
@@ -431,6 +432,7 @@ static void show_entry(size_t index)
         .show_qr = show_qr,
         .on_back = show_passwords,
     };
+    app_typing_page(show_entry_again);
     ui_entry_screen_show(&view, &actions);
 }
 

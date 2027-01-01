@@ -41,7 +41,7 @@ typedef struct {
     ui_button_cb_t codes;      // 2FA Codes
     ui_button_cb_t passwords;  // Passwords
     ui_button_cb_t macros;     // Macro Pad
-    ui_button_cb_t bluetooth;  // Bluetooth (computers)
+    ui_button_cb_t bluetooth;  // Connections (Bluetooth)
     ui_button_cb_t generator;  // New Password
     ui_button_cb_t lock;       // Lock
     ui_button_cb_t dev_mode;   // Dev Mode
@@ -170,35 +170,39 @@ void ui_pair_pin_show(const char *title, const char *prompt, ui_code_submit_cb_t
 // Changes the waiting page's heading / paragraph (NULL = keep; only redrawn if different).
 void ui_pair_wait_set(const char *heading, const char *body);
 
-// ---- Bluetooth page (ui_bluetooth_screen.c) ----
-// A status on the left, up to UI_BT_MAX_HOSTS computers on the right (a tap on
-// one names it, Forget removes it, a black dot marks the one connected),
-// three keys and Home along the bottom.
+// ---- Connections page (ui_bluetooth_screen.c) ----
+// A status line, up to UI_BT_MAX_HOSTS saved devices (a tap on one makes it the
+// keyboard's, shown black; Edit beside it renames or forgets it), three keys
+// and Home along the bottom.
 
-#define UI_BT_MAX_HOSTS 3
+#define UI_BT_MAX_HOSTS 8
 #define UI_BT_KEYS      3
 
 // What the page shows. Strings must stay valid until the next view call.
 typedef struct {
     const char *status;   // a sentence or two
-    const char *list_heading;
     size_t host_count;
-    const char *host[UI_BT_MAX_HOSTS];  // a line or two each
-    bool host_connected[UI_BT_MAX_HOSTS];
+    const char *host[UI_BT_MAX_HOSTS];  // the names
+    int chosen;                         // the one typed to, -1 = none
+    const char *chosen_state;           // a few words under its name
     const char *key[UI_BT_KEYS];        // the keys' labels
 } ui_bluetooth_view_t;
 
 typedef struct {
-    const char *title;                       // "Bluetooth"
+    const char *title;                       // "Connections"
     void (*view)(ui_bluetooth_view_t *out);  // polled twice a second
     ui_button_cb_t key[UI_BT_KEYS];
-    ui_index_cb_t forget;                    // forget device i
-    ui_index_cb_t rename;                    // name device i (a tap on its row)
+    ui_index_cb_t choose;                    // type to device i (a tap on its name)
+    ui_index_cb_t edit;                      // rename or forget device i
     const char *back_label;                  // "Home" / "Back"
     ui_button_cb_t on_back;
 } ui_bluetooth_actions_t;
 
 void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
+
+// The device typed to, as a key at the left of the title bar of every page that
+// types (landscape): `name` is asked when such a page is built, a tap calls `on_tap`.
+void ui_set_target_key(const char *(*name)(void), ui_button_cb_t on_tap);
 
 // The owner's name and contact for the lock screen ("Property of <name>.
 // Please contact if found: <contact>"); an empty one leaves its line out.

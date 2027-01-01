@@ -1,10 +1,17 @@
 // Sticky Vault - the Bluetooth page and typing (app_bluetooth.c).
 #pragma once
 
+#include "esp_err.h"
 #include "ui_screens.h"
 
 // The Bluetooth page; on_back leaves it (an open pairing window closes).
 void app_bluetooth_show(ui_button_cb_t on_back);
+
+// A page that types is about to be shown; `show` shows it again, after a look at
+// Connections (a tap on the device's name in its title bar).
+void app_typing_page(ui_button_cb_t show);
+// What to tell the user after ble_keyboard_send() and the like.
+const char *app_type_note(esp_err_t err);
 
 // The New Password page (app_generator.c).
 void app_generator_show(ui_button_cb_t on_back);

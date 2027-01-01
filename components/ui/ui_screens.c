@@ -79,10 +79,33 @@ lv_obj_t *ui_new_screen(const char *title, lv_coord_t *body_top)
     return scr;
 }
 
+static const char *(*s_target_name)(void);
+static ui_button_cb_t s_target_tap;
+
+void ui_set_target_key(const char *(*name)(void), ui_button_cb_t on_tap)
+{
+    s_target_name = name;
+    s_target_tap = on_tap;
+}
+
 lv_obj_t *ui_bar_note(lv_obj_t *scr)
 {
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const bool wide = ui_landscape();
+    if (wide && s_target_name != NULL) {
+        // Where a tap types, to be seen before tapping.
+        char text[48];
+        snprintf(text, sizeof text, LV_SYMBOL_KEYBOARD "  %s", s_target_name());
+        lv_obj_t *key = ui_tile(scr, text, &lv_font_montserrat_20, false, ui_call_user_cb, (void *)s_target_tap);
+        lv_obj_set_size(key, 280, 44);
+        lv_obj_set_pos(key, 8, 6);
+        lv_obj_set_style_radius(key, 10, 0);
+        lv_obj_set_style_pad_all(key, 0, 0);
+        lv_obj_t *label = lv_obj_get_child(key, 0);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_size(label, 256, 24);
+        lv_obj_center(label);
+    }
     lv_obj_t *note = lv_label_create(scr);
     lv_label_set_text(note, "");
     lv_obj_set_style_text_font(note, &lv_font_montserrat_20, 0);
@@ -408,7 +431,6 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
     const lv_coord_t grid_h = h - grid_top - lock_h - 2 * pad;
     const lv_coord_t tw = (w - (cols + 1) * pad) / cols;
     const lv_coord_t th = (grid_h - (rows - 1) * pad) / rows;
-    const bool wide = ui_landscape();  // Wide tiles: whole words fit.
     const struct {
         const char *label;
         ui_button_cb_t cb;
@@ -417,7 +439,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
         {LV_SYMBOL_EYE_CLOSE "\nPass-\nwords", actions->passwords},
         {LV_SYMBOL_KEYBOARD "\nMacro\nPad", actions->macros},
         {LV_SYMBOL_SHUFFLE "\nNew\nPass-\nword", actions->generator},
-        {wide ? LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth" : LV_SYMBOL_BLUETOOTH "\nBlue-\ntooth", actions->bluetooth},
+        {LV_SYMBOL_BLUETOOTH "\nConnec-\ntions", actions->bluetooth},
     };
     for (int i = 0; i < 5; i++) {
         lv_obj_t *t = ui_tile(scr, tiles[i].label, &lv_font_montserrat_28, false, ui_call_user_cb,
@@ -643,7 +665,7 @@ static void totp_build(void)
     }
 
     if (s_totp.count > 0 && s_totp.on_type != NULL) {
-        lv_label_set_text(s_totp.note, "Tap a code to type it on your computer.");
+        lv_label_set_text(s_totp.note, "Tap a code to type it.");
     }
     s_totp.bar_note = ui_bar_note(scr);
 
