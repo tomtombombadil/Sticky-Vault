@@ -113,6 +113,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   power off. USB command `logdump`; the flasher's "Get the Sticky's log"
   reads it in one click (+ Copy / Download). Ask Tom for it after any
   hardware problem. Logs never hold secrets, so neither does the card copy.
+- Keep the ELF of every build put on Tom's Sticky (`.session/elf/<version>-<first 8 of its
+  SHA-256>.elf`) before flashing the next: a crash is decoded with it.
+- A page part kept in a static pointer gets `ui_ref(&pointer)`; never `lv_obj_is_valid()` (it
+  follows freed memory: the keypad crash of 2027-01-01, fixed in v0.28.0).
 - Crashes (v0.24.2): `main/crash_note.c` keeps the call chain of a crash (code
   addresses only) through the restart; the next start logs "crash: build ...".
   Decode with addr2line and that build's ELF. One crash on 2026-12-31 while Tom
@@ -180,6 +184,14 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   8 bytes) and `keymap.c` (US / UK / German / French, host-tested in
   `tools/host_tests/test_keymap.c`: every printable ASCII types on every
   layout). Adding a layout = a table there plus a test.
+- **Phone Key (v0.28.0, app 0.5; Tom 2027-01-01)**: a phone or tablet with the app is half
+  of the key, next to the PIN (`components/vault/pin_record.h`: the scheme;
+  `ble_keyboard_phone_ask`: the messages; `PhoneKey.java`: a key in Android's secure
+  hardware). Up to 4, any one will do. Lock Settings (was Auto-Lock), Unlock With. Without the phone no PIN is checked and no
+  try counted; the master password always opens it. Forgetting such a device is refused.
+  After adding one the Sticky restarts: the start wipes deleted settings for real
+  (`nvs_scrub.c`, before `nvs_flash_init`; ESP-IDF 5.4 only marks them), else the old PIN-only record
+  would undo it. Raising `GATT_LAYOUT` or a new address doesn't lose the key, a reinstalled app does.
 - **Pairing (Tom, 2026-12-31): the person holding the Sticky makes the
   connection.** The computer shows a 6-digit code, the owner types it on the
   Sticky's keypad (the unlock keypad) and taps OK; nothing to confirm on the
