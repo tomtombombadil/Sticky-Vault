@@ -242,7 +242,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   to type to (`ble_keyboard_choose`, NVS `kbd`/`target`); only that link counts
   (`computer_link`), the others are disconnected, and outside the pairing window
   the radio's accept list holds only it. Never "whoever connected last", never
-  switch by itself; a newly paired device is chosen. Forgetting the chosen one
+  switch by itself; a newly paired device is chosen only if none was (Tom, 2027-01-01: pairing the phone
+  for its app made the Sticky type a code on the phone). Forgetting the chosen one
   leaves none chosen. In the pairing window other saved devices may connect but
   are never typed to. Its name is a key in the title bar of every page that types
   (`app_typing_page`, `ui_set_target_key`): a tap opens Connections, Back returns.

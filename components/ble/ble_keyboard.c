@@ -687,8 +687,12 @@ static void on_enc_change(const struct ble_gap_event *event)
         s_just_paired = true;
         pair_end_locked(BLE_PAIR_OK);
         s_pair_result = BLE_PAIR_OK;
-        s_target = desc.peer_id_addr;  // paired to be used: it is the keyboard's now
-        s_has_target = true;
+        // Typing stays with the device the owner chose: pairing the phone for its app once
+        // sent a code to the phone instead of the PC (Tom, 2027-01-01).
+        if (!s_has_target) {
+            s_target = desc.peer_id_addr;
+            s_has_target = true;
+        }
     }
     const bool window = s_pairing;
     bool chosen = false;

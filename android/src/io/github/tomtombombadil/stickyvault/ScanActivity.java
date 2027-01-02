@@ -15,6 +15,7 @@ import android.media.ImageReader;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -45,12 +46,15 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     private CameraDevice camera;
     private ImageReader images;
     private volatile boolean done;
+    private FrameLayout page;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable late = () -> ended(false, "The Sticky didn't answer. Look at its screen.");
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        final FrameLayout page = new FrameLayout(this);
+        page = new FrameLayout(this);
         page.setBackgroundColor(0xFF000000);
         final SurfaceView view = new SurfaceView(this);
         // The page is upright, the camera's picture lies on its side: 9 wide, 16 high.
@@ -203,9 +207,38 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
             text.setText("That QR code is not for 2FA codes.");
         } else {
             done = true;
+            text.setText("Sending to the Sticky...");
+            close();
+            LinkService.scanEnd = this::ended;
+            main.postDelayed(late, 10000);
             LinkService.sendScan(code);
-            finish();
         }
+    }
+
+    /** The whole page green or red, until tapped. */
+    private void ended(boolean added, String what) {
+        main.removeCallbacks(late);
+        LinkService.scanEnd = null;
+        if (isFinishing() || isDestroyed()) return;
+        page.removeAllViews();
+        page.setBackgroundColor(added ? 0xFF1B7F3B : 0xFFC62828);
+        final TextView big = new TextView(this);
+        big.setGravity(Gravity.CENTER);
+        big.setTextColor(0xFFFFFFFF);
+        big.setTextSize(28);
+        final int pad = Math.round(32 * getResources().getDisplayMetrics().density);
+        big.setPadding(pad, pad, pad, pad);
+        big.setText((added ? "\u2713\n\n" : "Not added\n\n") + what + "\n\nTap to close");
+        page.addView(big, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        page.setOnClickListener(v -> finish());
+    }
+
+    @Override
+    protected void onDestroy() {
+        main.removeCallbacks(late);
+        LinkService.scanEnd = null;
+        super.onDestroy();
     }
 
     private void close() {

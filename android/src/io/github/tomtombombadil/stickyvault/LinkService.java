@@ -123,8 +123,22 @@ public final class LinkService extends Service {
         return live && scanWanted;
     }
 
+    /** Told once how it ended. Set by the camera page while it shows. */
+    interface ScanEnd {
+        void ended(boolean added, String text);
+    }
+
+    static ScanEnd scanEnd;
+
     static void sendScan(String code) {
         if (running != null) running.scan(code);
+        else if (scanEnd != null) scanEnd.ended(false, "The app is off. Tap Start in it.");
+    }
+
+    private void scanEnded(boolean added, String text) {
+        note(text);
+        if (scanEnd != null) scanEnd.ended(added, text);
+        else Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
     private static LinkService running;
@@ -229,8 +243,8 @@ public final class LinkService extends Service {
 
     private void scan(String code) {
         final byte[] bytes = code.getBytes(StandardCharsets.UTF_8);
-        if (!scanWanted() || gatt == null || !ready) tell("Not sent: the Sticky isn't waiting for a code. Tap Add Code on it");
-        else if (bytes.length > 511) tell("Not sent: that code is too long for the Sticky");
+        if (!scanWanted() || gatt == null || !ready) scanEnded(false, "The Sticky isn't waiting for a code. Tap 2FA Codes, then Add Code on it.");
+        else if (bytes.length > 511) scanEnded(false, "That code is too long for the Sticky.");
         else {
             scan = bytes;
             scanSent = 0;
@@ -242,7 +256,7 @@ public final class LinkService extends Service {
         final BluetoothGattService service = ready && gatt != null ? gatt.getService(SERVICE) : null;
         final BluetoothGattCharacteristic to = service == null ? null : service.getCharacteristic(ANSWER);
         if (to == null) {
-            endScan("Not sent: the link to the Sticky broke. Try again");
+            endScan("The connection to the Sticky was lost. Come closer and try again.");
             return;
         }
         // 20 bytes fit every link. 16 and 17 bytes mean something else to the Sticky.
@@ -261,7 +275,7 @@ public final class LinkService extends Service {
     private void endScan(String problem) {
         if (scan != null) Arrays.fill(scan, (byte) 0);
         scan = null;
-        if (problem != null) tell(problem);
+        if (problem != null) scanEnded(false, problem);
     }
 
     /** Also over whatever the phone shows: the notification's button has no page of its own. */
@@ -399,7 +413,7 @@ public final class LinkService extends Service {
                 ready = false;
                 live = false;
                 scanWanted = false;
-                endScan(null);
+                if (scan != null) endScan("The connection to the Sticky was lost. Come closer and try again.");
                 if (sending == LOCK) tell("The link broke: look whether the Sticky locked");
                 sending = ANSWERING;
                 say("Waiting for the Sticky");
@@ -465,12 +479,10 @@ public final class LinkService extends Service {
             if (value.length == 2 && value[0] == SCAN_RESULT) {
                 main.post(() -> {
                     if (g != gatt) return;
-                    final String what = value[1] == 0 ? "The Sticky has the new 2FA code"
-                            : value[1] == 1 ? "The Sticky already has this 2FA code"
-                            : value[1] == 2 ? "The Sticky can't use this kind of 2FA code"
-                            : "The Sticky could not save the 2FA code. See its screen";
-                    note(what);
-                    Toast.makeText(LinkService.this, what, Toast.LENGTH_LONG).show();
+                    scanEnded(value[1] == 0, value[1] == 0 ? "Added. The code is on your Sticky now."
+                            : value[1] == 1 ? "The Sticky already has this code."
+                            : value[1] == 2 ? "The Sticky can't use this kind of code."
+                            : "The Sticky could not save the code on its memory card.");
                 });
                 return;
             }
@@ -566,7 +578,7 @@ public final class LinkService extends Service {
         void send(BluetoothGatt g, BluetoothGattCharacteristic to, byte[] value, int what, int tries) {
             if (g != gatt || to == null) {
                 if (what == LOCK) tell("NOT locked: the link to the Sticky broke");
-                if (what == SCAN) endScan("Not sent: the link to the Sticky broke. Try again");
+                if (what == SCAN) endScan("The connection to the Sticky was lost. Come closer and try again.");
                 return;
             }
             to.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
@@ -577,7 +589,7 @@ public final class LinkService extends Service {
             }
             if (tries < 100) main.postDelayed(() -> send(g, to, value, what, tries + 1), 20);
             else if (what == LOCK) tell("NOT locked: Android did not send it. Try again");
-            else if (what == SCAN) endScan("Not sent: Android did not send the code. Try again");
+            else if (what == SCAN) endScan("Android did not send the code. Try again.");
             else note("Android did not send the answer");
         }
 
@@ -595,7 +607,7 @@ public final class LinkService extends Service {
                 if (what == SCAN) {
                     if (scan == null) return;
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        endScan("The Sticky refused the code (" + status + "). Tap Add Code on it again");
+                        endScan("The Sticky stopped waiting for a code. Tap Add Code on it and try again.");
                         return;
                     }
                     scanSent += scanPart;

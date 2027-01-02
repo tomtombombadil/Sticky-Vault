@@ -525,13 +525,10 @@ static void free_codes(void)
     s_code_count = s_code_waiting = 0;
 }
 
-// A tap on a 2FA row types its current code; a scanned one has a menu.
+// A tap on a 2FA row types its current code, a scanned one too (Tom, 2027-01-01: no screen between).
 static void type_code(size_t index)
 {
-    if (index >= s_code_waiting && index < s_code_count) {
-        show_waiting(index);
-        return;
-    }
+
     int64_t now;
     uint32_t code;
     uint16_t left;
@@ -583,44 +580,22 @@ static void show_codes(void)
     s_code_waiting = count;
     for (size_t i = 0; i < scanned; i++) {
         char *name = s_code_names + i * NAME_MAX_2FA;
-        const int at = snprintf(name, NAME_MAX_2FA, "* ");
         const char *uri = vault_code(i);
         if (uri == NULL || totp_from_otp_field(uri, s_code_secrets + count * SECRET_MAX, SECRET_MAX,
                                                &s_codes[count].params) != ESP_OK) break;  // checked when it was added
-        totp_label(uri, name + at, NAME_MAX_2FA - (size_t)at);
-        s_codes[count++].name = name;
+        totp_label(uri, name, NAME_MAX_2FA);
+        s_codes[count].waiting = true;
+        s_codes[count++].name = name[0] ? name : "(no name)";
     }
     s_code_count = count;
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
     app_typing_page(show_codes);
-    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, add_code, codes_back);
+    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, add_code, show_waiting, codes_back);
 }
 
 // ---- Scanned codes that are not in the KeePass file yet (vault.h) ----
-
-static void type_waiting(void)
-{
-    const char *uri = vault_code(s_code_open);
-    uint8_t secret[SECRET_MAX];
-    totp_params_t p;
-    int64_t now;
-    uint32_t code;
-    uint16_t left;
-    char digits[12];
-    show_codes();
-    if (uri == NULL || totp_from_otp_field(uri, secret, sizeof secret, &p) != ESP_OK || !app_clock_now(&now) ||
-        totp_generate(&p, now, &code, &left) != ESP_OK) {
-        ui_totp_screen_set_note("Clock not set");
-    } else {
-        totp_format(code, p.digits, digits, sizeof digits);
-        ui_totp_screen_set_note(app_type_code(digits));
-        wipe(digits, sizeof digits);
-        wipe(&code, sizeof code);
-    }
-    wipe(secret, sizeof secret);
-}
 
 static void show_move(void);
 
@@ -675,8 +650,7 @@ static void delete_waiting(void)
 
 static void pick_waiting(size_t choice)
 {
-    if (choice == 0) type_waiting();
-    else if (choice == 1) show_move();
+    if (choice == 0) show_move();
     else ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
                                  "to that website any more.", "Keep", show_codes, "Delete", delete_waiting);
 }
@@ -684,9 +658,9 @@ static void pick_waiting(size_t choice)
 static void show_waiting(size_t index)
 {
     s_code_open = index - s_code_waiting;
-    static const char *const labels[] = {"Type the Code", "Move to KeePass", "Delete"};
+    static const char *const labels[] = {"Move to KeePass", "Delete"};
     app_typing_page(show_codes);
-    ui_choice_screen_show("Not in KeePass Yet", labels, 3, SIZE_MAX, pick_waiting, show_codes);
+    ui_choice_screen_show("Not in KeePass Yet", labels, 2, SIZE_MAX, pick_waiting, show_codes);
 }
 
 // Scanning: the app's camera sends the QR code's text. It arrives on the Bluetooth task, so
@@ -703,15 +677,17 @@ static void scan_task(void *arg)
         s_scanning = false;
         ble_keyboard_scan_result(err == ESP_OK ? 0 : err == ESP_ERR_NOT_ALLOWED ? 1 : err == ESP_ERR_NOT_SUPPORTED ? 2 : 3);
         if (err == ESP_OK) {
-            ui_message_screen_show("Code Added", "It works now: you find it under 2FA Codes.\n\n"
-                                   "It is only on this Sticky. When you are at your computer, tap it and choose Move to "
-                                   "KeePass, so that it is in your backup too.", "2FA Codes", show_codes);
+            show_codes();  // straight to the list, where the new code is
+            ui_totp_screen_go(s_code_count - 1);
+            ui_totp_screen_set_note("Code added");
         } else {
-            ui_message_screen_show("Add Code",
-                                   err == ESP_ERR_NOT_ALLOWED     ? "The Sticky already has this code."
-                                   : err == ESP_ERR_NOT_SUPPORTED ? "The Sticky can't use this kind of code."
-                                                                  : "The code could not be saved on the card.",
-                                   "2FA Codes", show_codes);
+            ui_message_screen_show2("Code Not Added",
+                                    err == ESP_ERR_NOT_ALLOWED     ? "The Sticky already has this code. Look for it under 2FA Codes."
+                                    : err == ESP_ERR_NOT_SUPPORTED ? "The Sticky can't use this kind of code. It takes the usual "
+                                                                     "time-based ones with 6 to 8 digits."
+                                                                   : "The code could not be saved on the memory card. Is the card in, "
+                                                                     "and is there room on it?",
+                                    "2FA Codes", show_codes, "Try Again", add_code);
         }
     }
     wipe(s_scanned, sizeof s_scanned);
