@@ -32,6 +32,16 @@ echo "Turn on is at: $B"
 set -- $B
 [ -n "$1" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 shot real-on
+tap() {
+  adb shell uiautomator dump /sdcard/u.xml > /dev/null
+  set -- $(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep "text=\"$1\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+}
+tap "How it works"; shot real-help
+adb shell input keyevent KEYCODE_BACK; sleep 1
+tap "Details"; shot real-details
+adb shell input keyevent KEYCODE_BACK; sleep 1
+tap "Stay connected"; shot real-turn-off
 adb shell input keyevent KEYCODE_HOME; shot launcher
 adb logcat -d -b crash > "$OUT/crashes.txt"
 if grep -q "$ID" "$OUT/crashes.txt"; then cat "$OUT/crashes.txt"; exit 1; fi

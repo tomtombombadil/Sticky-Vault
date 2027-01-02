@@ -341,6 +341,7 @@ public final class LinkService extends Service {
         up = false;
         ready = false;
         live = false;
+        locking = false;
         scanWanted = false;
         endScan(null);
         sending = ANSWERING;

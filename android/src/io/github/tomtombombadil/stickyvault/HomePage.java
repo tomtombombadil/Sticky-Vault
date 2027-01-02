@@ -94,7 +94,7 @@ final class HomePage extends LinearLayout {
         // Locked or not.
         hero = Ui.column(c);
         hero.setGravity(Gravity.CENTER);
-        hero.setMinimumHeight(Ui.dp(c, 300));
+        hero.setMinimumHeight(Ui.dp(c, 328));  // as tall with the button as without
         hero.setPadding(Ui.dp(c, 24), Ui.dp(c, 32), Ui.dp(c, 24), Ui.dp(c, 32));
         lockIcon = Ui.icon(c, R.drawable.locked, Ui.WHITE);
         hero.addView(lockIcon, new LayoutParams(Ui.dp(c, 104), Ui.dp(c, 104)));
@@ -134,6 +134,8 @@ final class HomePage extends LinearLayout {
         key.setPadding(Ui.dp(c, 18), Ui.dp(c, 18), Ui.dp(c, 16), Ui.dp(c, 18));
         Ui.back(key, c.getColor(R.color.card), 24);
         keyIcon = Ui.disc(c, R.drawable.key, c.getColor(R.color.idle), 54);
+        final int tight = Ui.dp(c, 9);
+        keyIcon.setPadding(tight, tight, tight, tight);
         key.addView(keyIcon);
         final LinearLayout about = Ui.column(c);
         about.setPadding(Ui.dp(c, 16), 0, Ui.dp(c, 8), 0);
