@@ -15,7 +15,6 @@
 #include "ui_screens.h"
 
 static ui_button_cb_t s_back;
-static const char *s_back_label = "Home";
 static void show_again(void);
 static char s_status[256];
 static char s_hosts[BLE_KEYBOARD_MAX_HOSTS][64];
@@ -428,11 +427,6 @@ static void show_typing(void)
     ui_choice_screen_show("Typing Settings", labels, 4, SIZE_MAX, pick_typing, show_again);
 }
 
-static void back(void)
-{
-    if (s_back != NULL) s_back();
-}
-
 static void show_again(void)
 {
     const ui_bluetooth_actions_t actions = {
@@ -441,8 +435,7 @@ static void show_again(void)
         .key = {pair_computer, choose_layout, show_typing},
         .choose = choose_host,
         .edit = edit_host,
-        .back_label = s_back_label,
-        .on_back = back,
+        .on_back = s_back,
     };
     ui_bluetooth_screen_show(&actions);
 }
@@ -450,7 +443,6 @@ static void show_again(void)
 void app_bluetooth_show(ui_button_cb_t on_back)
 {
     s_back = on_back;
-    s_back_label = "Home";
     show_again();
 }
 
@@ -461,7 +453,6 @@ static void target_tapped(void)
 {
     if (s_typing_page == NULL) return;
     s_back = s_typing_page;
-    s_back_label = "Back";
     show_again();
 }
 

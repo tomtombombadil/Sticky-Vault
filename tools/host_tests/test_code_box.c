@@ -72,6 +72,26 @@ int main(void)
 
     // No codes left.
     CHECK(code_box_seal(box, &kdf, key, "", 0, fill) && code_box_open(box, CODE_BOX_HEADER, key, out) && out[0] == 0);
+
+    // The owner's names between the codes.
+    static const char two[] = "otpauth://a\0otpauth://b";
+    const uint8_t id1[8] = {1, 2, 3, 4, 5, 6, 7, 0xAB}, id2[8] = {1, 2, 3, 4, 5, 6, 7, 0xAC};
+    char a[200], b[200];
+    size_t na = code_box_set_name(a, sizeof a, two, sizeof two, id1, "Work");
+    CHECK(na == sizeof two + 27 && memcmp(a, two, sizeof two) == 0 && code_box_is_name(a + sizeof two) && !code_box_is_name(a));
+    CHECK(strcmp(code_box_name(a, na, id1), "Work") == 0 && code_box_name(a, na, id2) == NULL);
+    size_t nb = code_box_set_name(b, sizeof b, a, na, id2, "Home: x");
+    nb = code_box_set_name(a, sizeof a, b, nb, id1, "Bank");  // replaced, not twice
+    CHECK(strcmp(code_box_name(a, nb, id1), "Bank") == 0 && strcmp(code_box_name(a, nb, id2), "Home: x") == 0);
+    CHECK(nb == sizeof two + 27 + 30);
+    nb = code_box_set_name(b, sizeof b, a, nb, id2, "");
+    nb = code_box_set_name(a, sizeof a, b, nb, id1, "");
+    CHECK(nb == sizeof two && memcmp(a, two, nb) == 0);
+    CHECK(code_box_set_name(a, sizeof two + 27, two, sizeof two, id1, "Work") == sizeof two + 27);
+    CHECK(code_box_set_name(a, sizeof two + 26, two, sizeof two, id1, "Work") == SIZE_MAX);
+    CHECK(code_box_set_name(a, 5, two, sizeof two, id1, "") == SIZE_MAX);
+    CHECK(code_box_set_name(a, sizeof a, NULL, 0, id1, "") == 0 && code_box_name(NULL, 0, id1) == NULL);
+
     printf(s_bad ? "code box: %d FAILED\n" : "code box: all passed\n", s_bad);
     return s_bad != 0;
 }

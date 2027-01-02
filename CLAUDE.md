@@ -148,7 +148,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
   put something on the screen, not blank white). Plain white, no grey
   bands (Tom, 2026-12-16).
-- No scrolling: long lists page with < > keys (6 rows / 11 codes a page).
+- No scrolling: long lists page with < > keys (6 passwords / 11 codes a page).
   Text entry is our own key grid (`ui_vault_screens.c`), not lv_keyboard;
   no blinking cursor (each blink would be a refresh). The master password
   box is full width, four wrapping lines, and shows the text by default
@@ -208,6 +208,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   (40 / 34 / 28), codes smaller, 11 a page; top left on every page the device typed to, with the notes under it; one
   time bar; keys `<`, house, Add Code, A-Z, Options, `>`. Favorites first, then alphabetical; NVS `codes`/`fav` holds 8 bytes
   of a hash of each favorite's secret, no names. The only long press: `ui_display_hold_above` (there a tap counts on the lift).
+- **House key, passwords grid, renaming (v0.31, Tom 2027-01-01)**: home is the house key on every page, white, at the left end
+  of the bottom row, right after `<` if there is one (`ui_house_key`, `ui_set_home`). Passwords: 3 rows of 2, big type,
+  favorites (NVS `codes`/`pwfav`, a hash of KeePass's entry ID) and A-Z; a tap opens, a hold or Favorite + tap makes a favorite.
+  A 2FA code's own name is a `name:` line in `vault/codes.bin` (encrypted: names of sites never go in NVS).
 - **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
   phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
   (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw

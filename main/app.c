@@ -503,6 +503,7 @@ static ui_totp_entry_t *s_codes;
 static uint8_t *s_code_secrets;
 static size_t s_code_count;
 #define NAME_MAX_2FA 80
+#define VAULT_NAME_MAX 40  // a name of the owner's own
 static char *s_code_names;     // of the scanned ones
 static size_t s_code_open;     // the scanned one a page is about (vault_code)
 static size_t s_code_last;     // where the list was left
@@ -553,26 +554,33 @@ static void codes_back(void)
 
 // Favorites: the owner's own, kept on the Sticky. Each by 8 bytes of a hash of the code's
 // secret: it says nothing about the site, and stays the same when the code moves to KeePass.
+// A password's (`FAV_PASSWORDS`): of the random ID KeePass gave the entry.
 #define FAVORITES_MAX 64
 #define FAVORITE_NS "codes"
+#define FAV_CODES "fav"
+#define FAV_PASSWORDS "pwfav"
 typedef struct { uint8_t id[FAVORITES_MAX][8]; size_t n; } favorites_t;
 
-static void favorite_id(const totp_params_t *p, uint8_t id[8])
+static void favorite_hash(const void *key, size_t len, uint8_t id[8])
 {
     static const char use[] = "Sticky Vault favorite 1";
     uint8_t h[32];
-    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), p->secret, p->secret_len, (const uint8_t *)use,
-                    sizeof use - 1, h);
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, len, (const uint8_t *)use, sizeof use - 1, h);
     memcpy(id, h, 8);
 }
 
-static void load_favorites(favorites_t *f)
+static void favorite_id(const totp_params_t *p, uint8_t id[8])
+{
+    favorite_hash(p->secret, p->secret_len, id);
+}
+
+static void load_favorites(const char *which, favorites_t *f)
 {
     nvs_handle_t nvs;
     size_t len = sizeof f->id;
     f->n = 0;
     if (nvs_open(FAVORITE_NS, NVS_READONLY, &nvs) != ESP_OK) return;
-    if (nvs_get_blob(nvs, "fav", f->id, &len) == ESP_OK) f->n = len / 8;
+    if (nvs_get_blob(nvs, which, f->id, &len) == ESP_OK) f->n = len / 8;
     nvs_close(nvs);
 }
 
@@ -583,14 +591,32 @@ static size_t find_favorite(const favorites_t *f, const uint8_t id[8])
     return i;  // f->n: it isn't one
 }
 
-static bool save_favorites(const favorites_t *f)
+static bool save_favorites(const char *which, const favorites_t *f)
 {
     nvs_handle_t nvs;
     if (nvs_open(FAVORITE_NS, NVS_READWRITE, &nvs) != ESP_OK) return false;
-    esp_err_t err = f->n > 0 ? nvs_set_blob(nvs, "fav", f->id, f->n * 8) : nvs_erase_key(nvs, "fav");
+    esp_err_t err = f->n > 0 ? nvs_set_blob(nvs, which, f->id, f->n * 8) : nvs_erase_key(nvs, which);
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
     return err == ESP_OK;
+}
+
+// Makes it a favorite, or not any more. Returns what to tell.
+static const char *change_favorite(const char *which, const uint8_t id[8])
+{
+    favorites_t fav;
+    load_favorites(which, &fav);
+    const size_t at = find_favorite(&fav, id);
+    const bool was = at < fav.n;
+    if (was) {
+        memmove(fav.id[at], fav.id[at + 1], (fav.n - at - 1) * 8);
+        fav.n--;
+    } else if (fav.n < FAVORITES_MAX) {
+        memcpy(fav.id[fav.n++], id, 8);
+    } else {
+        return "There are 64 favorites already";
+    }
+    return !save_favorites(which, &fav) ? "Not saved" : was ? "Not a favorite now" : "Favorite added";
 }
 
 // Favorites first, each part by name.
@@ -656,10 +682,12 @@ static void show_codes_at(size_t start)
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
     favorites_t fav;
-    load_favorites(&fav);
+    load_favorites(FAV_CODES, &fav);
     for (size_t i = 0; i < count; i++) {
         uint8_t id[8];
         favorite_id(&s_codes[i].params, id);
+        const char *own = vault_own_name(id);
+        if (own != NULL) s_codes[i].name = own;
         s_codes[i].favorite = find_favorite(&fav, id) < fav.n;
     }
     qsort(s_codes, count, sizeof *s_codes, by_name);
@@ -732,27 +760,10 @@ static void delete_waiting(void)
     else ui_message_screen_show("2FA Codes", "The card could not be written. Nothing was deleted.", "Back", show_codes);
 }
 
-static void toggle_favorite(void)
+// The list again, on the page where the code with this id is now.
+static void show_code_id(const uint8_t id[8], const char *note)
 {
-    if (s_code_last >= s_code_count) return;
-    favorites_t fav;
-    uint8_t id[8];
-    load_favorites(&fav);
-    favorite_id(&s_codes[s_code_last].params, id);
-    const size_t at = find_favorite(&fav, id);
-    const bool was = at < fav.n;
-    if (was) {
-        memmove(fav.id[at], fav.id[at + 1], (fav.n - at - 1) * 8);
-        fav.n--;
-    } else if (fav.n < FAVORITES_MAX) {
-        memcpy(fav.id[fav.n++], id, 8);
-    } else {
-        ui_message_screen_show("Favorites", "There are 64 favorites already.", "Back", show_codes_again);
-        return;
-    }
-    const bool saved = save_favorites(&fav);
     show_codes();
-    // The page it is on now.
     for (size_t i = 0; i < s_code_count; i++) {
         uint8_t other[8];
         favorite_id(&s_codes[i].params, other);
@@ -760,15 +771,51 @@ static void toggle_favorite(void)
         if (i != 0) show_codes_at(i);
         break;
     }
-    ui_totp_screen_set_note(!saved ? "Not saved" : was ? "Not a favorite now" : "Favorite added");
+    ui_totp_screen_set_note(note);
+}
+
+static uint8_t s_code_id[8];  // the code the menu is about
+
+static void rename_done(const char *text)
+{
+    // Printable ASCII, trimmed.
+    char name[VAULT_NAME_MAX + 1];
+    size_t n = 0;
+    while (*text == ' ') text++;
+    for (; *text && n < VAULT_NAME_MAX; text++) {
+        if (*text >= 0x20 && *text <= 0x7E) name[n++] = *text;
+    }
+    while (n > 0 && name[n - 1] == ' ') n--;
+    name[n] = 0;
+    if (n == 0) {
+        ui_text_entry_set_note("Type a name first");
+        return;
+    }
+    const esp_err_t err = vault_own_name_set(s_code_id, name);
+    wipe(name, sizeof name);
+    if (err == ESP_OK) show_code_id(s_code_id, "Renamed");
+    else ui_message_screen_show("Not Renamed", err == ESP_ERR_INVALID_STATE
+                                ? "The card has scanned codes or names saved with another master password. Tap Add Code to "
+                                  "delete them, then try again."
+                                : "The name could not be saved on the memory card. Is the card in, and is there room on it?",
+                                "Back", show_codes_again);
 }
 
 static void pick_option(size_t choice)
 {
-    if (choice == 0) toggle_favorite();
-    else if (choice == 1) show_move();
-    else ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
-                                 "to that website any more.", "Keep", show_codes_again, "Delete", delete_waiting);
+    if (choice == 0) {
+        show_code_id(s_code_id, change_favorite(FAV_CODES, s_code_id));
+    } else if (choice == 1) {
+        if (s_code_last >= s_code_count) return;
+        ui_text_entry_show("Rename", "The name the Sticky shows. It stays encrypted, and your KeePass file keeps its own name.",
+                           false, rename_done, show_codes_again);
+        ui_text_entry_set_text(s_codes[s_code_last].name);
+    } else if (choice == 2) {
+        show_move();
+    } else {
+        ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
+                                "to that website any more.", "Keep", show_codes_again, "Delete", delete_waiting);
+    }
 }
 
 // A long press on a code, or Options and then a tap.
@@ -777,9 +824,11 @@ static void code_options(size_t index)
     if (index >= s_code_count) return;
     s_code_last = index;
     const ui_totp_entry_t *c = &s_codes[index];
-    const char *const labels[] = {c->favorite ? "Remove From Favorites" : "Make It a Favorite", "Move to KeePass", "Delete"};
+    favorite_id(&c->params, s_code_id);
+    const char *const labels[] = {c->favorite ? "Remove From Favorites" : "Make It a Favorite", "Rename", "Move to KeePass",
+                                  "Delete"};
     s_code_open = c->waiting - 1;
-    ui_choice_screen_show(c->name, labels, c->waiting > 0 ? 3 : 1, SIZE_MAX, pick_option, show_codes_again);
+    ui_choice_screen_show(c->name, labels, c->waiting > 0 ? 4 : 2, SIZE_MAX, pick_option, show_codes_again);
 }
 
 // Scanning: the app's camera sends the QR code's text. It arrives on the Bluetooth task, so
@@ -844,8 +893,8 @@ static void discard_codes(void)
 static void add_code(void)
 {
     if (vault_codes_foreign()) {
-        ui_message_screen_show2("Add Code", "The card has scanned codes saved with another master password. They can't be opened "
-                                "with this one.\n\nDelete them for good, to make room for new ones?", "Back", show_codes,
+        ui_message_screen_show2("Add Code", "The card has scanned codes or names saved with another master password. They can't be "
+                                "opened with this one.\n\nDelete them for good, to make room for new ones?", "Back", show_codes,
                                 "Delete Them", discard_codes);
         return;
     }
@@ -862,11 +911,27 @@ static void add_code(void)
 
 static size_t s_list_index;
 
-static void list_item(size_t index, const char **title, const char **detail)
+// The order shown: favorites first, each part by name. Only places in the vault, no secrets.
+typedef struct { uint16_t entry; bool favorite; } place_t;
+static place_t *s_places;
+static size_t s_place_count;
+
+static void list_item(size_t at, const char **title, const char **user, bool *favorite)
 {
-    const kp_entry_t *e = vault_entry(index);
+    const kp_entry_t *e = at < s_place_count ? vault_entry(s_places[at].entry) : NULL;
     *title = e != NULL ? e->title : "";
-    *detail = e != NULL ? e->username : "";
+    *user = e != NULL ? e->username : "";
+    *favorite = e != NULL && s_places[at].favorite;
+}
+
+static int by_title(const void *a, const void *b)
+{
+    const place_t *x = a, *y = b;
+    if (x->favorite != y->favorite) return x->favorite ? -1 : 1;
+    const kp_entry_t *p = vault_entry(x->entry), *q = vault_entry(y->entry);
+    if (p == NULL || q == NULL) return 0;
+    const int c = strcasecmp(p->title, q->title);
+    return c != 0 ? c : strcasecmp(p->username, q->username);
 }
 
 static void show_passwords(void);
@@ -969,15 +1034,50 @@ static void show_entry_again(void)
     show_entry(s_list_index);
 }
 
+static void open_place(size_t at)
+{
+    if (at < s_place_count) show_entry(s_places[at].entry);
+}
+
+static void favorite_place(size_t at)
+{
+    const kp_entry_t *e = at < s_place_count ? vault_entry(s_places[at].entry) : NULL;
+    if (e == NULL) return;
+    s_list_index = s_places[at].entry;
+    uint8_t id[8];
+    favorite_hash(e->uuid, strlen(e->uuid), id);
+    const char *note = e->uuid[0] ? change_favorite(FAV_PASSWORDS, id) : "Not saved";
+    show_passwords();  // the page it is on now
+    ui_passwords_screen_set_note(note);
+}
+
 static void show_passwords(void)
 {
-    ui_list_screen_show("Passwords", vault_entry_count(), s_list_index, list_item, show_entry, show_home,
-                        "The vault has no entries yet. Add some in KeePassXC and copy the file to the card again.");
+    const size_t n = vault_entry_count();
+    free(s_places);
+    s_places = calloc(n + 1, sizeof *s_places);
+    s_place_count = s_places != NULL ? n : 0;
+    favorites_t fav;
+    load_favorites(FAV_PASSWORDS, &fav);
+    for (size_t i = 0; i < s_place_count; i++) {
+        const kp_entry_t *e = vault_entry(i);
+        uint8_t id[8];
+        s_places[i].entry = (uint16_t)i;
+        if (e == NULL || fav.n == 0) continue;
+        favorite_hash(e->uuid, strlen(e->uuid), id);
+        s_places[i].favorite = find_favorite(&fav, id) < fav.n;
+    }
+    if (s_place_count > 1) qsort(s_places, s_place_count, sizeof *s_places, by_title);
+    size_t start = 0;
+    while (s_list_index != SIZE_MAX && start < s_place_count && s_places[start].entry != s_list_index) start++;
+    const ui_passwords_t list = {.count = s_place_count, .item = list_item, .on_open = open_place,
+                                 .on_favorite = favorite_place, .on_back = show_home};
+    ui_passwords_screen_show(&list, s_list_index != SIZE_MAX ? start : 0);
 }
 
 static void show_passwords_first(void)
 {
-    s_list_index = 0;
+    s_list_index = SIZE_MAX;  // the first page
     show_passwords();
 }
 
@@ -1159,6 +1259,7 @@ void app_vault_file_changed(void)
 
 static void show_home(void)
 {
+    ui_set_home(show_home);
     static const ui_home_actions_t actions = {
         .codes = show_codes,
         .passwords = show_passwords_first,

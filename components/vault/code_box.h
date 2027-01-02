@@ -15,7 +15,17 @@
 
 #define CODE_BOX_KEY     32
 #define CODE_BOX_HEADER  92            // bytes before the encrypted part
-#define CODE_BOX_MAX     (32u * 1024)  // plain text: otpauth:// lines
+#define CODE_BOX_MAX     (32u * 1024)  // plain text: otpauth:// lines and names
+
+// The text is lines, each ended by a 0: a scanned code (otpauth://...), or the owner's own
+// name for a code, in KeePass or not ("name:<id as 16 hex digits>:<name>").
+#define CODE_BOX_ID 8
+bool code_box_is_name(const char *line);
+const char *code_box_name(const char *text, size_t len, const uint8_t id[CODE_BOX_ID]);  // NULL: none
+// The text with this name set ("" takes it away) goes to out. Returns its length, SIZE_MAX if
+// it doesn't fit in cap.
+size_t code_box_set_name(char *out, size_t cap, const char *text, size_t len, const uint8_t id[CODE_BOX_ID],
+                         const char *name);
 
 typedef void (*code_box_random_t)(void *buf, size_t n);
 

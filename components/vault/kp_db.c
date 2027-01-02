@@ -17,6 +17,7 @@ typedef enum {
     E_ROOT,
     E_GROUP,
     E_UUID,
+    E_ENTRY_UUID,
     E_NAME,
     E_ENTRY,
     E_HISTORY,
@@ -59,6 +60,7 @@ static elem_t classify(const char *name, size_t len, elem_t parent)
     if (parent == E_META && IS("RecycleBinUUID")) return E_RECYCLE_UUID;
     if (parent == E_GROUP && IS("UUID")) return E_UUID;
     if (parent == E_GROUP && IS("Name")) return E_NAME;
+    if (parent == E_ENTRY && IS("UUID")) return E_ENTRY_UUID;
 #undef IS
     return E_OTHER;
 }
@@ -248,6 +250,9 @@ static void element_text(parser_t *p, elem_t e, const char *s)
 {
     if (e == E_KEY) p->key = s;
     else if (e == E_VALUE) p->value = s;
+    else if (e == E_ENTRY_UUID) {
+        if (p->entry && p->history == 0) p->entry->uuid = s;
+    }
     else if (e == E_DBNAME) p->db->name = s;
     else if (e == E_RECYCLE_UUID) p->recycle_uuid = s;
     else if (e == E_NAME && p->groups > 0 && p->groups <= MAX_DEPTH) p->group_name[p->groups - 1] = s;
@@ -380,6 +385,7 @@ kdbx_status_t kp_db_parse(kdbx_payload_t *payload, kp_db_t *db)
         if (!e->username) e->username = "";
         if (!e->password) e->password = "";
         if (!e->url) e->url = "";
+        if (!e->uuid) e->uuid = "";
     }
     return KDBX_OK;
 }

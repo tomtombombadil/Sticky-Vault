@@ -80,11 +80,13 @@ static void shot(const char *dir, const char *name)
 
 static void on_pin(const char *pin, size_t len) { (void)pin; (void)len; }
 static void on_button(void) {}
+static void on_home(void) { (void)0; }
 static void on_text(const char *t) { (void)t; }
 static void on_select(size_t i) { (void)i; }
 
-static void list_item(size_t index, const char **title, const char **detail)
+static void list_item(size_t index, const char **title, const char **detail, bool *favorite)
 {
+    *favorite = index < 2;
     static const char *const names[] = {"Amazon", "Bank & <Co>", "Discord", "GitHub", "Gmail",
                                         "Library card", "Netflix", "School portal", "Steam", "Wi-Fi at home",
                                         "Work VPN", "Zoom", "A very long entry title that will not fit", "Router"};
@@ -176,6 +178,7 @@ int main(int argc, char **argv)
     lv_display_set_theme(d, lv_theme_mono_init(d, false, &lv_font_montserrat_20));
 
     ui_screens_init();
+    ui_set_home(on_home);
     ui_pin_screen_show("Enter your PIN", on_pin);
     shot(dir, "pin_empty");
 
@@ -272,12 +275,15 @@ int main(int argc, char **argv)
     ui_totp_screen_show(many, 0, 0, &totp);
     shot(dir, "codes_none");
 
-    ui_list_screen_show("Passwords", 14, 0, list_item, on_select, on_button, "");
+    ui_passwords_screen_show(&(ui_passwords_t){14, list_item, on_select, on_select, on_button}, 0);
     shot(dir, "passwords");
-    ui_list_screen_show("Passwords", 14, 12, list_item, on_select, on_button, "");
+    ui_passwords_screen_show(&(ui_passwords_t){14, list_item, on_select, on_select, on_button}, 12);
     shot(dir, "passwords_last");
-    ui_list_screen_show("Passwords", 0, 0, list_item, on_select, on_button,
-                        "The vault has no entries yet. Add some in KeePassXC and copy the file to the card again.");
+    tap_label("Favorite");
+    shot(dir, "passwords_pick");
+    tap_label("A-Z");
+    shot(dir, "passwords_letters");
+    ui_passwords_screen_show(&(ui_passwords_t){0, list_item, on_select, on_select, on_button}, 0);
     shot(dir, "passwords_empty");
 
     const ui_entry_view_t view = {"Bank & <Co>", "tom", "p@ss word!", "https://bank.example/login", "Finance"};
@@ -296,7 +302,7 @@ int main(int argc, char **argv)
 
     static const ui_bluetooth_actions_t bt = {
         .title = "Connections", .view = bt_view, .key = {on_button, on_button, on_button},
-        .choose = on_select, .edit = on_select, .back_label = "Home", .on_back = on_button};
+        .choose = on_select, .edit = on_select, .on_back = on_home};
     for (s_bt_case = 0; s_bt_case < 3; s_bt_case++) {
         ui_bluetooth_screen_show(&bt);
         shot(dir, s_bt_case == 0 ? "connections_new" : s_bt_case == 1 ? "connections" : "connections_full");
@@ -350,12 +356,18 @@ int main(int argc, char **argv)
     shot(dir, "generator_lengths");
     static const char *const speeds[] = {"Slow: 8 characters a second", "Normal: 33 a second", "Fast: 65 a second",
                                          "Fastest: 130 a second"};
+    ui_text_entry_show("Rename", "The name the Sticky shows. It stays encrypted, and your KeePass file keeps its own name.",
+                       false, on_text, on_button);
+    ui_text_entry_set_text("GitHub: tomtombombadil");
+    shot(dir, "rename");
+    tap_label(LV_SYMBOL_CLOSE);
+    shot(dir, "rename_empty");
     ui_choice_screen_show("Typing Speed", speeds, 4, 1, on_select, on_button);
     shot(dir, "typing_speed");
     static const char *const typing[] = {"Speed: Fastest", "After the user name: Nothing", "After the password: Enter",
                                          "After a 2FA code: Nothing"};
     static const char *const locks[] = {"Lock after no taps: 30 minutes", "Lock when phone: Leaves the floor", "Unlock with: PIN + phone"};
-    ui_choice_screen_show("Lock Settings", locks, 3, SIZE_MAX, on_select, on_button);
+    ui_choice_screen_show("Lock Settings", locks, 3, SIZE_MAX, on_select, on_home);
     shot(dir, "lock_settings");
     ui_message_screen_show2("Phone Key", "The Sticky then opens only with your PIN and your phone nearby. Someone who steals "
                             "the Sticky can't open it, even if they find out the PIN.\n\nWithout the phone, your "
