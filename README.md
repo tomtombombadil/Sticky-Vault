@@ -310,8 +310,10 @@ PIN.
 - **The device can't connect any more.** Remove "Sticky Vault" from its Bluetooth settings and forget
   the device on the Sticky, then pair again.
 - **Your phone's own keyboard no longer appears** while the Sticky is connected: Android thinks you have a real keyboard.
-  On most phones you can turn it back on under Settings, System, Keyboard, Physical keyboard, **Use on-screen keyboard**.
-  Some phones don't show that switch, such as those with GrapheneOS.
+  In the phone app, open **Details** and tap **Phone keyboard missing?**: it takes you to the right settings, where you turn
+  on **Use on-screen keyboard** (or **Show on-screen keyboard**; the name differs). Some phones don't have that switch, such
+  as those with GrapheneOS. There, one command from a computer with Android's `adb` tool does the same:
+  `adb shell settings put secure show_ime_with_hard_keyboard 1`.
 - **2FA codes are refused.** Set the clock on the web page.
 - **Something else.** On the web page, **Get the Sticky's log** and add it to an
   [issue](https://github.com/tomtombombadil/Sticky-Vault/issues). Issues are public, so read the log

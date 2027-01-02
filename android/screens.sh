@@ -49,5 +49,20 @@ tap "Details"; shot real-details
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
 adb shell input keyevent KEYCODE_HOME; shot launcher
+# The way to Android's keyboard settings, also on a phone whose maker left that page out.
+keyboard() {
+  adb shell am force-stop com.android.settings
+  adb shell am start -W -n $ID/.MainActivity > /dev/null; sleep 2
+  tap "Details"; sleep 2; tap "Phone keyboard missing?"; shot "$1-help"
+  tap "Open settings"; shot "$1"
+  adb shell dumpsys activity activities | grep -m1 -i resumedactivity | tee "$OUT/$1.txt"
+  grep -q com.android.settings "$OUT/$1.txt"
+}
+adb shell am force-stop $ID; keyboard keyboard-page
+adb root; sleep 3; adb wait-for-device
+PAGE=$(adb shell cmd package resolve-activity --brief -a android.settings.HARD_KEYBOARD_SETTINGS | tail -1 | tr -d '\r')
+adb shell "pm disable '$PAGE'"
+adb shell am force-stop $ID; keyboard keyboard-page-gone
+adb shell "pm enable '$PAGE'"
 adb logcat -d -b crash > "$OUT/crashes.txt"
 if grep -q "$ID" "$OUT/crashes.txt"; then cat "$OUT/crashes.txt"; exit 1; fi

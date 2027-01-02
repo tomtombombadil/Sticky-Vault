@@ -16,9 +16,6 @@ As of 2027-01-02, version 0.33.0. Most important first within each part.
    phone's battery does it use? Does it survive a night, and a restart of the phone?
 2. **Several phones and tablets**: the Sticky should watch the one you carry.
 3. Smart watches: later, maybe.
-4. **The phone's own keyboard disappears while the Sticky is connected**, because Android takes the Sticky for a keyboard.
-   Most phones have a switch for it; GrapheneOS doesn't. Add a button to that switch, and see if the Sticky can avoid
-   it on phones it isn't typing on.
 
 ## The Sticky
 
