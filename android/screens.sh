@@ -28,6 +28,19 @@ adb shell am start -W -S -n $ID/.DemoActivity --es show unlocked > /dev/null; sh
 adb shell am start -W -S -n $ID/.DemoActivity --es show ask > /dev/null; shot light-ask
 adb shell am start -W -S -n $ID/.DemoActivity --es show asks > /dev/null; shot light-asks
 adb shell settings put system font_scale 1.0
+# Does the home page fit, and scroll when it doesn't? Tom's Pixel 10a (1080 x 2424), with gestures and with
+# three buttons, with Android's larger display size, and on a small phone.
+fit() {
+  adb shell wm size "$2"; adb shell wm density "$3"; adb shell cmd overlay enable-exclusive --category "$4" > /dev/null; sleep 3
+  adb shell am start -W -S -n $ID/.DemoActivity --es show asks > /dev/null; shot "fit-$1"
+  adb shell input swipe 500 1000 500 300 300; shot "fit-$1-scrolled"
+}
+G=com.android.internal.systemui.navbar.gestural; B3=com.android.internal.systemui.navbar.threebutton
+fit gestures 1080x2424 420 $G
+fit buttons 1080x2424 420 $B3
+fit larger 1080x2424 480 $B3
+fit small 1080x1920 480 $B3
+adb shell wm size reset; adb shell wm density reset; adb shell cmd overlay enable-exclusive --category $G > /dev/null; sleep 3
 # The app itself: started, turned on (no Sticky here), and its Details page.
 adb shell am start -W -S -n $ID/.MainActivity > /dev/null; shot real-off
 adb shell pm grant $ID android.permission.BLUETOOTH_CONNECT
