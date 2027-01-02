@@ -126,7 +126,8 @@ final class Ui {
         final ScrollView scroll = new ScrollView(a);
         scroll.setBackgroundColor(a.getColor(R.color.page));
         scroll.setClipToPadding(false);
-        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalScrollBarEnabled(true);  // says that there is more below
+        scroll.setScrollbarFadingEnabled(false);
         final int wide = a.getResources().getDisplayMetrics().widthPixels, most = dp(a, 560);
         scroll.addView(what, new FrameLayout.LayoutParams(wide > most ? most : FILL, WRAP, Gravity.CENTER_HORIZONTAL));
         inset(scroll, dp(a, 16));
