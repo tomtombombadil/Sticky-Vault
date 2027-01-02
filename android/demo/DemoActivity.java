@@ -27,8 +27,9 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
         s.since = "2:05 PM";
         s.lock = HomeState.LOCKED;
         s.key = HomeState.A_KEY;
-        if (what.equals("unlocked") || what.equals("scan") || what.equals("failed")) s.lock = HomeState.UNLOCKED;
+        if (what.equals("unlocked") || what.equals("locking") || what.equals("moving") || what.equals("scan") || what.equals("failed")) s.lock = HomeState.UNLOCKED;
         if (what.equals("unlocked")) s.key = HomeState.NOT_A_KEY;
+        if (what.equals("locking")) s.locking = true;
         if (what.equals("scan")) s.scan = true;
         if (what.equals("failed")) s.notice = "Not locked: the connection to the Sticky broke.";
         if (what.equals("lost")) s.key = HomeState.KEY_LOST;
@@ -40,6 +41,13 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
         final HomePage page = new HomePage(this, this);
         Ui.page(this, page);
         page.show(s);
+        if (!what.equals("moving")) return;
+        // Tapped, confirmed, unlocked again, tapped, and then it fails.
+        page.postDelayed(() -> { s.locking = true; page.show(s); }, 2000);
+        page.postDelayed(() -> { s.locking = false; s.lock = HomeState.LOCKED; page.show(s); }, 2300);
+        page.postDelayed(() -> { s.lock = HomeState.UNLOCKED; page.show(s); }, 5500);
+        page.postDelayed(() -> { s.locking = true; page.show(s); }, 8000);
+        page.postDelayed(() -> { s.locking = false; s.notice = "Not locked: the connection to the Sticky broke."; page.show(s); }, 9500);
     }
 
     @Override public void lock() {}
