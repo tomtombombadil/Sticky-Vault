@@ -125,7 +125,7 @@ the phone. A 2FA code you scan passes through it, but isn't kept there.
 3. On the Sticky's Connections page, choose the **phone** once. Open the app and tap **Turn on**.
 4. When it says Connected, choose your **computer** again. Both stay connected.
 
-- The big card is **green** when the Sticky is locked, **red** when it's open (tap to lock),
+- The big card shows a vault door: closed on **green** when the Sticky is locked, open on **red** when it isn't (tap to lock),
   and **gray** when it isn't connected and can't know.
 - **When your phone leaves, the Sticky locks itself** after about 10 seconds. Choose "Leaves the
   room", "Leaves the floor" or "Off" under Lock Settings. It goes by signal strength, and walls and

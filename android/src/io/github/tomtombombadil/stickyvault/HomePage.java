@@ -115,6 +115,7 @@ final class HomePage extends LinearLayout {
         lockPill.setPadding(Ui.dp(c, 30), Ui.dp(c, 13), Ui.dp(c, 30), Ui.dp(c, 13));
         hero.addView(lockPill, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 14));
         hero.setOnClickListener(v -> actions.lock());
+        hero.addOnLayoutChangeListener((v, l, t, r, b, l0, t0, r0, b0) -> glide());
         addView(hero);
 
         // ...or why the app can't know.
@@ -235,7 +236,6 @@ final class HomePage extends LinearLayout {
         paint();
         if (!known) say(lockText, (s.lock == HomeState.UNKNOWN ? "" : "Last seen " + (s.lock == HomeState.LOCKED ? "locked" : "unlocked") + ", " + s.since + "\n")
                 + "It connects by itself when the Sticky is near");
-        seen(lockPill, open && !s.locking);
         hero.setClickable(open && !s.locking);
         hero.setFocusable(open && !s.locking);
 
@@ -283,6 +283,19 @@ final class HomePage extends LinearLayout {
         final boolean locking = open ? now.locking : done < 0.5f;
         say(lockTitle, !known ? "Not connected" : locking ? "Locking\u2026" : open ? "Unlocked" : "Locked");
         if (known) say(lockText, locking ? "" : "Since " + now.since);
+        glide();
+    }
+
+    /** The button fades as the door closes, and the rest moves to the middle of the card, without a jump. */
+    private void glide() {
+        final boolean known = vault.getVisibility() == VISIBLE;
+        final float gone = VaultView.part(vault.at(), 0, 0.2f);
+        lockPill.setVisibility(!known ? GONE : gone < 1 ? VISIBLE : INVISIBLE);
+        lockPill.setAlpha(1 - gone);
+        final float down = known ? (lockPill.getHeight() + Ui.dp(getContext(), 14)) / 2f * VaultView.part(vault.at(), 0.15f, VaultView.SHUT) : 0;
+        vault.setTranslationY(down);
+        lockTitle.setTranslationY(down);
+        lockText.setTranslationY(down);
     }
 
     @Override
