@@ -21,7 +21,6 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.PlanarYUVLuminanceSource;
@@ -39,7 +38,7 @@ import java.util.Locale;
  */
 public final class ScanActivity extends Activity implements SurfaceHolder.Callback {
     private static final int WIDTH = 1280, HEIGHT = 720;  // every camera has it
-    private TextView text;
+    private ScanLook text;
     private SurfaceHolder preview;
     private HandlerThread thread;
     private Handler work;
@@ -60,15 +59,8 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         // The page is upright, the camera's picture lies on its side: 9 wide, 16 high.
         final int width = getResources().getDisplayMetrics().widthPixels;
         page.addView(view, new FrameLayout.LayoutParams(width, width * WIDTH / HEIGHT, Gravity.CENTER));
-        text = new TextView(this);
-        text.setTextColor(0xFFFFFFFF);
-        text.setBackgroundColor(0xCC000000);
-        text.setTextSize(20);
-        final int pad = Math.round(24 * getResources().getDisplayMetrics().density);
-        text.setPadding(pad, pad, pad, 2 * pad);
-        text.setText("Point the camera at the website's QR code");
-        page.addView(text, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        text = new ScanLook(this, v -> finish());
+        page.addView(text, new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
         setContentView(page);
         view.getHolder().setFixedSize(WIDTH, HEIGHT);
         view.getHolder().addCallback(this);
@@ -82,7 +74,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         if (allowed()) open();
-        else text.setText("Without the camera permission the app can't read the QR code.");
+        else text.say("Without the camera permission the app can't read the QR code.");
     }
 
     @Override
@@ -118,7 +110,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
                 }
             }
             if (id == null) {
-                text.setText("No camera found on the back of this device.");
+                text.say("No camera found on the back of this device.");
                 return;
             }
             manager.openCamera(id, opened, work);
@@ -128,7 +120,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void failed() {
-        runOnUiThread(() -> text.setText("The camera doesn't start. Close other apps that use it, then try again."));
+        runOnUiThread(() -> text.say("The camera doesn't start. Close other apps that use it, then try again."));
     }
 
     private final CameraDevice.StateCallback opened = new CameraDevice.StateCallback() {
@@ -202,12 +194,12 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         if (done || isFinishing()) return;
         final String lower = code.toLowerCase(Locale.ROOT);
         if (lower.startsWith("otpauth-migration:")) {
-            text.setText("That is Google Authenticator's export of several codes. Scan the website's own QR code instead.");
+            text.say("That is Google Authenticator's export of several codes. Scan the website's own QR code instead.");
         } else if (!lower.startsWith("otpauth://totp/")) {
-            text.setText("That QR code is not for 2FA codes.");
+            text.say("That QR code is not for 2FA codes.");
         } else {
             done = true;
-            text.setText("Sending to the Sticky...");
+            text.say("Sending it to the Sticky\u2026");
             close();
             LinkService.scanEnd = this::ended;
             main.postDelayed(late, 10000);
@@ -221,17 +213,9 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         LinkService.scanEnd = null;
         if (isFinishing() || isDestroyed()) return;
         page.removeAllViews();
-        page.setBackgroundColor(added ? 0xFF1B7F3B : 0xFFC62828);
-        final TextView big = new TextView(this);
-        big.setGravity(Gravity.CENTER);
-        big.setTextColor(0xFFFFFFFF);
-        big.setTextSize(28);
-        final int pad = Math.round(32 * getResources().getDisplayMetrics().density);
-        big.setPadding(pad, pad, pad, pad);
-        big.setText((added ? "\u2713\n\n" : "Not added\n\n") + what + "\n\nTap to close");
-        page.addView(big, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        page.setOnClickListener(v -> finish());
+        page.addView(ScanLook.result(this, added, what, v -> finish(),
+                !added && LinkService.scanWanted() ? v -> recreate() : null), new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
+        page.requestApplyInsets();
     }
 
     @Override

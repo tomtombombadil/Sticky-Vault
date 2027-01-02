@@ -21,5 +21,34 @@ jobs:
       - name: Keep the app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: sticky-vault-test-apk
-          path: ${{ runner.temp }}/apk/sticky-vault-test.apk
+          name: sticky-vault-apk
+          path: ${{ runner.temp }}/apk/sticky-vault.apk
+
+  # By hand only: pictures of every page on a simulated phone, to look at after a change.
+  screens:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build with the demo page
+        run: DEMO=1 JAVA_HOME="$JAVA_HOME_17_X64" sh android/build.sh "$RUNNER_TEMP/apk"
+      - name: Start a simulated phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          yes | sdkmanager "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n phone -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 400 sh -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          sleep 15
+      - name: Take the pictures
+        run: PATH="$ANDROID_HOME/platform-tools:$PATH" sh android/screens.sh "$RUNNER_TEMP/apk/sticky-vault.apk" "$RUNNER_TEMP/screens"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: screens
+          path: |
+            ${{ runner.temp }}/screens
+            ${{ runner.temp }}/emulator.log

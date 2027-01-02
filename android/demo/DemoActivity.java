@@ -1,0 +1,52 @@
+package io.github.tomtombombadil.stickyvault;
+
+import android.app.Activity;
+import android.os.Bundle;
+
+/** Shows one state of a page, for screenshots (build.sh with DEMO=1, never in a release). */
+public final class DemoActivity extends Activity implements HomePage.Actions {
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        final String what = String.valueOf(getIntent().getStringExtra("show"));
+        if (what.equals("camera")) {
+            final ScanLook look = new ScanLook(this, v -> finish());
+            look.setBackgroundColor(0xFF6E7B86);
+            setContentView(look);
+            return;
+        }
+        if (what.startsWith("result")) {
+            setContentView(ScanLook.result(this, what.equals("result_added"), what.equals("result_added")
+                    ? "It's on your Sticky now, ready to use." : "The Sticky stopped waiting for a code. Tap Add Code on it and try again.",
+                    v -> finish(), what.equals("result_added") ? null : v -> finish()));
+            return;
+        }
+        final HomeState s = new HomeState();
+        s.on = !what.equals("off");
+        s.live = true;
+        s.since = "2:05 PM";
+        s.lock = HomeState.LOCKED;
+        s.key = HomeState.A_KEY;
+        if (what.equals("unlocked") || what.equals("scan") || what.equals("failed")) s.lock = HomeState.UNLOCKED;
+        if (what.equals("unlocked")) s.key = HomeState.NOT_A_KEY;
+        if (what.equals("scan")) s.scan = true;
+        if (what.equals("failed")) s.notice = "Not locked: the connection to the Sticky broke.";
+        if (what.equals("lost")) s.key = HomeState.KEY_LOST;
+        if (what.equals("away")) s.live = false;
+        if (what.equals("pair")) {
+            s.live = false;
+            s.problem = HomeState.NOT_PAIRED;
+        }
+        final HomePage page = new HomePage(this, this);
+        Ui.page(this, page);
+        page.show(s);
+    }
+
+    @Override public void lock() {}
+    @Override public void scan() {}
+    @Override public void key() {}
+    @Override public void power(boolean on) {}
+    @Override public void fix(int problem) {}
+    @Override public void help() {}
+    @Override public void details() {}
+}
