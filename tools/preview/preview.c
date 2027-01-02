@@ -19,6 +19,9 @@ static uint8_t s_buf[800 * 480];
 static uint32_t s_tick;
 
 void ui_display_request_full_refresh(void) {}
+bool ui_display_held(void) { return false; }
+void ui_display_hold_above(int below_y) { (void)below_y; }
+void ui_display_quick_page(void) {}
 void ui_display_suspend_touch(void) {}
 void ui_lock(void) {}
 esp_err_t ui_display_show_final(void (*build)(void)) { build(); return ESP_OK; }
@@ -144,6 +147,19 @@ static bool no_clock(int64_t *now)
     return false;
 }
 
+static void tap_label(const char *text)
+{
+    lv_obj_t *scr = lv_screen_active();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) {
+        lv_obj_t *c = lv_obj_get_child(scr, (int32_t)i);
+        if (!lv_obj_check_type(c, &lv_button_class) || lv_obj_get_child_count(c) == 0) continue;
+        if (strcmp(lv_label_get_text(lv_obj_get_child(c, 0)), text) != 0) continue;
+        lv_obj_send_event(c, LV_EVENT_CLICKED, NULL);
+        return;
+    }
+    printf("NO KEY %s\n", text);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -232,25 +248,28 @@ int main(int argc, char **argv)
         {"Demo (JBSWY3DPEHPK3PXP)", {key, 20, TOTP_SHA1, 6, 30}},
         {"Example 8 digits", {key, 20, TOTP_SHA256, 8, 30}},
     };
-    ui_totp_screen_show(entries, 2, fake_clock, on_select, on_button, on_select, on_button);
+    const ui_totp_actions_t totp = {fake_clock, on_select, on_select, on_button, on_button};
+    const ui_totp_actions_t totp_no_clock = {no_clock, on_select, on_select, on_button, on_button};
+    ui_set_target_key(target_name, on_button);
+    ui_totp_screen_show(entries, 2, 0, &totp_no_clock);
+    shot(dir, "codes_no_clock");
+#define T(n, w, f) {n, {key, 20, TOTP_SHA1, 6, 30}, w, f, 0}
+    const ui_totp_entry_t many[14] = {
+        T("GitHub", NULL, true), T("Google", "tom@example.com", true), T("Google", "work", true), T("Microsoft", NULL, true),
+        T("Amazon", NULL, false), {"Bank of Example", {key, 20, TOTP_SHA1, 8, 60}}, T("Discord", NULL, false),
+        T("Dropbox", NULL, false), T("eBay", NULL, false), T("Facebook", NULL, false), T("Fidelity Investments", NULL, false),
+        T("LinkedIn", NULL, false), T("PayPal", NULL, false), T("1Shop", NULL, false)};
+    ui_totp_screen_show(many, 14, 0, &totp);
     ui_totp_screen_set_note("Typed");
     shot(dir, "codes");
-    ui_totp_screen_show(entries, 1, no_clock, on_select, on_button, on_select, on_button);
-    shot(dir, "codes_no_clock");
-
-    const ui_totp_entry_t many[5] = {
-        {"GitHub", {key, 20, TOTP_SHA1, 6, 30}},
-        {"Google (tom.example@gmail.com) with a long name", {key, 20, TOTP_SHA1, 6, 30}},
-        {"Microsoft", {key, 20, TOTP_SHA1, 6, 30}},
-        {"Bank", {key, 20, TOTP_SHA1, 8, 60}},
-        {"Discord: tom@example.com", {key, 20, TOTP_SHA1, 6, 30}, true},
-    };
-    ui_totp_screen_show(many, 5, fake_clock, on_select, on_button, on_select, on_button);
-    shot(dir, "codes_paged");
-    ui_totp_screen_go(4);
-    ui_totp_screen_set_note("Code added");
-    shot(dir, "codes_waiting");
-    ui_totp_screen_show(many, 0, fake_clock, on_select, on_button, on_select, on_button);
+    tap_label("Options");
+    shot(dir, "codes_options");
+    tap_label("A-Z");
+    shot(dir, "codes_letters");
+    tap_label("P");
+    ui_totp_screen_set_note("Waiting for Tom's work PC");
+    shot(dir, "codes_last");
+    ui_totp_screen_show(many, 0, 0, &totp);
     shot(dir, "codes_none");
 
     ui_list_screen_show("Passwords", 14, 0, list_item, on_select, on_button, "");

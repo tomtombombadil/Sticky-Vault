@@ -137,7 +137,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - Input must be fast and exact (Tom, v0.3.0 test: PIN taps "WAY too
   slow"): the touch task queues every tap where the finger lands and LVGL
   gets each as an instant press + release (no waiting for the lift, no
-  long-press or drag anywhere); only the changed area is converted;
+  long-press or drag anywhere, but for a hold on the 2FA page); only the changed area is converted;
   refreshes coalesce. Keys give a short buzzer click.
 - Keys' tap areas meet halfway, no dead gaps (Tom, 2026-12-31): a tap beside a
   key goes to the nearest one, up to 30 px into empty space (`aim` in
@@ -148,7 +148,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   button to wake") via `bsp_set_sleep_screen`, after the wipe hooks (Tom:
   put something on the screen, not blank white). Plain white, no grey
   bands (Tom, 2026-12-16).
-- No scrolling: long lists page with < > keys (6 rows / 3 codes a page).
+- No scrolling: long lists page with < > keys (6 rows / 11 codes a page).
   Text entry is our own key grid (`ui_vault_screens.c`), not lv_keyboard;
   no blinking cursor (each blink would be a refresh). The master password
   box is full width, four wrapping lines, and shows the text by default
@@ -202,8 +202,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   app's camera (`ScanActivity.java`, ZXing), 0x12 / 0x30 / 0x13. They wait in `vault/codes.bin` (`code_box.h`: the key
   comes from the stretched vault key, never the plain password hash) until they turn up in the KeePass file, then the
   Sticky deletes its copy (`load_codes`). Move to KeePass types the key. Tom's rules: a tap on a code ALWAYS types it,
-  never a page in between (extras: an Options key in the row); after a scan straight back to the list; the Sticky AND the app
+  never a page in between (extras: a long press, or the Options key and then the code); after a scan straight back to the list; the Sticky AND the app
   both show success, or why it failed.
+- **2FA page (v0.30, Tom 2027-01-01)**: for LOTS of codes, read from across the desk: no title bar, the site names big
+  (40 / 34 / 28), codes smaller, 11 a page; top left on every page the device typed to, with the notes under it; one
+  time bar; keys `<`, house, Add Code, A-Z, Options, `>`. Favorites first, then alphabetical; NVS `codes`/`fav` holds 8 bytes
+  of a hash of each favorite's secret, no names. The only long press: `ui_display_hold_above` (there a tap counts on the lift).
 - **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
   phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
   (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw
