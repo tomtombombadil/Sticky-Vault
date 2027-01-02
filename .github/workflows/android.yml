@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Test the security key part against a pretend key
+        run: |
+          S=io/github/tomtombombadil/stickyvault; J="$JAVA_HOME_17_X64/bin"
+          "$J/javac" --release 11 -d "$RUNNER_TEMP/t" "android/src/$S/Cbor.java" "android/src/$S/SecurityKey.java" "android/test/$S/SecurityKeyTest.java"
+          "$J/java" -cp "$RUNNER_TEMP/t" io.github.tomtombombadil.stickyvault.SecurityKeyTest
       - name: Build
         env:
           TEST_KEY: ${{ secrets.TEST_KEY }}

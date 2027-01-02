@@ -44,6 +44,8 @@ tap() {
 tap "How it works"; shot real-help
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Details"; shot real-details
+tap "Security key test"; shot real-keytest
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
 adb shell input keyevent KEYCODE_HOME; shot launcher

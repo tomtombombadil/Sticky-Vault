@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.tomtombombadil.stickyvault"
-    android:versionCode="12"
-    android:versionName="1.2">
+    android:versionCode="13"
+    android:versionName="1.3">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <!-- Only devices already paired in Android's settings: no scanning, no location, no internet. -->
@@ -15,6 +15,9 @@
     <!-- Only while you scan a 2FA code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Security keys held to the phone. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/icon"
@@ -27,6 +30,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".DetailsActivity" android:exported="false" />
+        <activity android:name=".KeyTestActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".ScanActivity" android:exported="false"
             android:screenOrientation="portrait" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name=".LinkService" android:exported="false"
