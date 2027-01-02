@@ -120,7 +120,7 @@ the phone. A 2FA code you scan passes through it, but isn't kept there.
 
 1. Pair the phone with the Sticky, like any other device (see above).
 2. On the phone, install the app from
-   [Releases](https://github.com/tomtombombadil/Sticky-Vault/releases) (the newest "Phone app": `sticky-vault.apk`).
+   [the newest release](https://github.com/tomtombombadil/Sticky-Vault/releases/latest) (the file ending in `.apk`).
    Android asks whether to allow an app from outside the Play Store.
 3. On the Sticky's Connections page, choose the **phone** once. Open the app and tap **Turn on**.
 4. When it says Connected, choose your **computer** again. Both stay connected.

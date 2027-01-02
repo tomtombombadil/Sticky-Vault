@@ -220,7 +220,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   `demo/`) and keeps pictures as the artifact `screens`. NEVER change the package name, the signing key or the key's name in
   `PhoneKey.java`: the phone's key would be lost. The vault door (1.1, `VaultView.java`; Tom: a bank vault, Seeed's green #8DC21F, four
   spokes inside the rim - handles past it look like a ship's wheel, three like a car's; bolts in until it is shut; no sticky notes):
-  green only once the Sticky confirmed it. The icons are the same door, drawn by `tools/make_icon.py`. Released as "Phone app N" with `sticky-vault.apk` from the `apk` job.
+  green only once the Sticky confirmed it. The icons are the same door, drawn by `tools/make_icon.py`. Released as "Phone app N" from the `apk` job, with the version in the
+  file name (`sticky-vault-1.2.apk`) and as the latest release at once, never a pre-release: Tom reinstalled 1.1 by mistake (2027-01-01).
 - **A normal unlock must be very fast (Tom, 2027-01-01)**: at the first digit `vault_prepare()` asks the
   phone (0.2 s) and reads the file in the background; no "wait" page unless it takes over 1.5 s
   (drawing one blocks the card, same SPI bus: that cost 2 s); home comes up with the quick redraw
