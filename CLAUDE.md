@@ -24,6 +24,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   security works, its flaws and what helps. Keep it true with every change, and
   `docs/TODO.md` (what is left) too. Building goes in `docs/DEVELOPING.md`.
 
+- **Nothing to install on the PC, no administrator rights, ever** (Tom, 2027-01-02: "a serious no-go for anyone in an
+  Enterprise environment"). To the PC the Sticky is a Bluetooth keyboard and nothing else. The website (setup, files) may
+  need a browser, daily use may not.
+
 ## Hardware
 - `components/board/include/bsp_pins.h` is the single pin map, from Seeed's
   official repo (Seeed-Projects/OSHW-reTerminal-Sticky). Official code beats
