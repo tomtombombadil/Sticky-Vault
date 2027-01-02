@@ -100,16 +100,21 @@ typedef void (*ui_text_submit_cb_t)(const char *text);
 void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_text_submit_cb_t on_submit,
                         ui_button_cb_t on_cancel);
 void ui_text_entry_set_note(const char *note);
+void ui_text_entry_set_text(const char *text);  // to start from, right after showing it
 
 // A page with no keys while something slow runs.
 void ui_busy_screen_show(const char *title, const char *body);
 
-// A paged list of big rows (title + a smaller second line).
-typedef void (*ui_list_item_cb_t)(size_t index, const char **title, const char **detail);
-typedef void (*ui_list_select_cb_t)(size_t index);
-// Opens on the page holding `show_index`.
-void ui_list_screen_show(const char *title, size_t count, size_t show_index, ui_list_item_cb_t item,
-                         ui_list_select_cb_t on_select, ui_button_cb_t on_back, const char *empty_text);
+// Passwords (Tom, 2027-01-01): no title bar, 3 rows of 2 in big type, favorites with a star first.
+// A tap opens one; a long press, or Favorite and then a tap, makes it a favorite or not.
+typedef struct {
+    size_t count;
+    void (*item)(size_t at, const char **title, const char **user, bool *favorite);
+    ui_index_cb_t on_open, on_favorite;
+    ui_button_cb_t on_back;
+} ui_passwords_t;
+void ui_passwords_screen_show(const ui_passwords_t *list, size_t start);  // the page with `start`
+void ui_passwords_screen_set_note(const char *note);
 
 // One password entry: the password stays hidden until "Show Password".
 typedef struct {
@@ -213,8 +218,7 @@ typedef struct {
     ui_button_cb_t key[UI_BT_KEYS];
     ui_index_cb_t choose;                    // type to device i (a tap on its name)
     ui_index_cb_t edit;                      // rename or forget device i
-    const char *back_label;                  // "Home" / "Back"
-    ui_button_cb_t on_back;
+    ui_button_cb_t on_back;                  // home (ui_set_home) shows the house, else "Back"
 } ui_bluetooth_actions_t;
 
 void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
@@ -222,6 +226,10 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions);
 // The device typed to, as a key at the left of the title bar of every page that
 // types (landscape): `name` is asked when such a page is built, a tap calls `on_tap`.
 void ui_set_target_key(const char *(*name)(void), ui_button_cb_t on_tap);
+
+// What goes to the home page: a key that calls it shows the house.
+void ui_set_home(ui_button_cb_t home);
+bool ui_is_home(ui_button_cb_t cb);
 
 // The owner's name and contact for the lock screen ("Property of <name>.
 // Please contact if found: <contact>"); an empty one leaves its line out.

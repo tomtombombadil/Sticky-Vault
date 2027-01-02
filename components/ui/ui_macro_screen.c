@@ -84,7 +84,7 @@ static void build(void)
     s_mp.note = ui_bar_note(scr);
     ui_ref(&s_mp.note);
     if (s_mp.first_note[0]) lv_label_set_text(s_mp.note, s_mp.first_note);
-    ui_bottom_row(scr, "Home", s_mp.on_back, page_event, n_pages > 1);
+    ui_bottom_row(scr, s_mp.on_back, page_event, n_pages > 1);
     ui_show(scr);
 }
 

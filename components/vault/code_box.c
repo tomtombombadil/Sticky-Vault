@@ -98,3 +98,55 @@ bool code_box_open(const uint8_t *box, size_t len, const uint8_t key[CODE_BOX_KE
     text[ok ? n : 0] = 0;
     return ok;
 }
+
+#define NAME_AT (5 + 2 * CODE_BOX_ID + 1)
+
+bool code_box_is_name(const char *line)
+{
+    return strncmp(line, "name:", 5) == 0;
+}
+
+static void name_start(char start[NAME_AT + 1], const uint8_t id[CODE_BOX_ID])
+{
+    static const char hex[] = "0123456789abcdef";
+    memcpy(start, "name:", 5);
+    for (int i = 0; i < CODE_BOX_ID; i++) {
+        start[5 + 2 * i] = hex[id[i] >> 4];
+        start[6 + 2 * i] = hex[id[i] & 15];
+    }
+    start[NAME_AT - 1] = ':';
+    start[NAME_AT] = 0;
+}
+
+const char *code_box_name(const char *text, size_t len, const uint8_t id[CODE_BOX_ID])
+{
+    char start[NAME_AT + 1];
+    name_start(start, id);
+    for (size_t at = 0; at < len; at += strlen(text + at) + 1) {
+        if (strncmp(text + at, start, NAME_AT) == 0) return text + at + NAME_AT;
+    }
+    return NULL;
+}
+
+size_t code_box_set_name(char *out, size_t cap, const char *text, size_t len, const uint8_t id[CODE_BOX_ID],
+                         const char *name)
+{
+    char start[NAME_AT + 1];
+    size_t used = 0;
+    name_start(start, id);
+    for (size_t at = 0; at < len;) {
+        const size_t n = strlen(text + at) + 1;
+        if (strncmp(text + at, start, NAME_AT) != 0) {
+            if (n > cap - used) return SIZE_MAX;
+            memcpy(out + used, text + at, n);
+            used += n;
+        }
+        at += n;
+    }
+    if (name[0] == 0) return used;
+    const size_t n = strlen(name) + 1;
+    if (NAME_AT + n > cap - used) return SIZE_MAX;
+    memcpy(out + used, start, NAME_AT);
+    memcpy(out + used + NAME_AT, name, n);
+    return used + NAME_AT + n;
+}

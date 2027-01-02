@@ -81,6 +81,10 @@ static void check_file(const char *dir, const char *name, kdbx_kdf_t kdf, int ch
         CHECK(h.chacha20 == chacha, "%s: cipher", name);
         CHECK(db.count == 5, "%s: %u entries (recycle bin and history must be left out)", name,
               (unsigned)db.count);
+        for (size_t i = 0; i < db.count; i++) {
+            CHECK(strlen(db.entries[i].uuid) == 24, "%s: entry %u has no ID", name, (unsigned)i);
+            for (size_t k = 0; k < i; k++) CHECK(strcmp(db.entries[i].uuid, db.entries[k].uuid) != 0, "%s: same ID twice", name);
+        }
         const kp_entry_t *bank = find(&db, "Bank & <Co>");
         CHECK(bank && strcmp(bank->password, "p@ss \"w\xc3\xb6rd\" \xe2\x9c\x93") == 0, "%s: bank password",
               name);

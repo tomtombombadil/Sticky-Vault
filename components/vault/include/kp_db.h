@@ -18,6 +18,7 @@ typedef struct {
     const char *password;
     const char *url;
     const char *group;        // Name of the group it is in.
+    const char *uuid;         // KeePass's own random ID of the entry, base64 ("" if none).
     const char *otp;          // KeePassXC "otp" (otpauth:// URI), or NULL.
     const char *totp_seed;    // Older "TOTP Seed" / "TOTP Settings", or NULL.
     const char *totp_settings;

@@ -136,6 +136,11 @@ const char *vault_code(size_t index);  // Until the next add, remove or lock.
 // the file on the card belongs to another master password. ESP_ERR_NOT_ALLOWED: already here.
 esp_err_t vault_code_add(const char *otpauth);
 esp_err_t vault_code_remove(size_t index);
+// The owner's own names for codes, in the same encrypted file. id: made from the code's
+// secret, so a name stays when the code moves to KeePass. NULL: none. "" takes one away.
+#define VAULT_NAME_ID 8
+const char *vault_own_name(const uint8_t id[VAULT_NAME_ID]);  // Until the next change or lock.
+esp_err_t vault_own_name_set(const uint8_t id[VAULT_NAME_ID], const char *name);
 // The card has codes that another master password locked; discard deletes them for good.
 bool vault_codes_foreign(void);
 esp_err_t vault_codes_discard(void);

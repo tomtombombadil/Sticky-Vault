@@ -147,6 +147,7 @@ void ui_show(lv_obj_t *scr)
     if (old != NULL && old != scr) {
         lv_obj_delete(old);
     }
+    ui_display_hold_above(0);
     ui_display_request_full_refresh();  // a new page clears any ghosting
 }
 
@@ -421,6 +422,15 @@ void ui_message_screen_show(const char *title, const char *body, const char *but
     lv_label_set_text(btn_label, button);
     lv_obj_set_style_text_font(btn_label, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(btn_label, ui_grey(UI_WHITE), 0);
+    if (strcmp(button, "Home") == 0) {  // the house, as everywhere
+        lv_label_set_text(btn_label, LV_SYMBOL_HOME);
+        lv_obj_set_style_text_color(btn_label, ui_grey(UI_BLACK), 0);
+        lv_obj_set_style_bg_color(btn, ui_grey(UI_WHITE), 0);
+        lv_obj_set_style_border_width(btn, 3, 0);
+        lv_obj_set_style_border_color(btn, ui_grey(UI_BLACK), 0);
+        lv_obj_set_size(btn, UI_HOUSE_W, 72);
+        lv_obj_align(btn, LV_ALIGN_BOTTOM_LEFT, 16, -16);
+    }
     lv_obj_center(btn_label);
     lv_obj_add_event_cb(btn, message_button_event, LV_EVENT_CLICKED, NULL);
 
@@ -436,7 +446,10 @@ void ui_message_screen_show2(const char *title, const char *body, const char *bu
     const bool wide = ui_landscape();
     lv_obj_t *btn = lv_obj_get_child(scr, (int32_t)lv_obj_get_child_count(scr) - 1);
     lv_obj_t *second = ui_tile(scr, other, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)on_other);
-    if (wide) {
+    if (strcmp(button, "Home") == 0) {
+        lv_obj_set_size(second, w - 32 - UI_HOUSE_W - 14, 72);
+        lv_obj_align(second, LV_ALIGN_BOTTOM_RIGHT, -16, -16);
+    } else if (wide) {
         // Side by side: [other] [button].
         const lv_coord_t bw = (w - 48 - 24) / 2;
         lv_obj_set_size(btn, bw, 80);
@@ -554,27 +567,29 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
     ui_show(scr);
 }
 
-// The bottom row: [<] [Home] [>] when there are pages, else just [Home].
-void ui_bottom_row(lv_obj_t *scr, const char *label, ui_button_cb_t on_button, lv_event_cb_t page_cb,
-                   bool paged)
+lv_obj_t *ui_house_key(lv_obj_t *scr, ui_button_cb_t on_home, lv_coord_t x, lv_coord_t h, lv_coord_t pad)
 {
-    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    const bool wide = ui_landscape();
-    const lv_coord_t pad = wide ? 16 : 24, key_h = wide ? 72 : 96, arrow_w = wide ? 150 : 110;
-    lv_obj_t *mid = ui_tile(scr, label, &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_button);
-    if (!paged) {
-        lv_obj_set_size(mid, w - 2 * pad, key_h);
-        lv_obj_align(mid, LV_ALIGN_BOTTOM_MID, 0, -pad);
-        return;
+    lv_obj_t *key = ui_tile(scr, LV_SYMBOL_HOME, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)on_home);
+    lv_obj_set_size(key, UI_HOUSE_W, h);
+    lv_obj_align(key, LV_ALIGN_BOTTOM_LEFT, x, -pad);
+    return key;
+}
+
+static ui_button_cb_t s_home;
+void ui_set_home(ui_button_cb_t home) { s_home = home; }
+bool ui_is_home(ui_button_cb_t cb) { return cb == s_home && cb != NULL; }
+
+void ui_bottom_row(lv_obj_t *scr, ui_button_cb_t on_home, lv_event_cb_t page_cb, bool paged)
+{
+    const lv_coord_t pad = ui_landscape() ? 16 : 24, key_h = ui_landscape() ? 72 : 96;
+    ui_house_key(scr, on_home, paged ? pad + UI_HOUSE_W + 14 : pad, key_h, pad);
+    if (!paged) return;
+    for (int k = 0; k < 2; k++) {
+        lv_obj_t *key = ui_tile(scr, k == 0 ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT, &lv_font_montserrat_28, false, page_cb,
+                                (void *)(intptr_t)(k == 0 ? -1 : 1));
+        lv_obj_set_size(key, UI_HOUSE_W, key_h);
+        lv_obj_align(key, k == 0 ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_BOTTOM_RIGHT, k == 0 ? pad : -pad, -pad);
     }
-    lv_obj_set_size(mid, w - 4 * pad - 2 * arrow_w, key_h);
-    lv_obj_align(mid, LV_ALIGN_BOTTOM_MID, 0, -pad);
-    lv_obj_t *prev = ui_tile(scr, LV_SYMBOL_LEFT, &lv_font_montserrat_28, false, page_cb, (void *)(intptr_t)-1);
-    lv_obj_set_size(prev, arrow_w, key_h);
-    lv_obj_align(prev, LV_ALIGN_BOTTOM_LEFT, pad, -pad);
-    lv_obj_t *next = ui_tile(scr, LV_SYMBOL_RIGHT, &lv_font_montserrat_28, false, page_cb, (void *)(intptr_t)1);
-    lv_obj_set_size(next, arrow_w, key_h);
-    lv_obj_align(next, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
 }
 
 // ------------------------------------------------------------ 2FA page -----
@@ -640,7 +655,6 @@ static void totp_deleted(lv_event_t *e)
     if (s_totp.timer != NULL && lv_event_get_user_data(e) == s_totp.timer) {
         lv_timer_delete(s_totp.timer);
         s_totp.timer = NULL;
-        ui_display_hold_above(0);
     }
 }
 
@@ -677,7 +691,7 @@ static void totp_pick_event(lv_event_t *e)
 }
 
 // A name as big as it fits on one line, else cut off.
-static lv_obj_t *fit_line(lv_obj_t *scr, const char *text, lv_coord_t w, const lv_font_t *const *fonts, size_t n)
+lv_obj_t *ui_fit_line(lv_obj_t *scr, const char *text, lv_coord_t w, const lv_font_t *const *fonts, size_t n)
 {
     size_t i = 0;
     for (; i + 1 < n; i++) {
@@ -692,7 +706,7 @@ static lv_obj_t *fit_line(lv_obj_t *scr, const char *text, lv_coord_t w, const l
 }
 
 // The fonts have no star. Centred on x, y.
-static void draw_star(lv_obj_t *scr, lv_coord_t x, lv_coord_t y)
+void ui_star(lv_obj_t *scr, lv_coord_t x, lv_coord_t y)
 {
     enum { N = 24 };
     static uint8_t px[N * N];
@@ -718,14 +732,14 @@ static void draw_star(lv_obj_t *scr, lv_coord_t x, lv_coord_t y)
     lv_obj_set_pos(star, x - N / 2, y - N / 2);
 }
 
-#define GRID_X    16
-#define GRID_Y    10
+#define GRID_X    UI_GRID_X
+#define GRID_Y    UI_GRID_Y
 #define GRID_GAP  8
 #define GRID_ROWS 4
 #define TILE_H    86
 
 // The page without a title bar that the codes and their letters share.
-static lv_obj_t *grid_screen(void)
+lv_obj_t *ui_grid_screen(void)
 {
     lv_coord_t top;
     lv_obj_t *scr = ui_new_screen("", &top);
@@ -742,18 +756,30 @@ static void grid_place(lv_obj_t *key, int i, int cols)
 
 static void totp_letters_event(lv_event_t *e);
 
+void ui_grid_keys(lv_obj_t *scr, const ui_grid_key_t *keys, size_t n)
+{
+    lv_coord_t x = GRID_X, space = lv_display_get_horizontal_resolution(NULL) - 2 * GRID_X;
+    for (size_t i = 0; i < n; i++) space -= keys[i].w;
+    for (size_t i = 0; i < n; i++) {
+        lv_obj_t *key = ui_tile(scr, keys[i].text, &lv_font_montserrat_28, keys[i].filled, keys[i].cb, keys[i].user);
+        lv_obj_set_size(key, keys[i].w, UI_GRID_KEY_H);
+        lv_obj_align(key, LV_ALIGN_BOTTOM_LEFT, x, -10);
+        x += keys[i].w + space / (lv_coord_t)(n - 1);
+    }
+}
+
 static void totp_build(void)
 {
     static const lv_font_t *const site[] = {&lv_font_montserrat_40, &lv_font_montserrat_34, &lv_font_montserrat_28};
-    lv_obj_t *scr = grid_screen();
-    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
+    lv_obj_t *scr = ui_grid_screen();
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
     const lv_coord_t tw = (w - 2 * GRID_X - 2 * GRID_GAP) / 3;
 
     // The device a tap types to: its name, and below it what became of the last tap.
     lv_obj_t *device = ui_tile(scr, "", &lv_font_montserrat_20, true, ui_call_user_cb, (void *)s_target_tap);
     grid_place(device, 0, 3);
     lv_obj_t *icon = ui_text(scr, LV_SYMBOL_KEYBOARD, &lv_font_montserrat_40);
-    lv_obj_t *name = fit_line(scr, s_target_name != NULL ? s_target_name() : "", tw - 84, site + 2, 1);
+    lv_obj_t *name = ui_fit_line(scr, s_target_name != NULL ? s_target_name() : "", tw - 84, site + 2, 1);
     lv_point_t size;
     lv_text_get_size(&size, lv_label_get_text(name), &lv_font_montserrat_28, 0, 0, LV_COORD_MAX, 0);
     if (size.x > tw - 84) lv_obj_set_style_text_font(name, &lv_font_montserrat_20, 0);
@@ -777,8 +803,8 @@ static void totp_build(void)
         grid_place(key, (int)k + 1, 3);
         const lv_coord_t x = GRID_X + (lv_coord_t)(k + 1) % 3 * (tw + GRID_GAP);
         const lv_coord_t y = GRID_Y + (lv_coord_t)(k + 1) / 3 * (TILE_H + GRID_GAP), in = e->favorite ? 40 : 12;
-        if (e->favorite) draw_star(scr, x + 23, y + 27);
-        lv_obj_t *title = fit_line(scr, e->name, tw - in - 8, site, 3);
+        if (e->favorite) ui_star(scr, x + 23, y + 27);
+        lv_obj_t *title = ui_fit_line(scr, e->name, tw - in - 8, site, 3);
         lv_obj_set_pos(title, x + in, y + 26 - lv_obj_get_style_height(title, 0) / 2);
         s_totp.code[k] = ui_text(scr, "", &lv_font_montserrat_28);
         lv_obj_set_pos(s_totp.code[k], x + 12, y + 49);
@@ -824,21 +850,15 @@ static void totp_build(void)
     lv_obj_set_style_text_align(s_totp.hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_totp.hint, GRID_X, bar_y - 4);
 
-    const struct { const char *text; lv_coord_t w; lv_event_cb_t cb; void *user; } keys[] = {
-        {LV_SYMBOL_LEFT, 86, totp_page_event, (void *)(intptr_t)-1},
-        {LV_SYMBOL_HOME, 86, ui_call_user_cb, (void *)s_totp.on.on_back},
-        {"Add Code", 176, ui_call_user_cb, (void *)s_totp.on.on_add},
-        {"A-Z", 104, totp_letters_event, NULL},
-        {"Options", 156, totp_pick_event, NULL},
-        {LV_SYMBOL_RIGHT, 86, totp_page_event, (void *)(intptr_t)1},
+    const ui_grid_key_t keys[] = {
+        {LV_SYMBOL_LEFT, UI_HOUSE_W, totp_page_event, (void *)(intptr_t)-1, false},
+        {LV_SYMBOL_HOME, UI_HOUSE_W, ui_call_user_cb, (void *)s_totp.on.on_back, false},
+        {"Add Code", 176, ui_call_user_cb, (void *)s_totp.on.on_add, false},
+        {"A-Z", 104, totp_letters_event, NULL, false},
+        {"Options", 156, totp_pick_event, NULL, s_totp.picking},
+        {LV_SYMBOL_RIGHT, UI_HOUSE_W, totp_page_event, (void *)(intptr_t)1, false},
     };
-    lv_coord_t x = GRID_X;
-    for (size_t i = 0; i < 6; i++) {
-        lv_obj_t *key = ui_tile(scr, keys[i].text, &lv_font_montserrat_28, i == 4 && s_totp.picking, keys[i].cb, keys[i].user);
-        lv_obj_set_size(key, keys[i].w, 58);
-        lv_obj_set_pos(key, x, h - 10 - 58);
-        x += keys[i].w + (w - 2 * GRID_X - 694) / 5;
-    }
+    ui_grid_keys(scr, keys, 6);
 
     // The new timer first: made after deleting the old one it could get the same address, and
     // the old page (totp_deleted) would then stop it.
@@ -851,25 +871,35 @@ static void totp_build(void)
     ui_display_hold_above(s_totp.count > 0 ? bar_y : 0);
 }
 
-// ---- A-Z: only the letters there are, a tap goes to the first code with it ----
+// ---- A-Z: only the letters there are, a tap goes to the first one with it ----
 
-static int first_letter(const char *name)
+static void (*s_letter_pick)(int letter);
+
+int ui_first_letter(const char *name)
 {
     const char c = name[0];
     return c >= 'a' && c <= 'z' ? c - 32 : c >= 'A' && c <= 'Z' ? c : '#';
 }
 
-static void totp_letter_event(lv_event_t *e)
+static void letter_event(lv_event_t *e)
 {
-    const int letter = (int)(intptr_t)lv_event_get_user_data(e);
-    size_t at = s_totp.count;
-    // Among the others first; a favorite only if there is no other.
-    for (size_t i = s_totp.count; i-- > 0;) {
-        const ui_totp_entry_t *c = &s_totp.entries[i];
-        if (first_letter(c->name) == letter && (!c->favorite || at == s_totp.count)) at = i;
+    s_letter_pick((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+void ui_letters_show(bool (*has)(int letter), void (*pick)(int letter), ui_button_cb_t on_back)
+{
+    s_letter_pick = pick;
+    lv_obj_t *scr = ui_grid_screen();
+    int n = 0;
+    for (int l = '#'; l <= 'Z'; l = l == '#' ? 'A' : l + 1) {
+        if (!has(l)) continue;
+        const char text[2] = {(char)l, 0};
+        grid_place(ui_tile(scr, text, &lv_font_montserrat_48, false, letter_event, (void *)(intptr_t)l), n++, 7);
     }
-    if (at < s_totp.count) s_totp.page = at / TOTP_MAX_PAGE;
-    totp_build();
+    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
+    lv_obj_set_size(back, lv_display_get_horizontal_resolution(NULL) - 2 * GRID_X, UI_GRID_KEY_H);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
+    ui_show(scr);
     ui_display_quick_page();
 }
 
@@ -879,24 +909,30 @@ static void totp_rebuild(void)
     ui_display_quick_page();
 }
 
+static bool totp_has_letter(int letter)
+{
+    for (size_t i = 0; i < s_totp.count; i++) {
+        if (ui_first_letter(s_totp.entries[i].name) == letter) return true;
+    }
+    return false;
+}
+
+static void totp_to_letter(int letter)
+{
+    size_t at = s_totp.count;
+    // Among the others first; a favorite only if there is no other.
+    for (size_t i = s_totp.count; i-- > 0;) {
+        const ui_totp_entry_t *c = &s_totp.entries[i];
+        if (ui_first_letter(c->name) == letter && (!c->favorite || at == s_totp.count)) at = i;
+    }
+    if (at < s_totp.count) s_totp.page = at / TOTP_MAX_PAGE;
+    totp_rebuild();
+}
+
 static void totp_letters_event(lv_event_t *e)
 {
     (void)e;
-    if (s_totp.count == 0) return;
-    lv_obj_t *scr = grid_screen();
-    int n = 0;
-    for (int l = '#'; l <= 'Z'; l = l == '#' ? 'A' : l + 1) {
-        bool any = false;
-        for (size_t i = 0; i < s_totp.count && !any; i++) any = first_letter(s_totp.entries[i].name) == l;
-        if (!any) continue;
-        const char text[2] = {(char)l, 0};
-        grid_place(ui_tile(scr, text, &lv_font_montserrat_48, false, totp_letter_event, (void *)(intptr_t)l), n++, 7);
-    }
-    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)totp_rebuild);
-    lv_obj_set_size(back, lv_display_get_horizontal_resolution(NULL) - 2 * GRID_X, 58);
-    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
-    ui_show(scr);
-    ui_display_quick_page();
+    if (s_totp.count > 0) ui_letters_show(totp_has_letter, totp_to_letter, totp_rebuild);
 }
 
 size_t ui_totp_screen_at(void)

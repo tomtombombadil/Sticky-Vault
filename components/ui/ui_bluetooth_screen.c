@@ -95,15 +95,18 @@ void ui_bluetooth_screen_show(const ui_bluetooth_actions_t *actions)
 
     // The keys and Home along the bottom; portrait in two rows.
     const lv_coord_t rows = wide ? 1 : 2, per_row = wide ? UI_BT_KEYS + 1 : 2;
-    const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
+    const bool house = ui_is_home(actions->on_back);
+    const lv_coord_t back_w = house ? UI_HOUSE_W : 130;  // at the left end; landscape only, else all alike
+    const lv_coord_t key_w = wide ? (w - 2 * pad - back_w - UI_BT_KEYS * gap) / UI_BT_KEYS : (w - 2 * pad - gap) / 2;
     const lv_coord_t keys_top = h - pad - rows * key_h - (rows - 1) * gap;
     for (lv_coord_t k = 0; k <= UI_BT_KEYS; k++) {
         const bool back = k == UI_BT_KEYS;
-        lv_obj_t *key = ui_tile(scr, back ? actions->back_label : "",
-                                back ? &lv_font_montserrat_28 : &lv_font_montserrat_20, back, ui_call_user_cb,
+        lv_obj_t *key = ui_tile(scr, back ? (house ? LV_SYMBOL_HOME : "Back") : "",
+                                back ? &lv_font_montserrat_28 : &lv_font_montserrat_20, back && !house, ui_call_user_cb,
                                 (void *)(back ? actions->on_back : actions->key[k]));
-        lv_obj_set_size(key, key_w, key_h);
-        lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
+        lv_obj_set_size(key, wide && back ? back_w : key_w, key_h);
+        if (wide) lv_obj_set_pos(key, back ? pad : pad + back_w + gap + k * (key_w + gap), keys_top);
+        else lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
         if (!back) {
             s_bt.key_tile[k] = key;
             s_bt.key_label[k] = lv_obj_get_child(key, 0);

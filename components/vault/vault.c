@@ -308,7 +308,7 @@ static bool write_box(const char *text, size_t n)
 static bool code_secret(const char *otpauth, uint8_t secret[64], size_t *len)
 {
     totp_params_t p;
-    if (totp_from_otp_field(otpauth, secret, 64, &p) != ESP_OK) return false;
+    if (code_box_is_name(otpauth) || totp_from_otp_field(otpauth, secret, 64, &p) != ESP_OK) return false;
     *len = p.secret_len;
     return true;
 }
@@ -414,7 +414,9 @@ size_t vault_code_count(void)
 {
     size_t n = 0;
     take();
-    for (size_t at = 0; s_unlocked && at < s_codes.len; at += strlen(s_codes.text + at) + 1) n++;
+    for (size_t at = 0; s_unlocked && at < s_codes.len; at += strlen(s_codes.text + at) + 1) {
+        if (!code_box_is_name(s_codes.text + at)) n++;
+    }
     give();
     return n;
 }
@@ -422,7 +424,9 @@ size_t vault_code_count(void)
 static size_t code_at(size_t index)
 {
     size_t at = 0;
-    while (at < s_codes.len && index-- > 0) at += strlen(s_codes.text + at) + 1;
+    for (; at < s_codes.len; at += strlen(s_codes.text + at) + 1) {
+        if (!code_box_is_name(s_codes.text + at) && index-- == 0) break;
+    }
     return at;
 }
 
@@ -487,6 +491,37 @@ esp_err_t vault_code_remove(size_t index)
             err = write_box(text, len) ? ESP_OK : ESP_FAIL;
             if (err == ESP_OK) cut_code(s_codes.text, &s_codes.len, at);
             kdbx_wipe(text, len);
+            free(text);
+        }
+    }
+    give();
+    return err;
+}
+
+const char *vault_own_name(const uint8_t id[VAULT_NAME_ID])
+{
+    take();
+    const char *name = s_unlocked && s_codes.len > 0 ? code_box_name(s_codes.text, s_codes.len, id) : NULL;
+    give();
+    return name;
+}
+
+esp_err_t vault_own_name_set(const uint8_t id[VAULT_NAME_ID], const char *name)
+{
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    take();
+    if (s_unlocked && s_codes.ready && !s_codes.foreign) {
+        size_t cap = s_codes.len + strlen(name) + 32;
+        if (cap > CODE_BOX_MAX) cap = CODE_BOX_MAX;
+        char *text = malloc(cap);
+        const size_t len = text != NULL ? code_box_set_name(text, cap, s_codes.text, s_codes.len, id, name) : SIZE_MAX;
+        err = len == SIZE_MAX ? ESP_ERR_NO_MEM : write_box(text, len) ? ESP_OK : ESP_FAIL;
+        if (err == ESP_OK) {
+            free_text(&s_codes.text, &s_codes.len);
+            s_codes.text = text;
+            s_codes.len = len;
+        } else if (text != NULL) {
+            kdbx_wipe(text, cap);
             free(text);
         }
     }

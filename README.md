@@ -66,10 +66,12 @@ It types **wherever the cursor is**.
   one of them.
 - **Show Password** shows it on the screen. **QR Code** shows it for a phone's camera, for 15
   seconds.
+- **Finding a password:** they are in alphabetical order, and **A-Z** jumps to a letter. Hold one for half a second to
+  make it a favorite: favorites come first. Hold it again to undo that. The **house** always goes back to the home page.
 - **2FA Codes** shows 11 codes at a time, in alphabetical order. Tap one to type it. **A-Z** jumps to a letter.
   The black key in the top left corner is the device it types to; tap it to choose another.
   To keep a code at the front, hold it for half a second and tap **Make It a Favorite** (or tap **Options**, then
-  the code). The easy way to add one is to
+  the code). **Rename** is there too: it changes the name on the Sticky only, not in KeePass. The easy way to add one is to
   [scan it with your phone](#add-2fa-codes-with-your-phones-camera). Without the phone app, copy the text key the
   website shows beside its QR code. In KeePass: edit the entry, **Tools** (bottom left), **OTP Generator Settings**.
   In KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**. Then send the file to the Sticky again.
@@ -186,7 +188,7 @@ with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) turned on.
 
 - **Your passwords are encrypted on the card.** The KeePass file can't be read without your master
   password. Anyone can pull the card out and copy the file, so the master password must be long.
-- **Scanned 2FA codes are encrypted too**, in their own file on the card, as strongly as the KeePass file.
+- **Scanned 2FA codes, and names you give to codes, are encrypted too**, in their own file on the card, as strongly as the KeePass file.
   The Sticky accepts one only from your paired phone, and only while it shows Add Code.
 - **The PIN is a shortcut, not the real key.** It only works on your Sticky. With the Phone Key
   on, it only works with your phone nearby, too. After 5 wrong PINs the

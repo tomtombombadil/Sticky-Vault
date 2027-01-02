@@ -6,6 +6,7 @@
 
 #include "lvgl.h"
 #include "src/libs/qrcode/qrcodegen.h"
+#include "ui_display.h"
 #include "ui_internal.h"
 #include "ui_screens.h"
 #include "ui_theme.h"
@@ -110,6 +111,11 @@ static void wipe_textarea(void)
         ui_secure_zero(shown, strlen(shown));
     }
     lv_textarea_set_text(s_entry.ta, "");
+}
+
+void ui_text_entry_set_text(const char *text)
+{
+    if (s_entry.ta != NULL) lv_textarea_set_text(s_entry.ta, text);
 }
 
 void ui_text_entry_set_note(const char *note)
@@ -294,107 +300,146 @@ void ui_busy_screen_show(const char *title, const char *body)
     ui_show(scr);
 }
 
-// ----------------------------------------------------------- list page -----
-// Six rows a page, < > to page; a row is a big outlined button.
+// ------------------------------------------------------ passwords page -----
 
-#define LIST_PER_PAGE 6
+#define PW_PER_PAGE 6
+#define PW_COLS     2
+#define PW_TILE_H   116
+#define PW_GAP      10
 
 static struct {
-    char title[32];
-    size_t count;
+    ui_passwords_t list;
     size_t page;
-    ui_list_item_cb_t item;
-    ui_list_select_cb_t on_select;
-    ui_button_cb_t on_back;
-    const char *empty_text;
-} s_list;
+    bool picking;  // Favorite was tapped: the next one tapped is changed, not opened
+    lv_obj_t *note;
+} s_pw;
 
-static void list_build(void);
+static void pw_build(void);
 
-static void list_page_event(lv_event_t *e)
+static void pw_rebuild(void)
+{
+    pw_build();
+    ui_display_quick_page();
+}
+
+static void pw_page_event(lv_event_t *e)
 {
     const int step = (int)(intptr_t)lv_event_get_user_data(e);
-    const size_t pages = (s_list.count + LIST_PER_PAGE - 1) / LIST_PER_PAGE;
-    if (pages > 1) {
-        s_list.page = (s_list.page + pages + (size_t)(step + (int)pages)) % pages;
-        list_build();
-    }
+    const size_t pages = (s_pw.list.count + PW_PER_PAGE - 1) / PW_PER_PAGE;
+    if (pages < 2) return;
+    s_pw.page = (s_pw.page + pages + (size_t)(step + (int)pages)) % pages;
+    pw_rebuild();
 }
 
-static void list_row_event(lv_event_t *e)
+static void pw_event(lv_event_t *e)
 {
-    const size_t index = (size_t)(uintptr_t)lv_event_get_user_data(e);
-    if (s_list.on_select != NULL) {
-        s_list.on_select(index);
-    }
+    const size_t at = (size_t)(uintptr_t)lv_event_get_user_data(e);
+    if (s_pw.picking || ui_display_held()) s_pw.list.on_favorite(at);
+    else s_pw.list.on_open(at);
 }
 
-static void list_build(void)
+static void pw_pick_event(lv_event_t *e)
 {
-    const size_t pages = s_list.count == 0 ? 1 : (s_list.count + LIST_PER_PAGE - 1) / LIST_PER_PAGE;
-    char title[48];
-    if (pages > 1) {
-        snprintf(title, sizeof(title), "%s  %u/%u", s_list.title, (unsigned)(s_list.page + 1), (unsigned)pages);
-    } else {
-        snprintf(title, sizeof(title), "%s", s_list.title);
+    (void)e;
+    s_pw.picking = !s_pw.picking && s_pw.list.count > 0;
+    pw_rebuild();
+}
+
+static bool pw_has_letter(int letter)
+{
+    for (size_t i = 0; i < s_pw.list.count; i++) {
+        const char *title, *user;
+        bool favorite;
+        s_pw.list.item(i, &title, &user, &favorite);
+        if (ui_first_letter(title) == letter) return true;
     }
-    lv_coord_t top;
-    lv_obj_t *scr = ui_new_screen(title, &top);
+    return false;
+}
+
+static void pw_to_letter(int letter)
+{
+    size_t at = s_pw.list.count;
+    // Among the others first; a favorite only if there is no other.
+    for (size_t i = s_pw.list.count; i-- > 0;) {
+        const char *title, *user;
+        bool favorite;
+        s_pw.list.item(i, &title, &user, &favorite);
+        if (ui_first_letter(title) == letter && (!favorite || at == s_pw.list.count)) at = i;
+    }
+    if (at < s_pw.list.count) s_pw.page = at / PW_PER_PAGE;
+    pw_rebuild();
+}
+
+static void pw_letters_event(lv_event_t *e)
+{
+    (void)e;
+    if (s_pw.list.count > 0) ui_letters_show(pw_has_letter, pw_to_letter, pw_rebuild);
+}
+
+void ui_passwords_screen_set_note(const char *note)
+{
+    if (s_pw.note != NULL) lv_label_set_text(s_pw.note, note != NULL ? note : "");
+}
+
+static void pw_build(void)
+{
+    static const lv_font_t *const title_fonts[] = {&lv_font_montserrat_48, &lv_font_montserrat_40, &lv_font_montserrat_34};
+    static const lv_font_t *const user_fonts[] = {&lv_font_montserrat_34, &lv_font_montserrat_28};
+    lv_obj_t *scr = ui_grid_screen();
     const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    // Landscape: two columns of three rows; portrait: one column of six.
-    const bool wide = ui_landscape();
-    const int cols = wide ? 2 : 1;
-    const lv_coord_t pad = wide ? 16 : 24, gap = 12, row_h = wide ? 92 : 84;
-    const lv_coord_t row_w = (w - (cols + 1) * pad) / cols;
-
-    if (s_list.count == 0) {
-        lv_obj_t *label = ui_text(scr, s_list.empty_text != NULL ? s_list.empty_text : "", &lv_font_montserrat_28);
-        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(label, w - 2 * pad);
-        lv_obj_set_pos(label, pad, top + 32);
-    }
-    const lv_coord_t y0 = top + (wide ? 12 : 16);
-    for (size_t k = 0; k < LIST_PER_PAGE; k++) {
-        const size_t i = s_list.page * LIST_PER_PAGE + k;
-        if (i >= s_list.count) {
-            break;
-        }
-        const char *name = "", *detail = "";
-        s_list.item(i, &name, &detail);
-        lv_obj_t *row = ui_tile(scr, "", &lv_font_montserrat_28, false, list_row_event, (void *)(uintptr_t)i);
-        const int rows = LIST_PER_PAGE / cols;
-        lv_obj_set_size(row, row_w, row_h);
-        lv_obj_set_pos(row, pad + (lv_coord_t)(k / rows) * (row_w + pad), y0 + (lv_coord_t)(k % rows) * (row_h + gap));
-        lv_obj_set_style_radius(row, 12, 0);
-        lv_obj_set_style_pad_hor(row, 16, 0);
-        lv_obj_t *first = lv_obj_get_child(row, 0);
-        lv_label_set_text(first, name[0] ? name : "(no title)");
-        lv_label_set_long_mode(first, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_size(first, row_w - 40, 34);
-        lv_obj_set_style_text_align(first, LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_align(first, LV_ALIGN_TOP_LEFT, 0, detail[0] ? -2 : 12);
-        if (detail[0]) {
-            lv_obj_t *second = ui_text(row, detail, &lv_font_montserrat_20);
-            lv_label_set_long_mode(second, LV_LABEL_LONG_MODE_DOTS);
-            lv_obj_set_size(second, row_w - 40, 26);
-            lv_obj_align(second, LV_ALIGN_BOTTOM_LEFT, 0, 2);
+    const lv_coord_t tw = (w - 2 * UI_GRID_X - (PW_COLS - 1) * PW_GAP) / PW_COLS;
+    for (size_t k = 0; k < PW_PER_PAGE; k++) {
+        const size_t i = s_pw.page * PW_PER_PAGE + k;
+        if (i >= s_pw.list.count) break;
+        const char *title = "", *user = "";
+        bool favorite = false;
+        s_pw.list.item(i, &title, &user, &favorite);
+        const lv_coord_t x = UI_GRID_X + (lv_coord_t)k % PW_COLS * (tw + PW_GAP);
+        const lv_coord_t y = UI_GRID_Y + (lv_coord_t)k / PW_COLS * (PW_TILE_H + PW_GAP), in = favorite ? 46 : 16;
+        lv_obj_t *key = ui_tile(scr, "", &lv_font_montserrat_20, false, pw_event, (void *)(uintptr_t)i);
+        lv_obj_set_size(key, tw, PW_TILE_H);
+        lv_obj_set_pos(key, x, y);
+        const lv_coord_t middle = y + (user[0] ? 38 : PW_TILE_H / 2);
+        if (favorite) ui_star(scr, x + 28, middle + 1);
+        lv_obj_t *line = ui_fit_line(scr, title[0] ? title : "(no title)", tw - in - 12, title_fonts, 3);
+        lv_obj_set_pos(line, x + in, middle - lv_obj_get_style_height(line, 0) / 2);
+        if (user[0]) {
+            line = ui_fit_line(scr, user, tw - 28, user_fonts, 2);
+            lv_obj_set_pos(line, x + 16, y + 86 - lv_obj_get_style_height(line, 0) / 2);
         }
     }
-    ui_bottom_row(scr, "Home", s_list.on_back, list_page_event, pages > 1);
+    if (s_pw.list.count == 0) {
+        lv_obj_t *none = ui_text(scr, "The vault has no passwords yet.\n\nAdd some in KeePass, save the file and send it to the "
+                                      "Sticky from the web page.", &lv_font_montserrat_28);
+        lv_label_set_long_mode(none, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(none, w - 2 * UI_GRID_X);
+        lv_obj_set_pos(none, UI_GRID_X, 40);
+    }
+    const lv_coord_t end = UI_GRID_Y + 3 * PW_TILE_H + 2 * PW_GAP;
+    s_pw.note = ui_text(scr, s_pw.picking ? "Tap a password to make it a favorite, or a favorite to remove it" : "",
+                        &lv_font_montserrat_20);
+    lv_obj_set_width(s_pw.note, w - 2 * UI_GRID_X);
+    lv_obj_set_style_text_align(s_pw.note, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(s_pw.note, UI_GRID_X, end + 4);
+    ui_ref(&s_pw.note);
+    const ui_grid_key_t keys[] = {
+        {LV_SYMBOL_LEFT, UI_HOUSE_W, pw_page_event, (void *)(intptr_t)-1, false},
+        {LV_SYMBOL_HOME, UI_HOUSE_W, ui_call_user_cb, (void *)s_pw.list.on_back, false},
+        {"A-Z", 227, pw_letters_event, NULL, false},
+        {"Favorite", 227, pw_pick_event, NULL, s_pw.picking},
+        {LV_SYMBOL_RIGHT, UI_HOUSE_W, pw_page_event, (void *)(intptr_t)1, false},
+    };
+    ui_grid_keys(scr, keys, 5);
     ui_show(scr);
+    ui_display_hold_above(s_pw.list.count > 0 ? end : 0);
 }
 
-void ui_list_screen_show(const char *title, size_t count, size_t show_index, ui_list_item_cb_t item,
-                         ui_list_select_cb_t on_select, ui_button_cb_t on_back, const char *empty_text)
+void ui_passwords_screen_show(const ui_passwords_t *list, size_t start)
 {
-    snprintf(s_list.title, sizeof(s_list.title), "%s", title);
-    s_list.count = count;
-    s_list.page = show_index < count ? show_index / LIST_PER_PAGE : 0;
-    s_list.item = item;
-    s_list.on_select = on_select;
-    s_list.on_back = on_back;
-    s_list.empty_text = empty_text;
-    list_build();
+    s_pw.list = *list;
+    s_pw.page = start < list->count ? start / PW_PER_PAGE : 0;
+    s_pw.picking = false;
+    pw_build();
 }
 
 // ---------------------------------------------------------- entry page -----
@@ -602,9 +647,13 @@ void ui_choice_screen_show(const char *title, const char *const *labels, size_t 
         lv_obj_set_pos(key, pad + (lv_coord_t)i % cols * (key_w + gap),
                        top + pad + (lv_coord_t)i / cols * (key_h + gap));
     }
-    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
-    lv_obj_set_size(back, w - 2 * pad, back_h);
-    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    if (ui_is_home(on_back)) {
+        ui_house_key(scr, on_back, pad, back_h, pad);
+    } else {
+        lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)on_back);
+        lv_obj_set_size(back, w - 2 * pad, back_h);
+        lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -pad);
+    }
     ui_show(scr);
 }
 
@@ -668,7 +717,7 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
     const lv_coord_t pad = 16, gap = 12, key_h = wide ? 72 : 88;
 
     lv_obj_t *hint = ui_text(scr, "Made with the Sticky's hardware random generator. Type it into the "
-                                  "website's form, and save it in KeePassXC too.",
+                                  "website's form, and save it in KeePass too.",
                              &lv_font_montserrat_20);
     lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_width(hint, w - 2 * pad);
@@ -694,20 +743,17 @@ void ui_generator_screen_show(const char *password, const char *length_label, co
     const struct {
         const char *label;
         ui_button_cb_t cb;
-        bool filled;
-    } keys[4] = {
-        {"New One", actions->regenerate, false},
-        {length_label, actions->choose_length, false},
-        {"Type It", actions->type, false},
-        {"Home", actions->on_back, true},
-    };
-    const lv_coord_t per_row = wide ? 4 : 2;
-    const lv_coord_t key_w = (w - 2 * pad - (per_row - 1) * gap) / per_row;
-    for (lv_coord_t k = 0; k < 4; k++) {
-        lv_obj_t *key = ui_tile(scr, keys[k].label, &lv_font_montserrat_28, keys[k].filled, ui_call_user_cb,
-                                (void *)keys[k].cb);
-        lv_obj_set_size(key, key_w, key_h);
-        lv_obj_set_pos(key, pad + (k % per_row) * (key_w + gap), keys_top + (k / per_row) * (key_h + gap));
+    } keys[3] = {{"New One", actions->regenerate}, {length_label, actions->choose_length}, {"Type It", actions->type}};
+    ui_house_key(scr, actions->on_back, pad, key_h, pad);
+    // Landscape: beside the house. Portrait: Type It beside it, the others above.
+    const lv_coord_t right = pad + UI_HOUSE_W + gap;
+    const lv_coord_t key_w = wide ? (w - right - pad - 2 * gap) / 3 : (w - 2 * pad - gap) / 2;
+    for (lv_coord_t k = 0; k < 3; k++) {
+        lv_obj_t *key = ui_tile(scr, keys[k].label, &lv_font_montserrat_28, false, ui_call_user_cb, (void *)keys[k].cb);
+        const bool low = !wide && k == 2;
+        lv_obj_set_size(key, low ? w - right - pad : key_w, key_h);
+        lv_obj_set_pos(key, wide ? right + k * (key_w + gap) : low ? right : pad + k * (key_w + gap),
+                       low ? keys_top + key_h + gap : keys_top);
         if (k == 1) s_gen.length = lv_obj_get_child(key, 0);
     }
     s_gen.note = ui_bar_note(scr);
