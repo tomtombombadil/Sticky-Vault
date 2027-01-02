@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -41,13 +42,25 @@ public final class KeyTestActivity extends Activity implements NfcAdapter.Reader
         page.addView(Ui.text(this, "Hold the key flat against the back of the phone, near the top, until it says so. "
                 + "It makes a test entry and changes nothing else on the key.", 16, soft, false), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 8));
         pin = new EditText(this);
-        pin.setHint("The key's own PIN (empty if it has none)");
+        pin.setHint("The key's own PIN");
         pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pin.setTextColor(ink);
         pin.setHintTextColor(soft);
         pin.setSaveEnabled(false);
         pin.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
         page.addView(pin, Ui.at(this, Ui.FILL, Ui.WRAP, 0, 14));
+        // Our own number pad: with the Sticky connected, Android takes it for a keyboard and hides its own.
+        for (String keys : new String[] {"123", "456", "789", " 0<"}) {
+            final LinearLayout row = Ui.row(this);
+            for (char c : keys.toCharArray()) {
+                final TextView k = Ui.button(this, c == '<' ? "Delete" : String.valueOf(c), getColor(R.color.line), ink, v -> press(c));
+                if (c == ' ') k.setVisibility(View.INVISIBLE);
+                final LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, Ui.WRAP, 1);
+                at.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+                row.addView(k, at);
+            }
+            page.addView(row, Ui.at(this, Ui.FILL, Ui.WRAP, 0, 6));
+        }
         start = Ui.button(this, "Start", getColor(R.color.act), Ui.WHITE, v -> start());
         page.addView(start, Ui.at(this, Ui.FILL, Ui.WRAP, 0, 14));
         now = Ui.text(this, "", 20, ink, true);
@@ -69,6 +82,12 @@ public final class KeyTestActivity extends Activity implements NfcAdapter.Reader
 
     private void say(String what) {
         now.setText(what);
+    }
+
+    private void press(char c) {
+        final int n = pin.length();
+        if (c != '<') pin.getText().append(c);
+        else if (n > 0) pin.getText().delete(n - 1, n);
     }
 
     private void start() {

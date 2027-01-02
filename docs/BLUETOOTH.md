@@ -229,6 +229,8 @@ Two cases, both look like "it won't connect":
   Sticky as a physical keyboard and hide the on-screen one until the owner
   turns on *Settings > System > Keyboard > Physical keyboard > Use on-screen
   keyboard* (wording varies by maker).
+- [seen, Pixel 10a, 2027-01-02] That switch does not exist there: while the Sticky is connected the phone has no
+  on-screen keyboard in any app. So the app brings its own number pad. Not solved yet for other apps.
 - Android pairs from *Pair new device*, which lists discoverable devices only
   (limited or general) - another reason to be discoverable only in the
   pairing window.
