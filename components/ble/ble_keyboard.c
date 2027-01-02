@@ -109,6 +109,8 @@ typedef struct {
     int64_t secure_at;
     uint8_t tune_tries;
     int64_t tune_at;
+    uint8_t calm, calm_tries;  // see calm_links()
+    int64_t calm_at;
 } link_t;
 
 static esp_hidd_dev_t *s_dev;
@@ -1348,6 +1350,44 @@ static void signal_tick(int64_t now)
     }
 }
 
+// The app's link, when nothing is typed to that device: a phone must call at every interval, and
+// Android's own choice (48.75 ms) is 20 times a second, day and night (battery, Tom 2027-01-02).
+// Locked: still quick enough that the key is there before the PIN is typed. Unlocked: slow.
+// While a scanned code is sent in small parts: quick. Left alone just after connecting.
+static void calm_links(int64_t now)
+{
+    static const struct ble_gap_upd_params paces[] = {
+        {.itvl_min = 24, .itvl_max = 40, .supervision_timeout = 500},    // 30-50 ms: scanning
+        {.itvl_min = 144, .itvl_max = 160, .supervision_timeout = 600},  // 180-200 ms: locked
+        {.itvl_min = 320, .itvl_max = 400, .supervision_timeout = 600},  // 400-500 ms: unlocked
+    };
+    for (int i = 0; i < LINKS_MAX; i++) {
+        lock();
+        link_t *l = &s_link[i];
+        const uint16_t h = l->h;
+        const uint8_t want = s_scan.told ? 1 : s_locked ? 2 : 3;
+        const bool ours = h != BLE_HS_CONN_HANDLE_NONE && l->secure && l->app && !l->computer &&
+                          now - l->secure_at > 6 * 1000000LL;
+        if (ours && l->calm != want) {
+            l->calm = want;
+            l->calm_tries = 0;
+            l->calm_at = now;
+        }
+        const bool due = ours && l->calm_tries < 4 && now >= l->calm_at;
+        unlock();
+        struct ble_gap_conn_desc desc;
+        if (!due || ble_gap_conn_find(h, &desc) != 0) continue;
+        const struct ble_gap_upd_params *p = &paces[want - 1];
+        if (desc.conn_itvl >= p->itvl_min && desc.conn_itvl <= p->itvl_max) continue;
+        lock();
+        l->calm_tries++;
+        l->calm_at = now + 10 * 1000000LL;
+        unlock();
+        const int rc = ble_gap_update_params(h, p);
+        if (rc != 0) ESP_LOGW(TAG, "link %u: pace %u not asked for (%d)", (unsigned)h, (unsigned)want, rc);
+    }
+}
+
 // Every second: ask now and then.
 static void app_tick(int64_t now)
 {
@@ -1676,6 +1716,7 @@ static void tick(void)
     if (!s_pairing) close_others();
     told_tick(now);
     app_tick(now);
+    calm_links(now);
     tune_links(now);
     advertise();
 }

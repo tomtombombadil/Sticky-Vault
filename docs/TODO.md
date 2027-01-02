@@ -13,7 +13,8 @@ As of 2027-01-02, version 0.33.0. Most important first within each part.
 ## Phone app
 
 1. **Use it for a few days.** Does the Sticky ever lock while you sit at your desk? How much of the
-   phone's battery does it use? Does it survive a night, and a restart of the phone?
+   phone's battery does it use? (Tom, 2027-01-02: 53 % of what the phone had used. 0.33.2 slows the
+   Bluetooth link; compare over a whole day.) Does it survive a night, and a restart of the phone?
 2. **Several phones and tablets**: the Sticky should watch the one you carry.
 3. Smart watches: later, maybe.
 

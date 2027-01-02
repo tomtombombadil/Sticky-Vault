@@ -332,5 +332,8 @@ code-checked, encrypted links only):
 - An app before 0.5 sends a 17-byte question back as it came: "the app is too old".
 - Android uses the Sticky as a keyboard too and may connect without telling the app (within 60 ms):
   the app looks for itself on `ACL_CONNECTED`.
+- The app's link gets its own pace (`calm_links`, v0.33.2): a phone must call at every interval whether or not there is
+  anything to say, and latency only spares the Sticky. Android chose 48.75 ms (20 times a second). Now 180-200 ms while locked,
+  400-500 ms while unlocked, 30-50 ms while a scanned code is sent; not in the first 6 s, and never on the device typed to.
 - Signal at the Sticky in Tom's house (2027-01-01): desk -34 to -51 dBm, hall -63 to -73, kitchen and
   basement mostly -82 to -93. The link never dropped, so only the signal tells that the phone left.

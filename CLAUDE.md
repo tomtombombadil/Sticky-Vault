@@ -30,7 +30,8 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
 - **Security keys: scrapped for now** (Tom, 2027-01-02: "keys aren't doing us any good"). Why, and where the code is:
   `docs/SPEC.md`. Don't bring them back without a new idea, and never suggest keeping a security key's PIN in the
   Sticky or KeePass: it belongs in the owner's memory.
-- Tom's phone is a Pixel 10a with GrapheneOS: its settings differ from stock Android.
+- Tom's phone is a Pixel 10a with GrapheneOS: its settings differ from stock Android. Never ask to connect it to the PC
+  (Tom, 2027-01-02: no).
 
 ## Hardware
 - `components/board/include/bsp_pins.h` is the single pin map, from Seeed's
