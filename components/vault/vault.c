@@ -1042,8 +1042,9 @@ vault_state_t vault_probe(void)
 {
     char path[300];
     vault_state_t state = card_state(path, sizeof path);
-    pin_record_t rec;
-    if (state == VAULT_NEEDS_PASSWORD && read_record(&rec)) state = VAULT_HAS_PIN;
+    pin_record_t *rec = state == VAULT_NEEDS_PASSWORD ? malloc(sizeof *rec) : NULL;  // big for the screen task's stack
+    if (rec != NULL && read_record(rec)) state = VAULT_HAS_PIN;
+    free(rec);
     return state;
 }
 

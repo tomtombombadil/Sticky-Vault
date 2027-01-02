@@ -36,9 +36,15 @@ echo "Turn on is at: $B"
 set -- $B
 [ -n "$1" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 shot real-on
-tap() {
-  adb shell uiautomator dump /sdcard/u.xml > /dev/null
-  set -- $(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep "text=\"$1\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+tap() {  # again until the page is there
+  for TRY in 1 2 3 4 5 6; do
+    adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1 || true
+    AT=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep "text=\"$1\"" | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+    [ -n "$AT" ] && break
+    sleep 1
+  done
+  [ -n "$AT" ] || { echo "not on the page: $1"; exit 1; }
+  set -- $AT
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
 tap "How it works"; shot real-help
