@@ -135,7 +135,7 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             final boolean key = LinkService.home(this).key == HomeState.A_KEY;
             new AlertDialog.Builder(this)
                     .setTitle("Turn the app off?")
-                    .setMessage((key ? "This phone is a key: while the app is off, your PIN doesn't open the Sticky. Only your "
+                    .setMessage(key ? "This phone is a key: while the app is off, your PIN doesn't open the Sticky. Only your "
                             + "master password does.\n\nThe Sticky also won't lock when you walk away."
                             : "The Sticky then doesn't lock when you walk away, and you can't lock it from here.")
                     .setPositiveButton("Turn off", (d, w) -> {
