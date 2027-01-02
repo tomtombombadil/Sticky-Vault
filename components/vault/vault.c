@@ -671,7 +671,7 @@ void vault_forget_pin(void)
     nvs_handle_t nvs;
     if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) return;
     pin_record_t rec;
-    if (load_record(nvs, &rec) && rec.version == PIN_AND_PHONE) nvs_set_u8(nvs, KEY_PHONE_OFF, 1);
+    if (load_record(nvs, &rec) && pin_record_split(&rec)) nvs_set_u8(nvs, KEY_PHONE_OFF, 1);
     nvs_erase_key(nvs, KEY_RECORD);
     nvs_erase_key(nvs, KEY_FAILS);
     nvs_commit(nvs);
@@ -727,7 +727,7 @@ static void prepare_task(void *arg)
         free(file);
     }
     pin_record_t rec;
-    if (read_record(&rec) && rec.version == PIN_AND_PHONE) {
+    if (read_record(&rec) && pin_record_split(&rec)) {
         uint8_t half[PHONE_HALF] = {0};
         const vault_pin_result_t r = ask_half(&rec, half);
         xSemaphoreTake(s_prep.mux, portMAX_DELAY);
@@ -805,7 +805,7 @@ static vault_pin_result_t open_record(const char *pin, pin_record_t *rec, uint8_
     memset(half, 0, PHONE_HALF);
     memset(secret, 0, PIN_SECRET);
     if (!read_record(rec)) return VAULT_PIN_ERASED;
-    const bool phone = rec->version == PIN_AND_PHONE;
+    const bool phone = pin_record_split(rec);
     if (phone) {
         const vault_pin_result_t r = get_half(rec, half);
         if (r != VAULT_PIN_OK) return r;
@@ -839,7 +839,7 @@ int vault_phones(uint8_t id[VAULT_PHONES_MAX][7])
 {
     pin_record_t rec;
     int n = 0;
-    if (!read_record(&rec) || rec.version != PIN_AND_PHONE) return 0;
+    if (!read_record(&rec) || !pin_record_split(&rec)) return 0;
     for (size_t i = 0; i < PIN_PHONES; i++) {
         if (rec.phone[i].used != 1) continue;
         if (id != NULL) memcpy(id[n], rec.phone[i].id, PHONE_ID);
@@ -855,7 +855,7 @@ vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tr
     vault_pin_result_t r = open_record(pin, &rec, half, secret, tries_left);
     phone_slot_t *slot = NULL;
     if (r == VAULT_PIN_OK) {
-        if (rec.version != PIN_AND_PHONE) {
+        if (!pin_record_split(&rec)) {
             memset(rec.phone, 0, sizeof rec.phone);
             esp_fill_random(half, sizeof half);
         }
@@ -999,7 +999,7 @@ vault_pin_result_t vault_unlock_pin(const char *pin, int *tries_left, kdbx_statu
              (unsigned)((esp_timer_get_time() - t1) / 1000));
     if (*status == KDBX_OK && changed) {
         // New KDF salt in the file: keep the new key.
-        store_record(&rec, pin, rec.version == PIN_AND_PHONE ? half : NULL, secret);
+        store_record(&rec, pin, pin_record_split(&rec) ? half : NULL, secret);
     } else if (*status == KDBX_ERR_KEY) {
         vault_forget_pin();  // The master password changed: ask for it again.
     }

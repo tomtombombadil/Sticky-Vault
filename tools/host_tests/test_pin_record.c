@@ -46,6 +46,7 @@ static void records(void)
     CHECK(PIN_ONLY_SIZE == 141);  // what is in everyone's Sticky now
     old_record(&r, dev, "4711", secret);
     CHECK(pin_record_valid(&r, 141) && !pin_record_valid(&r, 140) && !pin_record_valid(&r, sizeof r));
+    CHECK(PIN_PHONE_SIZE == 477);  // and with phones
     CHECK(pin_record_open(&r, dev, "4711", NULL, out) && memcmp(out, secret, 96) == 0);
     CHECK(!pin_record_open(&r, dev, "4712", NULL, out) && memcmp(out, zero, 96) == 0);
 
@@ -57,7 +58,7 @@ static void records(void)
         CHECK(phone_slot_seal(&r.phone[i], i ? b : a, half, fill));
     }
     CHECK(pin_record_seal(&r, dev, "4711", half, secret, fill));
-    CHECK(r.version == PIN_AND_PHONE && pin_record_valid(&r, sizeof r) && !pin_record_valid(&r, 141));
+    CHECK(r.version == PIN_AND_PHONE && pin_record_valid(&r, 477) && !pin_record_valid(&r, sizeof r) && !pin_record_valid(&r, 141));
     for (int i = 0; i < 2; i++) {
         CHECK(phone_slot_open(&r.phone[i], i ? b : a, got) && memcmp(got, half, 32) == 0);
         CHECK(pin_record_open(&r, dev, "4711", got, out) && memcmp(out, secret, 96) == 0);
@@ -87,6 +88,49 @@ static void records(void)
     // Back to PIN only: no phone data stays.
     CHECK(pin_record_seal(&r, dev, "4711", NULL, secret, fill) && r.version == PIN_ONLY);
     CHECK(pin_record_open(&r, dev, "4711", NULL, out) && memcmp(r.phone, zero, 96) == 0);
+}
+
+static void keys(void)
+{
+    uint8_t dev[32], secret[96], out[96], half[32], got[32], a[16], cred[KEY_CRED_MAX + 1], zero[32] = {0};
+    uint8_t salt[3][32], ans[3][32];
+    static pin_record_t r, c;
+    fill(dev, 32); fill(secret, 96); fill(half, 32); fill(a, 16); fill(cred, sizeof cred); fill(salt, 96); fill(ans, 96);
+
+    // A Sticky with a phone gets a key too: the phone still works, and so does the key.
+    memset(&r, 0, sizeof r);
+    CHECK(phone_slot_seal(&r.phone[0], a, half, fill) && pin_record_seal(&r, dev, "4711", half, secret, fill));
+    CHECK(r.version == PIN_AND_PHONE && pin_record_split(&r));
+    CHECK(!key_slot_seal(&r.key[1], cred, 0, salt[0], ans[0], half, fill) && r.key[1].used == 0);
+    CHECK(!key_slot_seal(&r.key[1], cred, KEY_CRED_MAX + 1, salt[0], ans[0], half, fill) && r.key[1].used == 0);
+    CHECK(key_slot_seal(&r.key[1], cred, 64, salt[0], ans[0], half, fill));
+    CHECK(pin_record_seal(&r, dev, "4711", half, secret, fill));
+    CHECK(r.version == PIN_AND_KEY && pin_record_split(&r) && pin_record_valid(&r, sizeof r) && !pin_record_valid(&r, 477));
+    CHECK(phone_slot_open(&r.phone[0], a, got) && pin_record_open(&r, dev, "4711", got, out) && memcmp(out, secret, 96) == 0);
+    CHECK(key_slot_open(&r.key[1], ans[0], got) && pin_record_open(&r, dev, "4711", got, out) && memcmp(out, secret, 96) == 0);
+    CHECK(!pin_record_open(&r, dev, "4712", got, out) && !pin_record_open(&r, dev, "4711", NULL, out));
+    CHECK(!key_slot_open(&r.key[1], ans[1], got) && memcmp(got, zero, 32) == 0 && !key_slot_open(&r.key[0], ans[0], got));
+    c = r;
+    c.version = PIN_AND_PHONE;  // the version is checked too
+    CHECK(!pin_record_open(&c, dev, "4711", half, out));
+    CHECK(!contains(&r, sizeof r, half, 32) && !contains(&r, sizeof r, ans[0], 32) && !contains(&r, sizeof r, secret, 32));
+    for (size_t i = 0; i < 8 * sizeof(key_slot_t); i++) {
+        c = r;
+        ((uint8_t *)&c.key[1])[i / 8] ^= (uint8_t)(1u << i % 8);
+        CHECK(!key_slot_open(&c.key[1], ans[0], got));
+    }
+    // An answer works once: the next unlock needs the next one. The PIN part stays as it is.
+    CHECK(key_slot_next(&r.key[1], salt[1], ans[1], half, fill) && memcmp(r.key[1].salt, salt[1], 32) == 0);
+    CHECK(r.key[1].cred_len == 64 && memcmp(r.key[1].cred, cred, 64) == 0 && r.key[1].cred[64] == 0);
+    CHECK(!key_slot_open(&r.key[1], ans[0], got) && key_slot_open(&r.key[1], ans[1], got) && memcmp(got, half, 32) == 0);
+    CHECK(pin_record_open(&r, dev, "4711", got, out));
+    CHECK(!key_slot_next(&r.key[0], salt[2], ans[2], half, fill) && r.key[0].used == 0);  // no key there
+    // The last key goes: an older Sticky Vault can read it again. Then no half at all.
+    memset(&r.key[1], 0, sizeof r.key[1]);
+    CHECK(pin_record_seal(&r, dev, "4711", half, secret, fill) && r.version == PIN_AND_PHONE && pin_record_valid(&r, 477));
+    CHECK(key_slot_seal(&r.key[3], cred, KEY_CRED_MAX, salt[0], ans[0], half, fill) && key_slot_open(&r.key[3], ans[0], got));
+    CHECK(pin_record_seal(&r, dev, "4711", NULL, secret, fill) && r.version == PIN_ONLY && r.key[3].used == 0);
+    CHECK(!contains(&r, sizeof r, cred, 16));
 }
 
 static uint8_t flash[4 * 4096];
@@ -129,6 +173,7 @@ int main(void)
 {
     srand(1);
     records();
+    keys();
     scrub();
     printf("pin_record: ok\n");
     return 0;

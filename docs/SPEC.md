@@ -145,6 +145,34 @@ it safer and gets 2FA codes onto it. In this order:
   lock in the middle of work). **Smart watches as a key** (Wear OS most likely; it can
   require being worn): on the back burner, Tom has none to test with.
 
+## Security keys (Tom, 2027-01-01: both ways)
+
+A YubiKey, Feitian or uTrust FIDO2 key does what the phone key does: the other half next to
+the PIN (`pin_record.h`, version 4). Any phone or key that was added will do.
+
+- **On the keychain, through the phone**: the Sticky asks the app, the app shows "Hold your
+  security key to the phone" (NFC, or plugged into USB-C).
+- **A nano key that stays in the laptop**: a small Windows program passes the question to the
+  key, which blinks; a touch answers. No browser: Firefox can't ask properly, and Windows lets
+  only its own security key window (`webauthn.dll`) talk to a key.
+
+How it works:
+
+- FIDO2 `hmac-secret`, entry not stored on the key, `hmac-secret` asked for when the entry is
+  made (the uTrust fails otherwise). Entry for `sticky-vault.tomtombombadil.github.io`: no other website can ask it.
+- The key's own PIN is typed once, when it is added, on the phone or in Windows' window. After
+  that the Sticky's PIN and a touch (to be tried on all keys: the answer without the key's PIN is a different one on
+  newer keys, so adding must take the answer in the same way as unlocking).
+- What passes the answer on sees it, so each answer opens the Sticky once: one touch answers two salts, this
+  unlock's and the next one's.
+- Phones that are a key answer by themselves in 0.2 s and go first. The security key is asked for at once if there is no such
+  phone, else when none answers.
+- The phone that passes it on must be paired. Pairing needs an open Sticky, so with a new phone the master password is needed
+  once. Pairing never works on a locked Sticky.
+- A key left in the laptop protects less if both are stolen together: the README must say so.
+
+Order: the record (done, tested on the PC), the messages and pages on the Sticky, the app (NFC, then USB), the Windows program.
+
 ## Design rules (Tom)
 
 - Screens are mostly **black and white**. Light and dark grey are only
