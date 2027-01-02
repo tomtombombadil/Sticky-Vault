@@ -316,7 +316,7 @@ code-checked, encrypted links only):
 | 16 random bytes: are you there? | the same 16 bytes |
 | `10` + `1` locked / `0` unlocked | nothing |
 | `11` + `1` this phone is a key / `0` it isn't | nothing |
-| `12` + `1` scan a 2FA code now / `0` not any more | `30`, offset (2 bytes, low first), total length (2), then up to 15 bytes of the QR code's text, in order, until all is sent. A part is never 16 or 17 bytes long in all: those lengths mean something else. Refused unless wanted. |
+| `12` + `1` scan a 2FA code now / `0` not any more (also told when the app connects and after a code was added; a refused code leaves it at `1`) | `30`, offset (2 bytes, low first), total length (2), then up to 15 bytes of the QR code's text, in order, until all is sent. A part is never 16 or 17 bytes long in all: those lengths mean something else. Refused unless wanted. |
 | `13` + the result: `0` added, `1` already there, `2` a kind it can't use, `3` not saved | nothing |
 | `20` + 16 bytes: the Phone Key's question | `21` + 16 bytes, or `03` = I have no key |
 | `23` + 16 bytes: the same, and make the key if there is none | as above |

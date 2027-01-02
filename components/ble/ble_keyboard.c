@@ -939,6 +939,7 @@ void ble_keyboard_tell_keys(const uint8_t id[][7], int n)
 #define SCAN_HEAD   5
 static struct {
     ble_scan_cb_t cb;  // NULL = not wanted
+    bool told;         // the apps still think so: a code came, and nobody told them it is over
     uint16_t h;        // who sends
     size_t got, total;
     char text[BLE_SCAN_MAX];
@@ -969,14 +970,13 @@ static void scan_clear(void)  // under lock()
     s_scan.h = BLE_HS_CONN_HANDLE_NONE;
 }
 
-// An app that connects while a code is wanted.
+// An app that connects. Also "not wanted": it may remember a wait from before a restart.
 static void app_scan_status(uint16_t h)
 {
-    const uint8_t v[2] = {SCAN_WANTED, 1};
     lock();
-    const bool wanted = s_scan.cb != NULL;
+    const uint8_t v[2] = {SCAN_WANTED, s_scan.cb != NULL};
     unlock();
-    struct os_mbuf *om = wanted ? ble_hs_mbuf_from_flat(v, sizeof v) : NULL;
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(v, sizeof v);
     if (om != NULL) ble_gatts_notify_custom(h, s_ask_handle, om);
 }
 
@@ -986,6 +986,7 @@ int ble_keyboard_want_scan(ble_scan_cb_t cb)
     lock();
     scan_clear();
     s_scan.cb = cb;
+    s_scan.told = true;
     unlock();
     return tell_apps(SCAN_WANTED, 1);
 }
@@ -994,7 +995,8 @@ void ble_keyboard_end_scan(void)
 {
     if (!s_started) return;
     lock();
-    const bool was = s_scan.cb != NULL;
+    const bool was = s_scan.told;
+    s_scan.told = false;
     s_scan.cb = NULL;
     scan_clear();
     unlock();
