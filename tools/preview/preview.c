@@ -356,6 +356,12 @@ int main(int argc, char **argv)
     shot(dir, "generator_lengths");
     static const char *const speeds[] = {"Slow: 8 characters a second", "Normal: 33 a second", "Fast: 65 a second",
                                          "Fastest: 130 a second"};
+    ui_text_entry_show("Rename", "The name the Sticky shows. It stays encrypted, and your KeePass file keeps its own name.",
+                       false, on_text, on_button);
+    ui_text_entry_set_text("GitHub: tomtombombadil");
+    shot(dir, "rename");
+    tap_label(LV_SYMBOL_CLOSE);
+    shot(dir, "rename_empty");
     ui_choice_screen_show("Typing Speed", speeds, 4, 1, on_select, on_button);
     shot(dir, "typing_speed");
     static const char *const typing[] = {"Speed: Fastest", "After the user name: Nothing", "After the password: Enter",

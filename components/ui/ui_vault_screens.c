@@ -175,6 +175,13 @@ static void show_event(lv_event_t *e)
     lv_label_set_text(s_entry.show_label, s_entry.shown ? "Hide" : "Show");
 }
 
+static void clear_event(lv_event_t *e)
+{
+    (void)e;
+    if (s_entry.ta != NULL) lv_textarea_set_text(s_entry.ta, "");
+    ui_text_entry_set_note("");
+}
+
 static void entry_deleted(lv_event_t *e)
 {
     (void)e;
@@ -209,7 +216,14 @@ void ui_text_entry_show(const char *title, const char *prompt, bool secret, ui_t
     // Outlined, no blinking cursor (each blink would be a refresh).
     const lv_coord_t side_w = (secret || on_cancel != NULL) ? 110 : 0;
     const lv_coord_t box_y = top + (wide ? 58 : 96), box_h = wide ? 92 : 156, row_h = 56;
-    const lv_coord_t box_w = w - 2 * pad - (wide && side_w ? side_w + pad : 0);
+    // X empties the box (Tom, 2027-01-01). Not for a password: a stray tap would cost all of it.
+    const lv_coord_t clear_w = secret ? 0 : 84, gap = 10;
+    const lv_coord_t box_w = w - 2 * pad - (wide && side_w ? side_w + pad : 0) - (clear_w ? clear_w + gap : 0);
+    if (clear_w) {
+        lv_obj_t *clear = ui_tile(scr, LV_SYMBOL_CLOSE, &lv_font_montserrat_28, false, clear_event, NULL);
+        lv_obj_set_size(clear, clear_w, box_h);
+        lv_obj_set_pos(clear, pad + box_w + gap, box_y);
+    }
     lv_obj_t *ta = lv_textarea_create(scr);
     lv_textarea_set_one_line(ta, false);
     lv_textarea_set_max_length(ta, TEXT_MAX);
