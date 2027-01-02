@@ -229,8 +229,9 @@ Two cases, both look like "it won't connect":
   Sticky as a physical keyboard and hide the on-screen one until the owner
   turns on *Settings > System > Keyboard > Physical keyboard > Use on-screen
   keyboard* (wording varies by maker).
-- [seen, Pixel 10a, 2027-01-02] That switch does not exist there: while the Sticky is connected the phone has no
-  on-screen keyboard in any app. So the app brings its own number pad. Not solved yet for other apps.
+- [seen, Pixel 10a with GrapheneOS, 2027-01-02] That switch is missing there. So the app brings its own number pad.
+  [reported, GrapheneOS issue 5055] The setting itself still exists: `adb shell settings put secure
+  show_ime_with_hard_keyboard 1` does what the switch does. Google's keyboard ignores it and has a setting of its own.
 - Android pairs from *Pair new device*, which lists discoverable devices only
   (limited or general) - another reason to be discoverable only in the
   pairing window.
