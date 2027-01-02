@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#F3F5F7</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#14181C</color>
+    <color name="soft">#59636E</color>
+    <color name="line">#E4E8EC</color>
+    <!-- With white text on them, in light and dark. -->
+    <color name="good">#1B7F3B</color>
+    <color name="bad">#C62828</color>
+    <color name="idle">#5F6B77</color>
+    <color name="act">#1B5FAA</color>
+    <color name="link">#1B5FAA</color>
+    <color name="icon_back">#14181C</color>
+    <bool name="day">true</bool>
+</resources>

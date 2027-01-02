@@ -4,95 +4,24 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowInsets;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 
-/** One page: on / off, Android's Bluetooth settings, and what happened. */
-public final class MainActivity extends Activity {
-    private TextView status;
-    private final Handler timer = new Handler(Looper.getMainLooper());
-    private final Runnable measure = this::measure;
-    private TextView history;
-    private Button power;
-    private Button lock;
-    private Button scan;
-    private TextView key;
+/** The home page's actions. What it looks like: HomePage. */
+public final class MainActivity extends Activity implements HomePage.Actions {
+    private HomePage page;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        final int pad = Math.round(20 * getResources().getDisplayMetrics().density);
-        final LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        final TextView what = new TextView(this);
-        what.setText("Lock your Sticky with the button above, or with the button in this app's notification.\n\n"
-                + "This phone can also be half of the Sticky's key, so that the PIN alone no longer opens it: on the "
-                + "Sticky, Lock Settings, Unlock With. The key never leaves this phone. If you uninstall the app it "
-                + "is gone, and the Sticky needs your master password.\n\n1. Pair the Sticky in Bluetooth settings.\n"
-                + "2. Tap Start.\n3. Close the app and use the phone as always.");
-        what.setTextSize(16);
-        status = new TextView(this);
-        status.setTextSize(18);
-        status.setPadding(0, pad, 0, pad);
-        power = new Button(this);
-        power.setOnClickListener(v -> toggle());
-        lock = new Button(this);
-        lock.setTextSize(28);
-        lock.setAllCaps(false);
-        lock.setTextColor(0xFFFFFFFF);
-        lock.setMinHeight(8 * pad);
-        lock.setOnClickListener(v -> startForegroundService(LinkService.lockIntent(this)));
-        key = new TextView(this);
-        key.setTextSize(22);
-        key.setTextColor(0xFFFFFFFF);
-        key.setGravity(Gravity.CENTER_VERTICAL);
-        key.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.key, 0, 0, 0);
-        key.setCompoundDrawablePadding(pad);
-        key.setPadding(pad, pad, pad, pad);
-        key.setOnClickListener(v -> {
-            if (!LinkService.isOn(this)) return;
-            if (LinkService.notAKey()) explainKey();
-            else if (LinkService.isAKey()) explain("Keep this app installed", KEEP);
-            else if (LinkService.keyLost()) explain("This phone's key was deleted", LOST);
-        });
-        scan = new Button(this);
-        scan.setText("Scan the 2FA QR code");
-        scan.setTextSize(28);
-        scan.setAllCaps(false);
-        scan.setTextColor(0xFFFFFFFF);
-        scan.setMinHeight(6 * pad);
-        scan.setBackgroundTintList(ColorStateList.valueOf(0xFF1B5FAA));
-        scan.setOnClickListener(v -> startActivity(new Intent(this, ScanActivity.class)));
-        final Button bluetooth = new Button(this);
-        bluetooth.setText("Bluetooth settings");
-        bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
-        history = new TextView(this);
-        history.setPadding(0, pad, 0, 0);
-        for (View v : new View[] {scan, lock, key, status, what, power, bluetooth, history}) page.addView(v);
-        final ScrollView scroll = new ScrollView(this);
-        scroll.addView(page);
-        scroll.setPadding(pad, pad, pad, pad);
-        if (Build.VERSION.SDK_INT >= 30) {
-            // Android 15 draws apps under the status bar.
-            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
-                final android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom);
-                return insets;
-            });
-        }
-        setContentView(scroll);
+        page = new HomePage(this, this);
+        Ui.page(this, page);
     }
 
     @Override
@@ -100,61 +29,122 @@ public final class MainActivity extends Activity {
         super.onResume();
         if (LinkService.isOn(this) && LinkService.allowed(this)) LinkService.start(this);
         LinkService.onChange = this::show;
-        measure();
         show();
     }
 
     @Override
     protected void onPause() {
         LinkService.onChange = null;
-        timer.removeCallbacks(measure);
         super.onPause();
     }
 
+    private void show() {
+        page.show(LinkService.home(this));
+    }
+
     private static final String KEEP =
-            "The key exists only in this app on this phone. Uninstalling the app or clearing its storage deletes "
-            + "the key for good.\n\n"
-            + "To update, install the new version over this one. That keeps the key.\n\n"
-            + "Before you uninstall or change phones, unlock the Sticky and turn the phone key off under "
-            + "Lock Settings, Unlock With.";
+            "Your Sticky opens only with your PIN and this phone nearby.\n\n"
+            + "Keep this app installed. The key exists only in it: uninstalling the app or clearing its storage deletes "
+            + "the key for good. To update, install the new version over this one.\n\n"
+            + "Before you uninstall it or change phones, unlock the Sticky and turn the phone key off: Lock Settings, "
+            + "Unlock with.";
 
     private static final String LOST =
             "The Sticky expects a key from this phone, but it's gone. Uninstalling the app or clearing its storage "
             + "deletes it, and it can't be brought back.\n\n"
             + "If another device is a key too, bring it near the Sticky and unlock as usual.\n\n"
-            + "If not, open the Sticky with your master password and choose a new PIN. Then add this phone again "
-            + "under Lock Settings, Unlock With.";
+            + "If not, open the Sticky with your master password and choose a new PIN. Then add this phone again: "
+            + "Lock Settings, Unlock with.";
 
-    private void explain(String title, String text) {
+    private static final String MAKE =
+            "The Sticky then opens only with your PIN and this phone nearby.\n\n"
+            + "First make sure you know your master password. It opens the Sticky if this phone is lost, its "
+            + "battery is empty or you uninstall this app.\n\n"
+            + "On the Sticky:\n"
+            + "1. Unlock it and tap Lock Settings.\n"
+            + "2. Tap Unlock with, then Add Phone.\n"
+            + "3. Enter your PIN. The Sticky restarts, and the key here turns green.\n\n"
+            + "If another device is a key already, tap Add Another Phone or Tablet and keep that device nearby.";
+
+    private static final String HELP =
+            "Lock\nRed means the Sticky is open: tap to lock it. The app can't unlock it. The notification has a lock "
+            + "button too.\n\n"
+            + "Walk away\nThe Sticky can lock itself when your phone leaves. Choose how far on the Sticky: Lock Settings, "
+            + "Lock when phone.\n\n"
+            + "Phone key\nYour PIN then works only with this phone nearby. The key is made in this phone's secure hardware "
+            + "and never leaves it.\n\n"
+            + "2FA codes\nOn the Sticky, tap 2FA Codes, then Add Code. A blue button appears here. The code goes to the "
+            + "Sticky and isn't kept on this phone.\n\n"
+            + "Your passwords never come to this phone, and the app has no access to the internet.";
+
+    /** The first line of each part in bold, if it has more lines. */
+    private static CharSequence headings(String text) {
+        final SpannableStringBuilder out = new SpannableStringBuilder(text);
+        for (int at = 0; at >= 0 && at < text.length(); ) {
+            final int line = text.indexOf('\n', at), part = text.indexOf("\n\n", at);
+            if (line > 0 && line != part) out.setSpan(new StyleSpan(Typeface.BOLD), at, line, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            at = part < 0 ? -1 : part + 2;
+        }
+        return out;
+    }
+
+    private void explain(String title, CharSequence text) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
     }
 
-    private void explainKey() {
-        new AlertDialog.Builder(this)
-                .setTitle("Make this phone a key")
-                .setMessage("The Sticky then opens only with your PIN and this phone nearby.\n\n"
-                        + "First make sure you know your master password. It opens the Sticky if this phone is lost, its "
-                        + "battery is empty or you uninstall this app. Uninstalling deletes the key for good.\n\n"
-                        + "On the Sticky:\n"
-                        + "1. Unlock it.\n"
-                        + "2. On the home page, tap Lock Settings.\n"
-                        + "3. Tap Unlock with.\n"
-                        + "4. Tap Add Phone. If another device is a key already, tap Add Another Phone or Tablet and "
-                        + "keep that device nearby.\n"
-                        + "5. Enter your PIN. The Sticky restarts, and the key here turns green.")
-                .setPositiveButton("OK", null)
-                .show();
+    @Override
+    public void lock() {
+        startForegroundService(LinkService.lockIntent(this));
     }
 
-    private void measure() {
-        LinkService.measure();
-        timer.postDelayed(measure, 2000);
+    @Override
+    public void scan() {
+        startActivity(new Intent(this, ScanActivity.class));
     }
 
-    private void toggle() {
-        if (LinkService.isOn(this)) {
-            LinkService.setOn(this, false);
-            stopService(new Intent(this, LinkService.class));
+    @Override
+    public void key() {
+        final HomeState s = LinkService.home(this);
+        if (s.key == HomeState.A_KEY) explain("This phone is a key", KEEP);
+        else if (s.key == HomeState.KEY_LOST) explain("This phone's key was deleted", LOST);
+        else explain("Make this phone a key", MAKE);
+    }
+
+    @Override
+    public void help() {
+        explain("How it works", headings(HELP));
+    }
+
+    @Override
+    public void details() {
+        startActivity(new Intent(this, DetailsActivity.class));
+    }
+
+    @Override
+    public void fix(int problem) {
+        if (problem == HomeState.NO_PERMISSION) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+        } else {
+            startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        }
+    }
+
+    @Override
+    public void power(boolean on) {
+        if (!on) {
+            final boolean key = LinkService.home(this).key == HomeState.A_KEY;
+            new AlertDialog.Builder(this)
+                    .setTitle("Turn the app off?")
+                    .setMessage(key ? "This phone is a key: while the app is off, your PIN doesn't open the Sticky. Only your "
+                            + "master password does.\n\nThe Sticky also won't lock when you walk away."
+                            : "The Sticky then doesn't lock when you walk away, and you can't lock it from here.")
+                    .setPositiveButton("Turn off", (d, w) -> {
+                        LinkService.setOn(this, false);
+                        stopService(new Intent(this, LinkService.class));
+                        show();
+                    })
+                    .setNegativeButton("Keep it on", null)
+                    .show();
         } else if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT,
                     Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -163,37 +153,16 @@ public final class MainActivity extends Activity {
         } else {
             begin();
         }
-        show();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] results) {
-        if (LinkService.allowed(this)) begin();
-        else status.setText("Without the Bluetooth permission the app can't answer the Sticky.");
+        if (names.length > 0) begin();  // without it the page says what is missing
     }
 
     private void begin() {
         LinkService.setOn(this, true);
-        LinkService.start(this);
+        if (LinkService.allowed(this)) LinkService.start(this);
         show();
-    }
-
-    private void show() {
-        final boolean on = LinkService.isOn(this);
-        power.setText(on ? "Stop" : "Start");
-        lock.setEnabled(on);
-        lock.setText(on ? LinkService.lockButton() : "Off\nTap Start below");
-        lock.setBackgroundTintList(ColorStateList.valueOf(on ? LinkService.lockColor() : 0xFF616161));
-        scan.setVisibility(on && LinkService.scanWanted() ? View.VISIBLE : View.GONE);
-        key.setText(on ? LinkService.keyText() : "Key: off");
-        final GradientDrawable box = new GradientDrawable();
-        box.setCornerRadius(key.getPaddingStart() / 2f);
-        box.setColor(on ? LinkService.keyColor() : 0xFF616161);
-        key.setBackground(box);
-        status.setText((on ? LinkService.state : "Off")
-                + (on && LinkService.signal != 0 ? "\nSignal: " + LinkService.signal + " dBm" : "")
-                + (LinkService.lockResult.isEmpty() ? "" : "\n" + LinkService.lockResult)
-                + "\nAnswers: " + LinkService.answers);
-        history.setText(String.join("\n", LinkService.history));
     }
 }

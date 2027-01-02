@@ -21,8 +21,7 @@ As of 2027-01-01, version 0.29.1. Most important first within each part.
 1. **Use it for a few days.** Does the Sticky ever lock while you sit at your desk? How much of the
    phone's battery does it use? Does it survive a night, and a restart of the phone?
 2. **Several phones and tablets**: the Sticky should watch the one you carry.
-3. **Turn the test app into a real one**: a proper name, no test texts and no list of events.
-4. Smart watches: later, maybe.
+3. Smart watches: later, maybe.
 
 ## The Sticky
 

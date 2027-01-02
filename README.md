@@ -110,7 +110,9 @@ You can put your name and phone number on the lock screen, on the web page.
 
 ## Your phone as a guard
 
-*New and still being tested. Android only. Needs version 0.27.0 or later on the Sticky.*
+*New. Android only. Needs version 0.27.0 or later on the Sticky.*
+
+![The app: locked, unlocked, and adding a 2FA code](docs/images/phone-app.png)
 
 The small phone app does three things: it **locks** the Sticky when you forget, it **scans 2FA codes**,
 and, if you want, it becomes **half of the key**. It never unlocks the Sticky by itself, and your passwords never go to
@@ -118,12 +120,12 @@ the phone. A 2FA code you scan passes through it, but isn't kept there.
 
 1. Pair the phone with the Sticky, like any other device (see above).
 2. On the phone, install the app from
-   [Releases](https://github.com/tomtombombadil/Sticky-Vault/releases) (the newest "Phone test").
+   [Releases](https://github.com/tomtombombadil/Sticky-Vault/releases) (the newest "Phone app": `sticky-vault.apk`).
    Android asks whether to allow an app from outside the Play Store.
-3. On the Sticky's Connections page, choose the **phone** once. Open the app and tap **Start**.
+3. On the Sticky's Connections page, choose the **phone** once. Open the app and tap **Turn on**.
 4. When it says Connected, choose your **computer** again. Both stay connected.
 
-- The big button is **green** when the Sticky is locked, **red** when it's open (tap to lock),
+- The big card is **green** when the Sticky is locked, **red** when it's open (tap to lock),
   and **gray** when it isn't connected and can't know.
 - **When your phone leaves, the Sticky locks itself** after about 10 seconds. Choose "Leaves the
   room", "Leaves the floor" or "Off" under Lock Settings. It goes by signal strength, and walls and

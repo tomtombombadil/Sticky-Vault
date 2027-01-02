@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#0E1113</color>
+    <color name="card">#1A1F23</color>
+    <color name="ink">#F1F4F6</color>
+    <color name="soft">#A5B0BA</color>
+    <color name="line">#2B3238</color>
+    <color name="idle">#46515B</color>
+    <color name="link">#8FC1FF</color>
+    <bool name="day">false</bool>
+</resources>
