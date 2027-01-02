@@ -230,6 +230,48 @@ esp_err_t totp_from_otp_field(const char *field, uint8_t *secret, size_t secret_
     return err;
 }
 
+void totp_label(const char *uri, char *out, size_t out_size)
+{
+    char issuer[48] = "";
+    out[0] = 0;
+    if (strncasecmp(uri, "otpauth://totp/", 15) != 0) return;
+    const char *p = uri + 15, *q = strchr(p, '?');
+    if (q != NULL) query_value(q + 1, "issuer", issuer, sizeof issuer);
+    size_t n = 0;
+    for (; *p != 0 && p != q && n + 1 < out_size; p++) {
+        char c = *p;
+        if (c == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+            const char hex[3] = {p[1], p[2], 0};
+            c = (char)strtol(hex, NULL, 16);
+            p += 2;
+        }
+        out[n++] = (unsigned char)c < ' ' ? ' ' : c;
+    }
+    out[n] = 0;
+    if (issuer[0] != 0 && strchr(out, ':') == NULL) {
+        const size_t k = strlen(issuer), gap = n > 0 ? 2 : 0;
+        if (k + gap + n + 1 <= out_size) {
+            memmove(out + k + gap, out, n + 1);
+            memcpy(out, issuer, k);
+            if (gap) memcpy(out + k, ": ", 2);
+        }
+    }
+}
+
+void totp_base32_encode(const uint8_t *secret, size_t len, char *out, size_t out_size)
+{
+    static const char k[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    uint32_t buffer = 0;
+    int bits = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++) {
+        buffer = buffer << 8 | secret[i];
+        for (bits += 8; bits >= 5 && n + 1 < out_size; bits -= 5) out[n++] = k[buffer >> (bits - 5) & 31];
+    }
+    if (bits > 0 && n + 1 < out_size) out[n++] = k[buffer << (5 - bits) & 31];
+    out[n] = 0;
+}
+
 esp_err_t totp_from_seed(const char *seed, const char *settings, uint8_t *secret, size_t secret_size,
                          totp_params_t *out)
 {

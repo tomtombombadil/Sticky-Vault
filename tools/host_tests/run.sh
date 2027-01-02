@@ -65,3 +65,10 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$ROOT/main" \
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$MBED/include" -I"$L" -I"$V" \
    "$HERE/test_pin_record.c" "$V/pin_record.c" "$V/nvs_scrub.c" "$OUT/libmbedcrypto.a" -o "$OUT/test_pin_record"
 "$OUT/test_pin_record"
+
+# Scanned 2FA codes that are not in the KeePass file yet.
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -DARGON2_NO_THREADS \
+   -I"$MBED/include" -I"$L" -I"$V" -I"$V/include" -I"$A/include" -I"$A/src" \
+   "$HERE/test_code_box.c" "$V/code_box.c" "$V/kdbx.c" "$V/inflate.c" \
+   "$OUT/argon2.a" "$OUT/libmbedcrypto.a" -o "$OUT/test_code_box"
+"$OUT/test_code_box"

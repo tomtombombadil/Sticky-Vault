@@ -45,6 +45,12 @@ esp_err_t totp_base32_decode(const char *text, uint8_t *out, size_t out_size, si
 // `out` then points at. Steam codes and HOTP are ESP_ERR_NOT_SUPPORTED.
 esp_err_t totp_from_otp_field(const char *field, uint8_t *secret, size_t secret_size, totp_params_t *out);
 
+// A name for an otpauth:// URI: "GitHub: tom", from its label and issuer ("" if none).
+void totp_label(const char *uri, char *out, size_t out_size);
+
+// The secret as base32 text, to type into KeePass. out_size >= len * 8 / 5 + 2.
+void totp_base32_encode(const uint8_t *secret, size_t len, char *out, size_t out_size);
+
 // Older KeePass plugins: "TOTP Seed" (base32) + "TOTP Settings"
 // ("30;6"; may be NULL for the defaults).
 esp_err_t totp_from_seed(const char *seed, const char *settings, uint8_t *secret, size_t secret_size,

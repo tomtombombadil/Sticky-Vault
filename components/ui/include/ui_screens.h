@@ -64,6 +64,7 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
 typedef struct {
     const char *name;
     totp_params_t params;
+    bool waiting;  // scanned, not in the KeePass file yet: gets an Options key
 } ui_totp_entry_t;
 
 // Fills *now (UTC seconds) and returns true if the clock is set.
@@ -72,7 +73,9 @@ typedef bool (*ui_clock_cb_t)(int64_t *now);
 // `on_type` (may be NULL): a tap on an account's row; its index is passed.
 typedef void (*ui_index_cb_t)(size_t index);
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_index_cb_t on_type, ui_button_cb_t on_back);
+                         ui_index_cb_t on_type, ui_button_cb_t on_add, ui_index_cb_t on_options,
+                         ui_button_cb_t on_back);
+void ui_totp_screen_go(size_t index);  // the page with this entry
 // A short line in the title bar, e.g. "Typed GitHub" ("" clears it).
 void ui_totp_screen_set_note(const char *note);
 

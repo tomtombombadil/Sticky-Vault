@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "bsp_sticky.h"
 #include "esp_log.h"
@@ -20,6 +21,9 @@
 #include "nvs_flash.h"
 #include "nvs_scrub.h"
 #include "pin_record.h"
+#include "code_box.h"
+#include "kp_totp.h"
+#include "totp.h"
 
 static const char *TAG = "vault";
 
@@ -56,6 +60,7 @@ static struct {
 } s_prep;
 
 static void drop_prepared(void);
+static void forget_codes(bool carry_too);
 
 static void take(void) { xSemaphoreTakeRecursive(s_mux, portMAX_DELAY); }
 static void give(void) { xSemaphoreGiveRecursive(s_mux); }
@@ -66,6 +71,7 @@ void vault_lock(void)
     if (s_mux) take();
     if (s_unlocked) kp_db_free(&s_db);
     s_unlocked = false;
+    forget_codes(true);
     kdbx_wipe(s_pending_composite, sizeof s_pending_composite);
     kdbx_wipe(s_pending_fingerprint, sizeof s_pending_fingerprint);
     kdbx_wipe(s_pending_transformed, sizeof s_pending_transformed);
@@ -202,6 +208,309 @@ static kdbx_status_t read_file(uint8_t **buf, size_t *len)
     return status;
 }
 
+// --------------------------------------------------------- scanned codes ----
+// See code_box.h. s_codes is read and changed under take().
+
+static struct {
+    bool ready;           // key and kdf belong to the open vault
+    bool foreign;         // the file on the card can't be opened with this password
+    uint8_t key[CODE_BOX_KEY];
+    kdbx_header_t kdf;
+    char *text;           // the codes, each ended by a 0
+    size_t len;
+    char *carry;          // from before a changed master password, until the new one is typed
+    size_t carry_len;
+} s_codes;
+
+static void free_text(char **text, size_t *len)
+{
+    if (*text != NULL) kdbx_wipe(*text, *len);
+    free(*text);
+    *text = NULL;
+    *len = 0;
+}
+
+static void forget_codes(bool carry_too)
+{
+    free_text(&s_codes.text, &s_codes.len);
+    if (carry_too) free_text(&s_codes.carry, &s_codes.carry_len);
+    kdbx_wipe(s_codes.key, sizeof s_codes.key);
+    s_codes.ready = s_codes.foreign = false;
+}
+
+#define CODES_PATH BSP_SD_MOUNT_POINT "/" VAULT_DIR "/" VAULT_CODES
+#define CODES_PART CODES_PATH ".part"
+
+// The file, still encrypted. *missing: there is none (not: it can't be read).
+static uint8_t *read_box(size_t *len, bool *missing)
+{
+    uint8_t *box = NULL;
+    *missing = false;
+    bsp_spi_lock(portMAX_DELAY);
+    FILE *f = fopen(CODES_PATH, "rb");
+    if (f == NULL) f = fopen(CODES_PART, "rb");  // the power went between the two steps of write_box
+    struct stat st;
+    if (f == NULL) {
+        *missing = true;
+    } else if (fstat(fileno(f), &st) == 0 && st.st_size > 0 && st.st_size <= (off_t)(CODE_BOX_HEADER + CODE_BOX_MAX)) {
+        *len = (size_t)st.st_size;
+        box = malloc(*len);
+        if (box != NULL && fread(box, 1, *len, f) != *len) {
+            free(box);
+            box = NULL;
+        }
+    }
+    if (f) fclose(f);
+    bsp_spi_unlock();
+    return box;
+}
+
+static char *open_box(const uint8_t *box, size_t len, const uint8_t key[CODE_BOX_KEY], size_t *text_len)
+{
+    char *text = len >= CODE_BOX_HEADER ? malloc(len - CODE_BOX_HEADER + 1) : NULL;
+    if (text == NULL) return NULL;
+    if (!code_box_open(box, len, key, text)) {
+        free(text);
+        return NULL;
+    }
+    *text_len = len - CODE_BOX_HEADER;
+    return text;
+}
+
+// Written beside the old one, read back and compared, then swapped in.
+static bool write_box(const char *text, size_t n)
+{
+    const size_t len = CODE_BOX_HEADER + n;
+    uint8_t *box = malloc(len), *back = malloc(len);
+    bool ok = box != NULL && back != NULL && code_box_seal(box, &s_codes.kdf, s_codes.key, text, n, esp_fill_random) &&
+              vault_card_ready();
+    if (ok) {
+        bsp_spi_lock(portMAX_DELAY);
+        FILE *f = fopen(CODES_PART, "wb");
+        ok = f != NULL && fwrite(box, 1, len, f) == len && fflush(f) == 0 && fsync(fileno(f)) == 0;
+        if (f != NULL && fclose(f) != 0) ok = false;
+        f = ok ? fopen(CODES_PART, "rb") : NULL;
+        ok = f != NULL && fread(back, 1, len, f) == len && memcmp(box, back, len) == 0;
+        if (f) fclose(f);
+        if (ok) {
+            remove(CODES_PATH);
+            ok = rename(CODES_PART, CODES_PATH) == 0;
+        } else {
+            remove(CODES_PART);
+        }
+        bsp_spi_unlock();
+    }
+    free(box);
+    free(back);
+    return ok;
+}
+
+static bool code_secret(const char *otpauth, uint8_t secret[64], size_t *len)
+{
+    totp_params_t p;
+    if (totp_from_otp_field(otpauth, secret, 64, &p) != ESP_OK) return false;
+    *len = p.secret_len;
+    return true;
+}
+
+static bool in_keepass(const char *otpauth)
+{
+    uint8_t want[64], have[64];
+    size_t n = 0;
+    bool found = false;
+    if (!code_secret(otpauth, want, &n)) return false;
+    for (size_t i = 0; i < s_db.count && !found; i++) {
+        const kp_entry_t *e = &s_db.entries[i];
+        totp_params_t p;
+        found = kp_entry_totp(e, have, sizeof have, &p) == ESP_OK && p.secret_len == n && memcmp(have, want, n) == 0;
+    }
+    kdbx_wipe(want, sizeof want);
+    kdbx_wipe(have, sizeof have);
+    return found;
+}
+
+// Cuts the code at `at` out of the text.
+static void cut_code(char *text, size_t *len, size_t at)
+{
+    const size_t n = strlen(text + at) + 1;
+    memmove(text + at, text + at + n, *len - at - n);
+    *len -= n;
+    kdbx_wipe(text + *len, n);
+}
+
+// The vault is open: its codes too. old: the stretched key from before the KeePass file
+// changed, or NULL. Only a box with other settings than both needs the slow step again.
+static void load_codes(const uint8_t composite[32], const kdbx_header_t *kdf, const uint8_t transformed[32],
+                       const uint8_t *old)
+{
+    take();
+    forget_codes(false);
+    s_codes.kdf = *kdf;
+    s_codes.ready = code_box_key(transformed, s_codes.key);
+    size_t len = 0;
+    bool missing, save = false;
+    uint8_t *box = read_box(&len, &missing);
+    kdbx_header_t made;
+    if (box != NULL && code_box_kdf(box, len, &made)) {
+        uint8_t key[CODE_BOX_KEY], stretched[32];
+        if (code_box_same_kdf(&made, kdf)) s_codes.text = open_box(box, len, s_codes.key, &s_codes.len);
+        else save = true;
+        if (s_codes.text == NULL && old != NULL && code_box_key(old, key)) {
+            s_codes.text = open_box(box, len, key, &s_codes.len);
+        }
+        if (s_codes.text == NULL && s_codes.carry == NULL && save) {
+            ESP_LOGI(TAG, "scanned codes: made with older settings, one more slow step");
+            if (kdbx_transform_key(&made, composite, stretched) == KDBX_OK && code_box_key(stretched, key)) {
+                s_codes.text = open_box(box, len, key, &s_codes.len);
+            }
+        }
+        kdbx_wipe(key, sizeof key);
+        kdbx_wipe(stretched, sizeof stretched);
+    }
+    free(box);
+    if (s_codes.text == NULL && s_codes.carry != NULL) {
+        s_codes.text = s_codes.carry;
+        s_codes.len = s_codes.carry_len;
+        s_codes.carry = NULL;
+        save = true;
+    }
+    free_text(&s_codes.carry, &s_codes.carry_len);
+    if (s_codes.text == NULL) {
+        s_codes.foreign = !missing;
+        if (s_codes.foreign) ESP_LOGW(TAG, "scanned codes: the file can't be opened with this password");
+        give();
+        return;
+    }
+    if (s_codes.len > 0 && s_codes.text[s_codes.len - 1] != 0) s_codes.len = 0;  // never written so
+    unsigned moved = 0;
+    for (size_t at = 0; at < s_codes.len;) {
+        if (in_keepass(s_codes.text + at)) {
+            cut_code(s_codes.text, &s_codes.len, at);
+            moved++;
+        } else {
+            at += strlen(s_codes.text + at) + 1;
+        }
+    }
+    if ((save || moved) && !write_box(s_codes.text, s_codes.len)) ESP_LOGE(TAG, "scanned codes: not written");
+    if (moved) ESP_LOGI(TAG, "scanned codes: some are in the KeePass file now, deleted here");
+    give();
+}
+
+// The master password changed: what the old key opens waits for the new password.
+static void carry_codes(const uint8_t transformed[32])
+{
+    take();
+    size_t len = 0;
+    bool missing;
+    uint8_t key[CODE_BOX_KEY], *box = read_box(&len, &missing);
+    free_text(&s_codes.carry, &s_codes.carry_len);
+    if (box != NULL && code_box_key(transformed, key)) s_codes.carry = open_box(box, len, key, &s_codes.carry_len);
+    kdbx_wipe(key, sizeof key);
+    free(box);
+    give();
+}
+
+size_t vault_code_count(void)
+{
+    size_t n = 0;
+    take();
+    for (size_t at = 0; s_unlocked && at < s_codes.len; at += strlen(s_codes.text + at) + 1) n++;
+    give();
+    return n;
+}
+
+static size_t code_at(size_t index)
+{
+    size_t at = 0;
+    while (at < s_codes.len && index-- > 0) at += strlen(s_codes.text + at) + 1;
+    return at;
+}
+
+const char *vault_code(size_t index)
+{
+    take();
+    const size_t at = code_at(index);
+    const char *c = s_unlocked && at < s_codes.len ? s_codes.text + at : NULL;
+    give();
+    return c;
+}
+
+esp_err_t vault_code_add(const char *otpauth)
+{
+    uint8_t secret[64], other[64];
+    size_t n = 0, m = 0;
+    const size_t size = strlen(otpauth) + 1;
+    if (size > VAULT_CODE_TEXT_MAX || strncasecmp(otpauth, "otpauth://", 10) != 0 || !code_secret(otpauth, secret, &n)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    esp_err_t err = ESP_OK;
+    take();
+    if (!s_unlocked || !s_codes.ready || s_codes.foreign) err = ESP_ERR_INVALID_STATE;
+    else if (in_keepass(otpauth)) err = ESP_ERR_NOT_ALLOWED;
+    for (size_t at = 0; err == ESP_OK && at < s_codes.len; at += strlen(s_codes.text + at) + 1) {
+        if (code_secret(s_codes.text + at, other, &m) && m == n && memcmp(secret, other, n) == 0) err = ESP_ERR_NOT_ALLOWED;
+    }
+    kdbx_wipe(secret, sizeof secret);
+    kdbx_wipe(other, sizeof other);
+    char *text = err == ESP_OK && s_codes.len + size <= CODE_BOX_MAX ? malloc(s_codes.len + size) : NULL;
+    if (err == ESP_OK && text == NULL) err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        if (s_codes.len > 0) memcpy(text, s_codes.text, s_codes.len);
+        memcpy(text + s_codes.len, otpauth, size);
+        if (write_box(text, s_codes.len + size)) {
+            const size_t len = s_codes.len + size;
+            free_text(&s_codes.text, &s_codes.len);
+            s_codes.text = text;
+            s_codes.len = len;
+        } else {
+            kdbx_wipe(text, s_codes.len + size);
+            free(text);
+            err = ESP_FAIL;
+        }
+    }
+    give();
+    return err;
+}
+
+esp_err_t vault_code_remove(size_t index)
+{
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    take();
+    const size_t at = code_at(index);
+    if (s_unlocked && at < s_codes.len) {
+        size_t len = s_codes.len;
+        char *text = malloc(len);
+        err = ESP_ERR_NO_MEM;
+        if (text != NULL) {
+            memcpy(text, s_codes.text, len);
+            cut_code(text, &len, at);
+            err = write_box(text, len) ? ESP_OK : ESP_FAIL;
+            if (err == ESP_OK) cut_code(s_codes.text, &s_codes.len, at);
+            kdbx_wipe(text, len);
+            free(text);
+        }
+    }
+    give();
+    return err;
+}
+
+bool vault_codes_foreign(void)
+{
+    take();
+    const bool f = s_unlocked && s_codes.foreign;
+    give();
+    return f;
+}
+
+esp_err_t vault_codes_discard(void)
+{
+    take();
+    const bool ok = s_unlocked && s_codes.ready && s_codes.foreign && write_box("", 0);
+    if (ok) s_codes.foreign = false;
+    give();
+    return ok ? ESP_OK : ESP_FAIL;
+}
+
 // Opens the file. `transformed` is reused when the file's KDF parameters
 // still match `fingerprint`; otherwise the KDF runs again from `composite`
 // and both are updated. *changed says whether they were.
@@ -220,6 +529,10 @@ static kdbx_status_t open_file(const uint8_t composite[32], uint8_t fingerprint[
     kdbx_header_t header;
     status = kdbx_parse_header(file, len, &header);
     *changed = false;
+    static const uint8_t none[32];
+    uint8_t before[32];
+    const bool had = memcmp(fingerprint, none, 32) != 0;  // a PIN unlock: it has the key from last time
+    memcpy(before, transformed, 32);
     s_kdf_ms = 0;
     if (status == KDBX_OK && memcmp(header.kdf_fingerprint, fingerprint, 32) != 0) {
         int64_t t0 = esp_timer_get_time();
@@ -249,9 +562,12 @@ static kdbx_status_t open_file(const uint8_t composite[32], uint8_t fingerprint[
         s_unlocked = true;
         give();
         ESP_LOGI(TAG, "Vault open: %u entries", (unsigned)db.count);
+        load_codes(composite, &header, transformed, had ? before : NULL);
     } else {
+        if (status == KDBX_ERR_KEY && had) carry_codes(before);
         ESP_LOGW(TAG, "Vault not opened: %s", kdbx_status_text(status));
     }
+    kdbx_wipe(before, sizeof before);
     return status;
 }
 
@@ -579,7 +895,7 @@ vault_state_t vault_probe(void)
 
 kdbx_status_t vault_unlock_password(const char *password)
 {
-    uint8_t composite[32], fingerprint[32] = {0}, transformed[32];
+    uint8_t composite[32], fingerprint[32] = {0}, transformed[32] = {0};
     kdbx_composite_key(password, composite);
     bool changed = false;
     kdbx_status_t status = open_file(composite, fingerprint, transformed, &changed);

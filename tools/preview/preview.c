@@ -232,10 +232,10 @@ int main(int argc, char **argv)
         {"Demo (JBSWY3DPEHPK3PXP)", {key, 20, TOTP_SHA1, 6, 30}},
         {"Example 8 digits", {key, 20, TOTP_SHA256, 8, 30}},
     };
-    ui_totp_screen_show(entries, 2, fake_clock, on_select, on_button);
+    ui_totp_screen_show(entries, 2, fake_clock, on_select, on_button, on_select, on_button);
     ui_totp_screen_set_note("Typed");
     shot(dir, "codes");
-    ui_totp_screen_show(entries, 1, no_clock, on_select, on_button);
+    ui_totp_screen_show(entries, 1, no_clock, on_select, on_button, on_select, on_button);
     shot(dir, "codes_no_clock");
 
     const ui_totp_entry_t many[5] = {
@@ -243,11 +243,14 @@ int main(int argc, char **argv)
         {"Google (tom.example@gmail.com) with a long name", {key, 20, TOTP_SHA1, 6, 30}},
         {"Microsoft", {key, 20, TOTP_SHA1, 6, 30}},
         {"Bank", {key, 20, TOTP_SHA1, 8, 60}},
-        {"Discord", {key, 20, TOTP_SHA1, 6, 30}},
+        {"Discord: tom@example.com", {key, 20, TOTP_SHA1, 6, 30}, true},
     };
-    ui_totp_screen_show(many, 5, fake_clock, on_select, on_button);
+    ui_totp_screen_show(many, 5, fake_clock, on_select, on_button, on_select, on_button);
     shot(dir, "codes_paged");
-    ui_totp_screen_show(many, 0, fake_clock, on_select, on_button);
+    ui_totp_screen_go(4);
+    ui_totp_screen_set_note("Code added");
+    shot(dir, "codes_waiting");
+    ui_totp_screen_show(many, 0, fake_clock, on_select, on_button, on_select, on_button);
     shot(dir, "codes_none");
 
     ui_list_screen_show("Passwords", 14, 0, list_item, on_select, on_button, "");

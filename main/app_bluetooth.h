@@ -37,6 +37,7 @@ const char *app_type(const char *a, const char *b, const char *c, const char *d)
 const char *app_type_username(const char *username);
 const char *app_type_password(const char *password);
 const char *app_type_code(const char *code);
+const char *app_type_only(const char *text);  // no key after it, whatever is set
 const char *app_type_login(const char *username, const char *password);
 // Shows how a typing job ended on the typing screen (ble_keyboard_on_done).
 void app_type_done(const char *note);

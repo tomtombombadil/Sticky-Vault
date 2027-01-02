@@ -548,6 +548,11 @@ const char *app_type_code(const char *code)
     return app_type(code, after_key(&s_after_code), NULL, NULL);
 }
 
+const char *app_type_only(const char *text)
+{
+    return app_type(text, NULL, NULL, NULL);
+}
+
 // Exactly the one and then the other, as set (Tom, 2026-12-31: type what it is
 // told to, no second-guessing).
 const char *app_type_login(const char *username, const char *password)

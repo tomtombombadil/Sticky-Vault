@@ -565,8 +565,8 @@ static struct {
     size_t count;
     size_t page;
     ui_clock_cb_t clock;
-    ui_index_cb_t on_type;
-    ui_button_cb_t on_back;
+    ui_index_cb_t on_type, on_options;
+    ui_button_cb_t on_add, on_back;
     lv_obj_t *bar_note;
     lv_obj_t *code[TOTP_PER_PAGE];
     lv_obj_t *bar[TOTP_PER_PAGE];
@@ -641,6 +641,11 @@ void ui_totp_screen_set_note(const char *note)
     if (s_totp.bar_note != NULL) {
         lv_label_set_text(s_totp.bar_note, note != NULL ? note : "");
     }
+}
+
+static void totp_options_event(lv_event_t *e)
+{
+    s_totp.on_options((size_t)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void totp_page_event(lv_event_t *e)
@@ -738,6 +743,12 @@ static void totp_build(void)
             lv_obj_set_clickable(hit, true);
             lv_obj_add_event_cb(hit, totp_row_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         }
+        if (s_totp.entries[i].waiting && s_totp.on_options != NULL) {
+            lv_obj_t *more = ui_tile(scr, "Options", &lv_font_montserrat_28, false, totp_options_event, (void *)(intptr_t)i);
+            lv_obj_set_size(more, 150, 50);
+            lv_obj_set_pos(more, w - pad - (wide ? code_w + 20 : 0) - 150, y + (wide ? 2 : 40));
+            if (wide) lv_obj_set_width(name, w - 4 * pad - code_w - 170);
+        }
 
         y += step;
         if (k + 1 < TOTP_PER_PAGE && i + 1 < s_totp.count) {
@@ -751,7 +762,7 @@ static void totp_build(void)
     lv_label_set_long_mode(s_totp.note, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_pos(s_totp.note, pad, y);
     if (s_totp.count == 0) {
-        lv_label_set_text(s_totp.note, "No 2FA codes in the vault yet.\n\n"
+        lv_label_set_text(s_totp.note, "No 2FA codes yet. Tap Add Code to scan one with your phone, or:\n\n"
                                        "KeePass: edit an entry, Tools, OTP Generator Settings.\n"
                                        "KeePassXC: right-click an entry, TOTP, Set up TOTP.\n\n"
                                        "Then send the file to the Sticky again.");
@@ -759,12 +770,28 @@ static void totp_build(void)
     }
 
     if (s_totp.count > 0 && s_totp.on_type != NULL) {
-        lv_label_set_text(s_totp.note, "Tap a code to type it.");
+        bool star = false;  // a scanned code (main/app.c)
+        for (size_t i = s_totp.page * TOTP_PER_PAGE; i < s_totp.count && i < (s_totp.page + 1) * TOTP_PER_PAGE; i++) {
+            star = star || s_totp.entries[i].waiting;
+        }
+        lv_label_set_text(s_totp.note, star ? "Tap a code to type it. A code with Options is not in KeePass yet."
+                                            : "Tap a code to type it.");
     }
     s_totp.bar_note = ui_bar_note(scr);
     ui_ref(&s_totp.bar_note);
 
     ui_bottom_row(scr, "Home", s_totp.on_back, totp_page_event, pages > 1);
+    if (s_totp.on_add != NULL) {
+        // The middle of the row is shared: [<] [Add Code] [Home] [>].
+        lv_obj_t *home = lv_obj_get_child(scr, (int32_t)lv_obj_get_child_count(scr) - (pages > 1 ? 3 : 1));
+        const lv_coord_t edge = wide ? 16 : 24, arrow = pages > 1 ? (wide ? 150 : 110) + edge : 0;
+        const lv_coord_t kw = (w - 2 * edge - 2 * arrow - edge) / 2, kh = wide ? 72 : 96;
+        lv_obj_set_size(home, kw, kh);
+        lv_obj_align(home, LV_ALIGN_BOTTOM_RIGHT, -edge - arrow, -edge);
+        lv_obj_t *add = ui_tile(scr, "Add Code", &lv_font_montserrat_28, false, ui_call_user_cb, (void *)s_totp.on_add);
+        lv_obj_set_size(add, kw, kh);
+        lv_obj_align(add, LV_ALIGN_BOTTOM_LEFT, edge + arrow, -edge);
+    }
 
     if (s_totp.timer != NULL) {
         lv_timer_delete(s_totp.timer);
@@ -777,15 +804,25 @@ static void totp_build(void)
 }
 
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_index_cb_t on_type, ui_button_cb_t on_back)
+                         ui_index_cb_t on_type, ui_button_cb_t on_add, ui_index_cb_t on_options,
+                         ui_button_cb_t on_back)
 {
+    s_totp.on_options = on_options;
     s_totp.on_type = on_type;
+    s_totp.on_add = on_add;
     s_note = NULL;
     s_totp.entries = entries;
     s_totp.count = count;
     s_totp.clock = clock;
     s_totp.on_back = on_back;
     s_totp.page = 0;
+    totp_build();
+}
+
+void ui_totp_screen_go(size_t index)
+{
+    if (index >= s_totp.count || index / TOTP_PER_PAGE == s_totp.page) return;
+    s_totp.page = index / TOTP_PER_PAGE;
     totp_build();
 }
 
