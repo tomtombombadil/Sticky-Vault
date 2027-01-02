@@ -26,16 +26,6 @@ adb pull /sdcard/moving.mp4 "$OUT/moving.mp4"
 adb shell settings put system font_scale 1.5; adb shell cmd uimode night no
 adb shell am start -W -S -n $ID/.DemoActivity --es show unlocked > /dev/null; shot big-text
 adb shell settings put system font_scale 1.0
-# The app itself: started, turned on (no Sticky here), and its Details page.
-adb shell am start -W -S -n $ID/.MainActivity > /dev/null; shot real-off
-adb shell pm grant $ID android.permission.BLUETOOTH_CONNECT
-adb shell pm grant $ID android.permission.POST_NOTIFICATIONS
-adb shell uiautomator dump /sdcard/u.xml > /dev/null
-B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep 'text="Turn on"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
-echo "Turn on is at: $B"
-set -- $B
-[ -n "$1" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
-shot real-on
 tap() {  # again until the page is there
   for TRY in 1 2 3 4 5 6; do
     adb shell uiautomator dump /sdcard/u.xml > /dev/null 2>&1 || true
@@ -47,18 +37,28 @@ tap() {  # again until the page is there
   set -- $AT
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
+# Adding a security key: its PIN, then the first tap. Before the app is turned on: its service
+# finds no Sticky and ends the question.
+adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+for K in 7 0 5 1 Delete 2; do tap $K; done; shot key-pin
+tap Next; shot key-hold
+adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+tap Letters; shot key-letters
+# The app itself: started, turned on (no Sticky here), and its Details page.
+adb shell am start -W -S -n $ID/.MainActivity > /dev/null; shot real-off
+adb shell pm grant $ID android.permission.BLUETOOTH_CONNECT
+adb shell pm grant $ID android.permission.POST_NOTIFICATIONS
+adb shell uiautomator dump /sdcard/u.xml > /dev/null
+B=$(adb shell cat /sdcard/u.xml | tr '>' '\n' | grep 'text="Turn on"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+echo "Turn on is at: $B"
+set -- $B
+[ -n "$1" ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+shot real-on
 tap "How it works"; shot real-help
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Details"; shot real-details
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
-# Adding a security key: its PIN, then the first tap.
-# Stop and start apart: with the service running, "start -S" killed the new one too.
-adb shell am force-stop $ID; sleep 3; adb shell am start -W -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
-for K in 7 0 5 1 Delete 2; do tap $K; done; shot key-pin
-tap Next; shot key-hold
-adb shell am force-stop $ID; sleep 3; adb shell am start -W -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
-tap Letters; shot key-letters
 adb shell input keyevent KEYCODE_HOME; shot launcher
 adb logcat -d -b crash > "$OUT/crashes.txt"
 if grep -q "$ID" "$OUT/crashes.txt"; then cat "$OUT/crashes.txt"; exit 1; fi
