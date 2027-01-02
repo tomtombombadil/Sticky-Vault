@@ -6,8 +6,8 @@ computer, phone or tablet, like a Bluetooth keyboard. It also shows and types 2F
 makes new passwords, and has a macro pad.
 
 Nothing goes to a cloud, and there is no account. Your passwords stay in a **KeePass** file
-that you own and edit on your computer with the free app
-[KeePassXC](https://keepassxc.org).
+that you own and edit on your computer with a free app:
+[KeePass](https://keepass.info) or [KeePassXC](https://keepassxc.org). Both work.
 
 | | |
 |---|---|
@@ -31,15 +31,15 @@ or Edge.
 1. **Install.** Open **https://tomtombombadil.github.io/Sticky-Vault/**, plug in the Sticky
    and click Install. Leave "Erase device" unticked when you update: that keeps your PIN,
    pairings and settings.
-2. **Prepare your KeePass file.** In KeePassXC, go to Database Settings, Security, Encryption
-   Settings and choose:
+2. **Prepare your KeePass file.** In **KeePass**, go to File, Database Settings, Security.
+   In **KeePassXC**, go to Database, Database Security, Encryption Settings. Choose:
    - Format **KDBX 4**, encryption AES-256 or ChaCha20
    - Key derivation **Argon2id**, memory **6 MB or less** (the usual 64 MB doesn't fit in the
      Sticky), parallelism 1
-   - Transform rounds **20**. More rounds add less than one more random character in the password.
+   - Transform rounds (KeePass calls them iterations) **20**. More rounds add less than one more random character in the password.
    - A **master password made by chance**: at least **five random words**, or 12 random characters.
      Each extra random word makes it thousands of times harder to crack. Capitals and symbols aren't needed with words.
-     KeePassXC makes both (the dice button beside the password). Don't make one up yourself: a sentence or
+     KeePassXC makes both (the dice button beside the password); KeePass makes random characters. Don't make one up yourself: a sentence or
      a word with swapped letters and a "!" is what guessing programs try first, however long it is.
      Write it on paper and keep that somewhere safe. Key files don't work on the Sticky.
 
@@ -54,7 +54,7 @@ or Edge.
    Device. On the other device, add a Bluetooth device and choose "Sticky Vault". It shows a
    6-digit code: type that on the Sticky. That's all.
 
-**Changing a password:** edit the file in KeePassXC and send it to the Sticky again. The Sticky
+**Changing a password:** edit the file in KeePass or KeePassXC and send it to the Sticky again. The Sticky
 only reads the file. Keep a backup of it: the Sticky is not a backup.
 
 ## Everyday use
@@ -66,8 +66,10 @@ It types **wherever the cursor is**.
   one of them.
 - **Show Password** shows it on the screen. **QR Code** shows it for a phone's camera, for 15
   seconds.
-- **2FA Codes** lists your codes. Tap one to type it. Add them to your entries in KeePassXC.
-- **New Password** makes a random one, 16 to 256 characters long. Save it in KeePassXC too: the
+- **2FA Codes** lists your codes. Tap one to type it. To add one, copy the text key the
+  website shows beside its QR code. In KeePass: edit the entry, **Tools** (bottom left), **OTP Generator Settings**.
+  In KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**. Then send the file to the Sticky again.
+- **New Password** makes a random one, 16 to 256 characters long. Save it in your KeePass file too: the
   Sticky doesn't keep it.
 - **Macro Pad** keys type long text or run whole sequences. Build them on the web page.
 

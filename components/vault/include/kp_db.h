@@ -21,6 +21,9 @@ typedef struct {
     const char *otp;          // KeePassXC "otp" (otpauth:// URI), or NULL.
     const char *totp_seed;    // Older "TOTP Seed" / "TOTP Settings", or NULL.
     const char *totp_settings;
+    const char *timeotp_secret;     // KeePass 2.47+ "TimeOtp-Secret...", or NULL (kp_totp.h).
+    enum { KP_BASE32, KP_UTF8, KP_HEX, KP_BASE64 } timeotp_kind;
+    const char *timeotp_length, *timeotp_period, *timeotp_algorithm;
 } kp_entry_t;
 
 typedef struct {

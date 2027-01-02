@@ -30,6 +30,7 @@
 #include "ui_screens.h"
 #include "usb_lock.h"
 #include "vault.h"
+#include "kp_totp.h"
 
 static const char *TAG = "app";
 
@@ -554,13 +555,11 @@ static void show_codes(void)
     size_t count = 0, skipped = 0;
     for (size_t i = 0; i < n; i++) {
         const kp_entry_t *e = vault_entry(i);
-        if (e == NULL || (e->otp == NULL && e->totp_seed == NULL)) {
+        if (e == NULL || !kp_entry_has_totp(e)) {
             continue;
         }
         uint8_t *secret = s_code_secrets + count * SECRET_MAX;
-        esp_err_t err = e->otp != NULL ? totp_from_otp_field(e->otp, secret, SECRET_MAX, &s_codes[count].params)
-                                       : totp_from_seed(e->totp_seed, e->totp_settings, secret, SECRET_MAX,
-                                                        &s_codes[count].params);
+        const esp_err_t err = kp_entry_totp(e, secret, SECRET_MAX, &s_codes[count].params);
         if (err != ESP_OK) {
             skipped++;
             continue;

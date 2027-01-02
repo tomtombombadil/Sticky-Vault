@@ -752,8 +752,9 @@ static void totp_build(void)
     lv_obj_set_pos(s_totp.note, pad, y);
     if (s_totp.count == 0) {
         lv_label_set_text(s_totp.note, "No 2FA codes in the vault yet.\n\n"
-                                       "In KeePassXC: open an entry, then Entry -> TOTP -> Set up TOTP, "
-                                       "and copy the vault to the card again.");
+                                       "KeePass: edit an entry, Tools, OTP Generator Settings.\n"
+                                       "KeePassXC: right-click an entry, TOTP, Set up TOTP.\n\n"
+                                       "Then send the file to the Sticky again.");
         lv_obj_set_style_text_font(s_totp.note, &lv_font_montserrat_28, 0);
     }
 
