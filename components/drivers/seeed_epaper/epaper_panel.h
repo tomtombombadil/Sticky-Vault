@@ -111,6 +111,10 @@ esp_err_t seeed_epaper_panel_set_external_temperature(seeed_epaper_panel_handle_
 
 esp_err_t seeed_epaper_panel_clear_external_temperature(seeed_epaper_panel_handle_t panel);
 
+// Sticky Vault: the caller knows what the panel shows (the sleep screen), so the first
+// refresh may be a partial one: write_bitmap_diff() with that image, then commit().
+void seeed_epaper_panel_assume_baseline(seeed_epaper_panel_handle_t panel);
+
 esp_err_t seeed_epaper_panel_reset(seeed_epaper_panel_handle_t panel);
 
 esp_err_t seeed_epaper_panel_wait_ready(seeed_epaper_panel_handle_t panel);

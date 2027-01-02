@@ -7,6 +7,10 @@
 
 // Shows the first page (call with ui_lock() held).
 void app_start(void);
+// At the start: the keypad at once if a PIN is set up. app_check_card() then looks at the card
+// and says so if it or the file is missing.
+void app_start_quick(void);
+void app_check_card(void);
 
 // Board wipe hook: frees the 2FA secrets and anything typed.
 void app_wipe(void);

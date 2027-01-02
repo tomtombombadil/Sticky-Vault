@@ -19,13 +19,12 @@ As of 2027-01-02, version 0.33.0. Most important first within each part.
 
 ## The Sticky
 
-1. **Wake faster on battery.** It takes 5 to 6 seconds; more than half of that is drawing the screen.
-2. **Fastest typing** drops and alters characters on Tom's computer. Which program was it, and does it
+1. **Fastest typing** drops and alters characters on Tom's computer. Which program was it, and does it
    happen in others? Normal and Fast were right.
-3. **Auto-Lock after 30 minutes**: watch it happen once.
-4. **One unexplained restart** on 2026-12-31, while tapping a password. It hasn't come back. The
+2. **Auto-Lock after 30 minutes**: watch it happen once.
+3. **One unexplained restart** on 2026-12-31, while tapping a password. It hasn't come back. The
    Sticky now notes where it happens.
-5. Edit the Macro Pad keys without the cable.
+4. Edit the Macro Pad keys without the cable.
 
 ## Decided against
 

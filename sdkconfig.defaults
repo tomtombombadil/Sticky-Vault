@@ -16,6 +16,16 @@ CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
+# --- Fast wake-up from deep sleep ---
+# The memory test took 0.45 s of every start, checking the program in flash again 0.3 s
+# (still done at every start but a wake-up), the start-up lines 0.2 s over serial. The app
+# turns its own log back to Info first thing (main.c).
+CONFIG_SPIRAM_MEMTEST=n
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
+
 # --- System ---
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_FREERTOS_HZ=1000

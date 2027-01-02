@@ -110,6 +110,12 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   "PIN Unlock Near Device" (v0.10 - v0.22) were taken out in v0.23.0 (Tom,
   2026-12-31) to get back to clean Bluetooth code. They may come back later,
   one at a time; the last version is in git (`git show 61d4553`).
+- **Waking on battery (v0.33.1)**: 1.8 s from the chip's start to the keypad (was 4.6 s). The first page after deep sleep
+  is a quick redraw over the sleep screen, which is drawn again in memory and must match a checksum kept in RTC memory
+  (`ui_display_after_sleep`), else a full one. Touch starts in its own task, the card is looked at after the keypad is up
+  (`app_check_card`). Nothing slow goes before `app_start_quick()`. The log says "first page N ms after the start".
+  No memory test any more: `wipe_old_memory` clears the free PSRAM at every start but a wake-up instead (a crash or the
+  reset button skips the wipe hooks).
 - Every tap clicks (Tom, 2026-12-17: "Every tap needs to provide
   feedback"): the touch task calls `ui_key_click()` the moment a tap is
   queued; screens never click themselves (only `ui_page_step` for Up /

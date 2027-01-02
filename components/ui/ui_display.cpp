@@ -8,7 +8,9 @@
 #include "bsp_sticky.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -60,6 +62,12 @@ TaskHandle_t s_refresh_task = nullptr;
 std::atomic<int64_t> s_last_frame_us{0};
 std::atomic<bool> s_full_requested{true};
 std::atomic<bool> s_has_page{false};  // false: only LVGL's own empty screen so far
+
+// What the panel shows during deep sleep (RTC memory: kept through deep sleep only, zero
+// after any other start). 0 = not known.
+RTC_DATA_ATTR uint32_t s_sleep_screen_crc;
+std::atomic<bool> s_from_sleep{false};  // s_on_panel holds that screen, the controller doesn't
+std::atomic<bool> s_page_drawn{false};
 
 GT911 s_touch;
 portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -234,14 +242,15 @@ void refresh_task(void *)
         memcpy(s_sending, s_pending, kMonoBytes);
         xSemaphoreGive(s_frame_mutex);
 
-        const bool full = s_full_requested.exchange(false) || !have_panel_frame ||
-                          partial_count >= kFullRefreshEvery;
+        const bool after_sleep = s_from_sleep.exchange(false);
+        const bool full = (s_full_requested.exchange(false) || !have_panel_frame ||
+                           partial_count >= kFullRefreshEvery) && !after_sleep;
         if (!full && memcmp(s_sending, s_on_panel, kMonoBytes) == 0) {
             continue;  // nothing visible changed
         }
         if (bsp_spi_lock(pdMS_TO_TICKS(10000)) != ESP_OK) {
             ESP_LOGW(kTag, "SPI bus busy; frame skipped");
-            s_full_requested = true;
+            s_full_requested = true;  // (after a sleep too: the quick way was a bonus)
             continue;
         }
         if (s_frozen) {  // the lock screen is up: never draw over it
@@ -249,17 +258,31 @@ void refresh_task(void *)
             continue;
         }
         const int64_t t0 = now_us();
-        const esp_err_t err = seeed_epaper_panel_refresh_area(
-            panel, &whole, s_sending, kMonoStride, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
-            full ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL);
+        esp_err_t err;
+        if (after_sleep) {
+            seeed_epaper_panel_assume_baseline(panel);
+            err = seeed_epaper_panel_write_bitmap_diff(panel, &whole, s_on_panel, s_sending, kMonoStride,
+                                                       SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
+                                                       SEEED_EPAPER_REFRESH_PARTIAL);
+            if (err == ESP_OK) err = seeed_epaper_panel_commit(panel, &whole, SEEED_EPAPER_REFRESH_PARTIAL);
+        } else {
+            err = seeed_epaper_panel_refresh_area(
+                panel, &whole, s_sending, kMonoStride, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
+                full ? SEEED_EPAPER_REFRESH_FULL : SEEED_EPAPER_REFRESH_PARTIAL);
+        }
         bsp_spi_unlock();
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "refresh failed: %s; next one is full", esp_err_to_name(err));
             s_full_requested = true;
+            if (after_sleep) xTaskNotifyGive(s_refresh_task);  // the page isn't up: draw it in full now
             continue;
         }
         // How long a page takes. Never each quick redraw: that would count the PIN's digits.
         if (full) ESP_LOGI(kTag, "page drawn in %u ms", static_cast<unsigned>((now_us() - t0) / 1000));
+        if (!s_page_drawn.exchange(true)) {
+            ESP_LOGI(kTag, "first page %u ms after the start%s", static_cast<unsigned>(now_us() / 1000),
+                     after_sleep ? " (quick redraw)" : "");
+        }
         std::swap(s_sending, s_on_panel);
         have_panel_frame = true;
         partial_count = full ? 0 : partial_count + 1;
@@ -454,7 +477,7 @@ void lvgl_task(void *)
     }
 }
 
-esp_err_t touch_start()
+esp_err_t touch_start_chip()
 {
     ESP_RETURN_ON_ERROR(bsp_touch_power(true), kTag, "touch power");
     vTaskDelay(pdMS_TO_TICKS(250));  // as Seeed's dashboard
@@ -463,11 +486,25 @@ esp_err_t touch_start()
         return ESP_FAIL;
     }
     ESP_LOGI(kTag, "GT911 ready at 0x%02X", s_touch.address());
+    return ESP_OK;
+}
+
+// The touch chip needs 0.8 s to start: that happens while the first page is drawn.
+void touch_start_task(void *arg)
+{
+    const esp_err_t err = touch_start_chip();
+    if (err == ESP_OK) touch_task(arg);
+    ESP_LOGE(kTag, "touch not available: %s", esp_err_to_name(err));
+    vTaskDelete(nullptr);
+}
+
+esp_err_t touch_start()
+{
     // Core 1 (v0.18.6): core 0 runs Bluetooth (radio + NimBLE host at high
     // priority), and a busy radio there could hold off the 10 ms touch poll
     // long enough to miss a quick tap (Tom, v0.18.4: taps "often
     // unresponsive"). Above LVGL (3) on core 1, so a long redraw can't either.
-    return xTaskCreatePinnedToCore(touch_task, "touch", 4096, nullptr, 6, nullptr, 1) == pdPASS
+    return xTaskCreatePinnedToCore(touch_start_task, "touch", 4096, nullptr, 6, nullptr, 1) == pdPASS
                ? ESP_OK
                : ESP_ERR_NO_MEM;
 }
@@ -520,7 +557,7 @@ extern "C" esp_err_t ui_display_start(ui_orientation_t orientation)
                         ESP_ERR_NO_MEM, kTag, "refresh task");
     esp_err_t err = touch_start();
     if (err != ESP_OK) {
-        ESP_LOGE(kTag, "touch not available: %s", esp_err_to_name(err));
+        ESP_LOGE(kTag, "touch task: %s", esp_err_to_name(err));
     }
     ESP_RETURN_ON_FALSE(xTaskCreatePinnedToCore(lvgl_task, "lvgl", 8192, nullptr, 3, nullptr, 1) ==
                             pdPASS,
@@ -575,5 +612,32 @@ extern "C" esp_err_t ui_display_show_final(void (*build)(void))
         bsp_display_panel(), &whole, s_sending, kMonoStride, SEEED_EPAPER_PIXEL_FORMAT_MONO1_MSB,
         SEEED_EPAPER_REFRESH_FULL);
     bsp_spi_unlock();
+    s_sleep_screen_crc = err == ESP_OK ? esp_rom_crc32_le(0, s_sending, kMonoBytes) : 0;
     return err;
+}
+
+extern "C" void ui_display_after_sleep(void (*build)(void))
+{
+    const uint32_t crc = s_sleep_screen_crc;
+    s_sleep_screen_crc = 0;  // once: a crash before the next sleep must not trust it
+    if (crc == 0 || s_display == nullptr || bsp_display_is_ssd2677()) return;
+    lv_lock();
+    build();
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(s_display);
+    xSemaphoreTake(s_frame_mutex, portMAX_DELAY);
+    memcpy(s_on_panel, s_pending, kMonoBytes);
+    xSemaphoreGive(s_frame_mutex);
+    lv_unlock();
+    if (esp_rom_crc32_le(0, s_on_panel, kMonoBytes) == crc) {
+        s_from_sleep = true;
+    } else {
+        ESP_LOGI(kTag, "the sleep screen changed: full redraw");
+    }
+}
+
+extern "C" bool ui_display_wait_page(int ms)
+{
+    for (; !s_page_drawn && ms > 0; ms -= 10) vTaskDelay(pdMS_TO_TICKS(10));
+    return s_page_drawn;
 }
