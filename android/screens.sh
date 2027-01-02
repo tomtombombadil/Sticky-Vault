@@ -46,6 +46,12 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Details"; shot real-details
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
+# Adding a security key: its PIN, then the first tap.
+adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+for K in 7 0 5 1 Delete 2; do tap $K; done; shot key-pin
+tap Next; shot key-hold
+adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+tap Letters; shot key-letters
 adb shell input keyevent KEYCODE_HOME; shot launcher
 adb logcat -d -b crash > "$OUT/crashes.txt"
 if grep -q "$ID" "$OUT/crashes.txt"; then cat "$OUT/crashes.txt"; exit 1; fi

@@ -30,6 +30,7 @@ public final class KeyActivity extends Activity implements NfcAdapter.ReaderCall
     private volatile KeyAsk ask;
     private byte[] entry;
     private NfcAdapter nfc;
+    static boolean demo;  // for screenshots on a simulated phone, which has no NFC
     private LinearLayout form;
     private ImageView disc;
     private TextView title, text, close;
@@ -67,9 +68,9 @@ public final class KeyActivity extends Activity implements NfcAdapter.ReaderCall
 
         nfc = NfcAdapter.getDefaultAdapter(this);
         LinkService.keyEnd = this::ended;
-        if (nfc == null) show(OVER, "No NFC", "This phone can't read security keys.");
+        if (nfc == null && !demo) show(OVER, "No NFC", "This phone can't read security keys.");
         else if (ask.add) show(TYPING, "Add a security key", "Type the security key's own PIN. You need it only this once.");
-        else show(UNLOCK, "Hold your security key here", nfc.isEnabled() ? "Flat against the back of the phone, near the top."
+        else show(UNLOCK, "Hold your security key here", nfcOn() ? "Flat against the back of the phone, near the top."
                 : "NFC is off. Turn it on in Android's settings.");
     }
 
@@ -103,6 +104,10 @@ public final class KeyActivity extends Activity implements NfcAdapter.ReaderCall
         }), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 8));
     }
 
+    private boolean nfcOn() {
+        return demo || nfc.isEnabled();
+    }
+
     private void press(char c) {
         final int n = pin.length();
         if (c == 'A') {
@@ -116,7 +121,7 @@ public final class KeyActivity extends Activity implements NfcAdapter.ReaderCall
     private void next() {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(pin.getWindowToken(), 0);
         typed = pin.getText().toString();
-        show(MAKE, "Hold the key here", nfc.isEnabled() ? "1 of 2: flat against the back of the phone, near the top. Hold still until it buzzes."
+        show(MAKE, "Hold the key here", nfcOn() ? "1 of 2: flat against the back of the phone, near the top. Hold still until it buzzes."
                 : "NFC is off. Turn it on in Android's settings.");
     }
 
@@ -164,7 +169,7 @@ public final class KeyActivity extends Activity implements NfcAdapter.ReaderCall
     @Override
     protected void onPause() {
         if (nfc != null) nfc.disableReaderMode(this);
-        if (isFinishing() && step != OVER) LinkService.leaveKey();
+        if (isFinishing()) LinkService.leaveKey();  // does nothing if it is over
         super.onPause();
     }
 

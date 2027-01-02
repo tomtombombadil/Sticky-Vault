@@ -31,6 +31,7 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
             } catch (java.io.IOException e) {
                 throw new IllegalStateException(e);
             }
+            KeyActivity.demo = true;
             startActivity(new android.content.Intent(this, KeyActivity.class));
             if (what.equals("key_failed")) getWindow().getDecorView().postDelayed(() -> LinkService.keyEnd.ended(LinkService.KEY_FAILED, null), 1000);
             return;
