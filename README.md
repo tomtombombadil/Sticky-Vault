@@ -166,7 +166,7 @@ With the Phone Key on, the Sticky opens only with **your PIN and your phone near
 extra: type the PIN, and the Sticky asks the phone by itself. Without the phone, a thief can't open it
 even with the right PIN.
 
-**Turn it on:** home page, **Lock Settings**, **Unlock with**, **Add Phone**, then your PIN. The Sticky
+**Turn it on:** home page, **Lock Settings**, **Unlock with**, **Add a Phone or Tablet**, then your PIN. The Sticky
 restarts once, to wipe the old key that worked with the PIN alone. You can add up to 4 phones and
 tablets; any one of them is enough.
 
@@ -175,17 +175,41 @@ deleted. Tap it for what to do.
 
 **Don't uninstall the app while the phone is a key.** Uninstalling it, or clearing its storage, deletes the
 phone's key for good; installing the app again doesn't bring it back. To update, install the new version
-over the old one: that keeps the key. To stop using a phone, first unlock the Sticky and turn the Phone Key
-off under **Lock Settings**, **Unlock with**. A second phone or tablet added as a key is a good spare.
+over the old one: that keeps the key. To stop using a phone, first unlock the Sticky and choose **PIN Only**
+under **Lock Settings**, **Unlock with**. A second phone or tablet added as a key is a good spare.
 
 **Know your master password first.** It's the way in when the phone is lost, its battery is empty, or the
 app was uninstalled (that deletes the phone's key). The Sticky offers it when the phone doesn't answer.
+
+### A security key as half of the key
+
+*New. Needs version 0.32.0 on the Sticky and app 1.5.*
+
+A security key, such as a YubiKey, can do the same as the Phone Key. After your PIN, hold the security key to the back of
+your phone, and the Sticky opens. Nothing is installed on your computer.
+
+**What you need:** a FIDO2 security key that works over NFC, and a phone with NFC that runs the Sticky Vault app. The
+phone only passes the answer on. It doesn't have to be a key itself.
+
+**Add it:** home page, **Lock Settings**, **Unlock with**, **Add a Security Key**, then your PIN. The app on your phone
+then asks for the security key's own PIN and has you hold the key to the phone twice. The Sticky restarts once. You can add
+up to 4 security keys.
+
+**Unlock with it:** type your PIN on the Sticky. Your phone shows a message: tap it and hold the security key to the
+phone. You don't need the security key's own PIN for this.
+
+- **If your phone is a key too, either one is enough.** A phone that is a key answers by itself, so you only need the
+  security key when that phone isn't there.
+- **With a new phone**, you first have to pair it, and that needs an open Sticky. So you type your master password once.
+- **If you lose a security key,** unlock the Sticky another way, choose **PIN Only** under **Unlock with**, and add the
+  ones you still have again. A lost key alone opens nothing: your PIN and your Sticky are needed too.
 
 ## How safe is it?
 
 The short answer: it protects well against people who pass your desk, and against someone who
 finds only the memory card. Against a skilled thief who has the Sticky in hand, it protects you only
-with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) turned on.
+with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) or a
+[security key](#a-security-key-as-half-of-the-key) turned on.
 
 ### What protects you
 
@@ -209,7 +233,7 @@ with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) turned on.
 
 ### What doesn't, and what helps
 
-**1. Without the Phone Key, a thief with the right tools can get past the PIN.**
+**1. Without a Phone Key or security key, a thief with the right tools can get past the PIN.**
 With a USB cable and free software, they can copy the Sticky's memory and try every PIN on their
 own computer, where the limit of 5 tries doesn't count. All PINs, even 8 digits, can be tried in
 minutes. Together with the file on the card, that opens your vault. A longer PIN doesn't help.
@@ -218,6 +242,8 @@ then useless without your phone: only half of the key is in it. What remains: a 
 the Sticky's memory **and** gets near your phone could trick it into answering. So if the Sticky is stolen,
 remove "Sticky Vault" from your phone's Bluetooth settings at once, and
 [do the rest](#if-something-gets-lost).
+A [security key](#a-security-key-as-half-of-the-key) **instead of** the Phone Key closes that gap: it answers only when
+someone holds it to a phone. With both turned on, the gap stays, because either one is enough.
 
 **2. While it's open, anyone at your desk can use it.**
 They can read your passwords or have them typed.
@@ -303,6 +329,9 @@ PIN.
   page.
 - **The device can't connect any more.** Remove "Sticky Vault" from its Bluetooth settings and forget
   the device on the Sticky, then pair again.
+- **Your phone's own keyboard no longer appears** while the Sticky is connected: Android thinks you have a real keyboard.
+  On most phones you can turn it back on under Settings, System, Keyboard, Physical keyboard, **Use on-screen keyboard**.
+  Some phones don't show that switch, such as those with GrapheneOS.
 - **2FA codes are refused.** Set the clock on the web page.
 - **Something else.** On the web page, **Get the Sticky's log** and add it to an
   [issue](https://github.com/tomtombombadil/Sticky-Vault/issues). Issues are public, so read the log

@@ -1,14 +1,14 @@
 # What's left to do
 
-As of 2027-01-01, version 0.29.1. Most important first within each part.
+As of 2027-01-02, version 0.32.0. Most important first within each part.
 
 ## Security
 
 1. **The Phone Key's last gap.** A thief with the Sticky's copied memory who gets near the phone can make
    it answer. Changing the question after every unlock doesn't stop that; asking on the phone ("Unlock?")
    would, as a choice.
-2. **Security keys as the other half** (YubiKey, Feitian, Hirsch and others; USB or NFC, held to the
-   phone or plugged into the computer). First: the [test page](https://tomtombombadil.github.io/Sticky-Vault/keytest.html)
+2. **Security keys as the other half**: written (0.32.0, app 1.5), over NFC. Left: try it on the real Sticky with every
+   key, and plugging the key into the phone's USB-C port. Not through the computer: nothing may have to be installed there. The [test page](https://tomtombombadil.github.io/Sticky-Vault/keytest.html)
    was tried with real keys (2027-01-01, Firefox on Windows): Feitian A4B and K9 and three YubiKey Series 5
    pass. Identiv / Hirsch uTrust FIDO2 passes too, but only if `hmac-secret` is asked for when the entry is made (else it
    answers 0xFF and Windows asks for the PIN for ever), so our own code must always do that.

@@ -202,6 +202,10 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   install over the old app, never to uninstall. The app's key is green only if the Sticky lists the phone AND
   the key is still in it. Asking for the master password before adding a phone: Tom said no, it doesn't address
   the cause. No recovery code either: the master password is the spare way in (Tom, 2027-01-01).
+- **Security keys (v0.32, app 1.5)**: FIDO2 `hmac-secret` over NFC, passed on by any phone with the app; the plan and why in
+  `docs/SPEC.md`. `key_msg.h` (messages), `ask_keys` / `vault_key_add` (vault.c), `ble_keyboard_relay`, `SecurityKey.java`,
+  `KeyActivity.java`. Always ask for hmac-secret when the entry is made, never use the key's PIN when asking it. Tom's phone runs
+  GrapheneOS (Pixel 10a): its settings differ, and it has no switch for the on-screen keyboard.
 - **Scanned 2FA codes (v0.29, app 0.8; Tom 2027-01-01: KeePass stays the real home)**: Add Code on the 2FA page, the
   app's camera (`ScanActivity.java`, ZXing), 0x12 / 0x30 / 0x13. They wait in `vault/codes.bin` (`code_box.h`: the key
   comes from the stretched vault key, never the plain password hash) until they turn up in the KeePass file, then the

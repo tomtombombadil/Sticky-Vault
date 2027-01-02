@@ -162,16 +162,17 @@ How it works:
 - FIDO2 `hmac-secret`, entry not stored on the key, `hmac-secret` asked for when the entry is
   made (the uTrust fails otherwise). Entry for `sticky-vault.tomtombombadil.github.io`: no other website can ask it.
 - The key's own PIN is typed once, when it is added, on the phone. After
-  that the Sticky's PIN and a touch (to be tried on all keys: the answer without the key's PIN is a different one on
+  that the Sticky's PIN and a tap (seen on a YubiKey Series 5 over NFC, 1.2 s, 2027-01-02; the answer without the key's PIN is a different one on
   newer keys, so adding must take the answer in the same way as unlocking).
 - What passes the answer on sees it, so each answer opens the Sticky once: one touch answers two salts, this
   unlock's and the next one's.
 - Phones that are a key answer by themselves in 0.2 s and go first. The security key is asked for at once if there is no such
-  phone, else when none answers.
+  phone, else when none answers in 4 s. Always after the whole PIN is typed, so touching the keypad doesn't make the phone ring.
+- The app opens its page by itself if it is on the screen, else a notification does (Android allows no more).
 - The phone that passes it on must be paired. Pairing needs an open Sticky, so with a new phone the master password is needed
   once. Pairing never works on a locked Sticky.
 
-Order: the record (done, tested on the PC), the messages and pages on the Sticky, the app (NFC, then USB).
+Done in 0.32.0 and app 1.5: the record, the messages, the Sticky's pages, the app over NFC. Left: USB-C on the phone.
 
 ## Design rules (Tom)
 

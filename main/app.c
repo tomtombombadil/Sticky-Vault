@@ -307,7 +307,9 @@ static void job_done(void)
 {
     if (s_busy_timer != NULL) lv_timer_delete(s_busy_timer);
     s_busy_timer = NULL;
-    if (s_lock_after) {
+    // A phone or key was just added (or all removed): the restart locks it too, and wipes the old record.
+    const bool restarts = s_job.kind != JOB_PASSWORD && s_job.kind != JOB_PIN && s_job.pin_result == VAULT_PIN_OK;
+    if (s_lock_after && !restarts) {
         wipe(s_job.secret, sizeof(s_job.secret));
         app_lock();
         return;
