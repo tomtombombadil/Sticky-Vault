@@ -153,8 +153,9 @@ the PIN (`pin_record.h`, version 4). Any phone or key that was added will do.
 - **On the keychain, through the phone**: the Sticky asks the app, the app shows "Hold your
   security key to the phone" (NFC, or plugged into USB-C).
 - **A nano key that stays in the laptop**: a small Windows program passes the question to the
-  key, which blinks; a touch answers. No browser: Firefox can't ask properly, and Windows lets
-  only its own security key window (`webauthn.dll`) talk to a key.
+  key, which blinks; a touch answers. No browser. Windows' own security key window
+  (`webauthn.dll`) asks for the key's PIN every time `hmac-secret` is used, whatever it is told (log of 2027-01-01), so the
+  program has to talk to the key itself, which Windows allows only with administrator rights.
 
 How it works:
 
