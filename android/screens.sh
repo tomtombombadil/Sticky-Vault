@@ -16,7 +16,7 @@ for MODE in no yes; do
     adb shell am start -W -S -n $ID/.DemoActivity --es show $S > /dev/null; shot "$T-$S"
   done
 done
-for S in locking lost failed pair camera result_added result_failed; do
+for S in locking lost failed pair camera result_added result_failed ask asks; do
   adb shell am start -W -S -n $ID/.DemoActivity --es show $S > /dev/null; shot "dark-$S"
 done
 # The vault door moving, as a film.
@@ -25,6 +25,8 @@ adb shell am start -W -S -n $ID/.DemoActivity --es show moving > /dev/null; wait
 adb pull /sdcard/moving.mp4 "$OUT/moving.mp4"
 adb shell settings put system font_scale 1.5; adb shell cmd uimode night no
 adb shell am start -W -S -n $ID/.DemoActivity --es show unlocked > /dev/null; shot big-text
+adb shell am start -W -S -n $ID/.DemoActivity --es show ask > /dev/null; shot light-ask
+adb shell am start -W -S -n $ID/.DemoActivity --es show asks > /dev/null; shot light-asks
 adb shell settings put system font_scale 1.0
 # The app itself: started, turned on (no Sticky here), and its Details page.
 adb shell am start -W -S -n $ID/.MainActivity > /dev/null; shot real-off

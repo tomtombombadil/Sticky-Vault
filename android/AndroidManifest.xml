@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.tomtombombadil.stickyvault"
-    android:versionCode="16"
-    android:versionName="1.6">
+    android:versionCode="17"
+    android:versionName="1.7">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <!-- Only devices already paired in Android's settings: no scanning, no location, no internet. -->
@@ -27,6 +27,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".DetailsActivity" android:exported="false" />
+        <activity android:name=".AskActivity" android:exported="false" android:launchMode="singleTop"
+            android:excludeFromRecents="true" />
         <activity android:name=".ScanActivity" android:exported="false"
             android:screenOrientation="portrait" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name=".LinkService" android:exported="false"

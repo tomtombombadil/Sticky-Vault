@@ -137,12 +137,31 @@ static void unlock_task(void *arg)
 // needs to be very fast"). So only when it takes longer.
 #define BUSY_AFTER_MS 1500
 static lv_timer_t *s_busy_timer;
+static enum { PAGE_NONE, PAGE_BUSY, PAGE_TAP } s_busy_page;
+static int s_quiet;            // checks since the phone stopped asking
+static bool s_phone_cancel;
 
+static void cancel_phone(void)
+{
+    s_phone_cancel = true;
+    ble_keyboard_phone_cancel();
+}
+
+// Runs until the job is done: a phone may say only later that it asks its owner first.
 static void show_busy(lv_timer_t *t)
 {
-    (void)t;
-    s_busy_timer = NULL;  // it ran once: LVGL deletes it
     if (!s_job_running) return;
+    lv_timer_set_period(t, 500);
+    if (ble_keyboard_phone_asking()) {
+        s_quiet = 0;
+        if (s_busy_page == PAGE_TAP) return;
+        s_busy_page = PAGE_TAP;
+        ui_message_screen_show("Phone Key", "Tap Unlock on your phone.", "Cancel", cancel_phone);
+        return;
+    }
+    // Just answered: the vault is open before another page could be drawn.
+    if (s_busy_page == PAGE_BUSY || (s_busy_page == PAGE_TAP && ++s_quiet < 4)) return;
+    s_busy_page = PAGE_BUSY;
     ui_busy_screen_show("Sticky Vault", s_job.kind != JOB_PASSWORD && vault_phones(NULL) > 0 && !vault_is_unlocked()
                                             ? "Asking your phone and opening the vault..."
                                             : "Opening the vault...");
@@ -153,15 +172,17 @@ static void run_job(job_kind_t kind, const char *secret)
     if (s_job_running) return;  // the keypad is still up
     s_job.kind = kind;
     snprintf(s_job.secret, sizeof(s_job.secret), "%s", secret);
-    if (kind == JOB_PIN) {
-        s_busy_timer = lv_timer_create(show_busy, BUSY_AFTER_MS, NULL);
-        if (s_busy_timer != NULL) lv_timer_set_repeat_count(s_busy_timer, 1);
-    } else {
+    s_phone_cancel = false;
+    s_busy_page = kind == JOB_PIN ? PAGE_NONE : PAGE_BUSY;
+    if (kind != JOB_PASSWORD) s_busy_timer = lv_timer_create(show_busy, kind == JOB_PIN ? BUSY_AFTER_MS : 500, NULL);
+    if (kind != JOB_PIN) {
         ui_busy_screen_show("Sticky Vault", kind == JOB_PASSWORD ? "Opening the vault..." : "Asking your phone...");
     }
     s_job_running = true;
     if (xTaskCreate(unlock_task, "unlock", 16384, NULL, 2, NULL) != pdPASS) {
         s_job_running = false;
+        if (s_busy_timer != NULL) lv_timer_delete(s_busy_timer);
+        s_busy_timer = NULL;
         wipe(s_job.secret, sizeof(s_job.secret));
         ui_message_screen_show("Sticky Vault", "Not enough memory to open the vault.", "Try Again", app_start);
     }
@@ -280,11 +301,14 @@ static const char *phone_trouble(vault_pin_result_t r)
 {
     switch (r) {
     case VAULT_PIN_NO_PHONE:
+        if (s_busy_page == PAGE_TAP) return "Nobody tapped Unlock on your phone in time.";
         return "Your phone isn't answering. Is it here, with Bluetooth on and the Sticky Vault app running?";
     case VAULT_PIN_PHONE_NEW:
         return "The app on your phone doesn't have its key. That happens when it was installed again.";
     case VAULT_PIN_PHONE_APP:
         return "The app on your phone is too old for the Phone Key. Install the newest one.";
+    case VAULT_PIN_PHONE_NO:
+        return "Somebody tapped No on your phone.";
     default:
         return NULL;
     }
@@ -335,6 +359,11 @@ static void job_done(void)
     case VAULT_PIN_NO_PHONE:
     case VAULT_PIN_PHONE_NEW:
     case VAULT_PIN_PHONE_APP:
+    case VAULT_PIN_PHONE_NO:
+        if (s_phone_cancel) {
+            show_pin_entry(NULL);
+            break;
+        }
         ui_message_screen_show2("Phone Key", phone_trouble(s_job.pin_result), "Try Again", pin_again,
                                 "Master Password", use_password);
         break;
@@ -370,6 +399,7 @@ vault_phone_result_t app_phone_ask(const vault_phone_question_t *q, size_t n, bo
     case BLE_PHONE_OK: return VAULT_PHONE_OK;
     case BLE_PHONE_NO_KEY: return VAULT_PHONE_NO_KEY;
     case BLE_PHONE_OLD_APP: return VAULT_PHONE_OLD_APP;
+    case BLE_PHONE_SAID_NO: return VAULT_PHONE_SAID_NO;
     default: return VAULT_PHONE_ABSENT;
     }
 }
@@ -420,6 +450,10 @@ static void phone_job_done(void)
         restart_soon("Too many wrong PINs: the master password is needed.\n\nWiping the PIN and restarting...");
         break;
     default: {
+        if (s_phone_cancel) {
+            show_phone_key();
+            break;
+        }
         const char *why = phone_trouble(s_job.pin_result);
         char text[240];
         snprintf(text, sizeof text, "%s\n\nNothing was changed.", why != NULL ? why : "That didn't work.");
@@ -1163,7 +1197,10 @@ static void show_dev_mode(void)
 void app_lock(void)
 {
     s_lock_after = s_job_running;
-    if (s_job_running) return;
+    if (s_job_running) {
+        ble_keyboard_phone_cancel();  // it may wait for a tap on the phone
+        return;
+    }
     bsp_run_wipe_hooks();  // the vault, codes, PIN, generated password, waiting typing jobs...
     ble_keyboard_status_t bt;
     ble_keyboard_status(&bt);
@@ -1322,6 +1359,7 @@ static void show_home(void)
 
 void app_wipe(void)
 {
+    ble_keyboard_phone_cancel();  // a question that began with the first digit
     ui_lock();  // The 2FA page's timer reads the codes.
     free_codes();
     ui_unlock();

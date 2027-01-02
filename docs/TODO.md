@@ -1,17 +1,14 @@
 # What's left to do
 
-As of 2027-01-02, version 0.31.3. Most important first within each part.
+As of 2027-01-02, version 0.33.0. Most important first within each part.
 
 ## Security
 
-1. **The Phone Key's last gap.** A thief with the Sticky's copied memory who gets near the phone can make
-   it answer. Changing the question after every unlock doesn't stop that; asking on the phone ("Unlock?")
-   would, as a choice.
-2. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
+1. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
    Sticky. Written and tested on the computer (pull request 50). Setting it up writes one key into the
    chip for good; other firmware still works. Only with the owner's clear yes.
-3. **Signed updates from a file**, so the Sticky can check where an update comes from.
-4. **An outside look** at the security, before calling it ready for everyone.
+2. **Signed updates from a file**, so the Sticky can check where an update comes from.
+3. **An outside look** at the security, before calling it ready for everyone.
 
 ## Phone app
 

@@ -21,6 +21,12 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
                     v -> finish(), what.equals("result_added") ? null : v -> finish()));
             return;
         }
+        if (what.equals("ask")) {
+            AskActivity.demo = true;
+            startActivity(new android.content.Intent(this, AskActivity.class));
+            finish();
+            return;
+        }
         final HomeState s = new HomeState();
         s.on = !what.equals("off");
         s.live = true;
@@ -32,6 +38,7 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
         if (what.equals("locking")) s.locking = true;
         if (what.equals("scan")) s.scan = true;
         if (what.equals("failed")) s.notice = "Not locked: the connection to the Sticky broke.";
+        if (what.equals("asks")) s.ask = true;
         if (what.equals("lost")) s.key = HomeState.KEY_LOST;
         if (what.equals("away")) s.live = false;
         if (what.equals("pair")) {
@@ -53,6 +60,7 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
     @Override public void lock() {}
     @Override public void scan() {}
     @Override public void key() {}
+    @Override public void ask(boolean on) {}
     @Override public void power(boolean on) {}
     @Override public void fix(int problem) {}
     @Override public void help() {}

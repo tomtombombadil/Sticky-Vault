@@ -102,7 +102,7 @@ int ble_keyboard_phone_signal(void);
 // Phone Key (components/vault/pin_record.h). An id is a saved device's identity address:
 // its type, then the 6 bytes as in ble_keyboard_hosts().
 #define BLE_PHONES_MAX 4
-typedef enum { BLE_PHONE_OK, BLE_PHONE_ABSENT, BLE_PHONE_NO_KEY, BLE_PHONE_OLD_APP } ble_phone_result_t;
+typedef enum { BLE_PHONE_OK, BLE_PHONE_ABSENT, BLE_PHONE_NO_KEY, BLE_PHONE_OLD_APP, BLE_PHONE_SAID_NO } ble_phone_result_t;
 typedef struct {
     uint8_t id[7];
     uint8_t question[16];
@@ -125,9 +125,12 @@ void ble_keyboard_scan_result(uint8_t why);
 // The connected devices that run the app. Returns how many.
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7]);
 // Asks each its question, as soon as it is connected; the first answer counts (*which).
-// make: the phone may make its key now. Blocks up to timeout_ms; wipe the answer.
+// make: the phone may make its key now. Blocks up to timeout_ms; wipe the answer. If a phone asks its
+// owner first (a switch in the app), up to 45 s more: ble_keyboard_phone_asking() says so.
 ble_phone_result_t ble_keyboard_phone_ask(const ble_phone_question_t *q, size_t n, bool make, uint32_t timeout_ms,
                                           size_t *which, uint8_t answer[16]);
+bool ble_keyboard_phone_asking(void);
+void ble_keyboard_phone_cancel(void);  // The question that runs ends as if nobody answered.
 
 // The phone app's test: logs the numbers so far; forgets which devices run it.
 void ble_app_test_report(void);

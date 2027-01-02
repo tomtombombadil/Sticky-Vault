@@ -25,6 +25,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 import java.nio.charset.StandardCharsets;
@@ -78,6 +79,7 @@ public final class LinkService extends Service {
         s.locking = locking;
         s.notice = lockResult;
         s.key = keyState;
+        s.ask = asksFirst(c);
         s.scan = scanWanted();
         s.problem = allowed(c) ? problem : HomeState.NO_PERMISSION;
         return s;
@@ -135,12 +137,13 @@ public final class LinkService extends Service {
     private boolean up;     // Android told us the Sticky is connected
     private boolean ready;  // ...and the app can answer
     private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
-    private static final int KEY = 4, SCAN = 5, SCAN_LEFT = 6;
+    private static final int KEY = 4, SCAN = 5, SCAN_LEFT = 6, ASKING = 7;
     private byte[] scan;   // what is being sent; wiped after
     private int scanSent, scanPart;
     // The Phone Key's messages: see KEY_ASK in components/ble/ble_keyboard.c.
     private static final byte KEY_ASK = 0x20, KEY_ANSWER = 0x21, KEY_ASK_MAKE = 0x23, NO_KEY = 3;
-    private static final String DO_LOCK = "lock";
+    private static final byte KEY_OVER = 0x24, OWNER_ASKED = 6, OWNER_SAID_NO = 7;
+    private static final String DO_LOCK = "lock", DO_YES = "yes", DO_NO = "no";
     private int sending = ANSWERING;  // what the message on its way is
     private final BroadcastReceiver bluetoothChanged = new BroadcastReceiver() {
         @Override
@@ -177,6 +180,95 @@ public final class LinkService extends Service {
         c.getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("on", on).apply();
     }
 
+    // "Ask before unlocking" (UnlockAsk): off unless the owner turns it on.
+    private static final String ASKS = "unlock";  // the notification that pops up
+    private static final UnlockAsk ask = new UnlockAsk();
+    static Runnable askEnd;  // closes the page with the question
+
+    static boolean asksFirst(Context c) {
+        return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("ask", false);
+    }
+
+    static void setAsksFirst(Context c, boolean on) {
+        c.getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("ask", on).apply();
+    }
+
+    /** Can the question appear while the app is closed? */
+    static boolean canPopUp(Context c) {
+        final NotificationManager to = c.getSystemService(NotificationManager.class);
+        final NotificationChannel channel = to.getNotificationChannel(ASKS);
+        return to.areNotificationsEnabled() && (channel == null || channel.getImportance() >= NotificationManager.IMPORTANCE_HIGH);
+    }
+
+    static boolean askWaits() {
+        return ask.waits(SystemClock.elapsedRealtime());
+    }
+
+    /** The owner's tap. */
+    static void reply(boolean yes) {
+        if (running != null) running.replied(yes);
+    }
+
+    private void replied(boolean yes) {
+        final byte[] question = ask.yes(SystemClock.elapsedRealtime());
+        if (!yes) ask.forget();
+        hideAsk();
+        final BluetoothGattService service = ready && gatt != null ? gatt.getService(SERVICE) : null;
+        if (question == null || service == null) {
+            note("The Sticky stopped waiting for your tap");
+            Toast.makeText(this, "The Sticky stopped waiting. Type the PIN again.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final BluetoothGattCharacteristic back = service.getCharacteristic(ANSWER);
+        note(yes ? "You said yes: unlock" : "You said no: don't unlock");
+        if (yes) callback.half(gatt, back, question);
+        else callback.send(gatt, back, new byte[] {OWNER_SAID_NO}, ASKING, 0);
+    }
+
+    private final Runnable askLate = this::endAsk;
+
+    private void endAsk() {
+        ask.over();
+        hideAsk();
+    }
+
+    private void hideAsk() {
+        main.removeCallbacks(askLate);
+        getSystemService(NotificationManager.class).cancel(2);
+        if (askEnd != null) askEnd.run();
+    }
+
+    private void showAsk() {
+        note("The Sticky wants to unlock: asking you");
+        main.removeCallbacks(askLate);
+        main.postDelayed(askLate, UnlockAsk.LIMIT);
+        final Intent page = new Intent(this, AskActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (onChange != null) {  // the app is on the screen
+            startActivity(page);
+            return;
+        }
+        if (!canPopUp(this)) note("Android doesn't let the question pop up: see the app's notification settings");
+        final Notification.Builder builder = new Notification.Builder(this, ASKS)
+                .setSmallIcon(R.drawable.status)
+                .setContentTitle("Unlock your Sticky?")
+                .setContentText("Someone is using its keypad. Is that you?")
+                .setColor(getColor(R.color.act))
+                .setContentIntent(PendingIntent.getActivity(this, 2, page, PendingIntent.FLAG_IMMUTABLE))
+                .setLocalOnly(true)  // not from a watch
+                .setTimeoutAfter(UnlockAsk.LIMIT);
+        // Older Androids can't ask for the phone's own lock first. There the page is the way: it does.
+        if (Build.VERSION.SDK_INT >= 31) builder.addAction(action("Unlock", DO_YES, 3));
+        builder.addAction(action("No", DO_NO, 4));
+        getSystemService(NotificationManager.class).notify(2, builder.build());
+    }
+
+    private Notification.Action action(String name, String what, int id) {
+        final Notification.Action.Builder b = new Notification.Action.Builder(null, name, PendingIntent.getForegroundService(
+                this, id, new Intent(this, LinkService.class).setAction(what), PendingIntent.FLAG_IMMUTABLE));
+        if (Build.VERSION.SDK_INT >= 31 && what.equals(DO_YES)) b.setAuthenticationRequired(true);
+        return b.build();
+    }
+
     static void start(Context c) {
         c.startForegroundService(new Intent(c, LinkService.class));
     }
@@ -193,6 +285,8 @@ public final class LinkService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Connection to the Sticky", NotificationManager.IMPORTANCE_LOW));
         getSystemService(NotificationManager.class).deleteNotificationChannel("asks");  // left by app 1.5
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(ASKS, "Ask before unlocking", NotificationManager.IMPORTANCE_HIGH));
         final IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
@@ -209,6 +303,8 @@ public final class LinkService extends Service {
         if (gatt == null) connect(true);
         else checkSoon();
         if (intent != null && DO_LOCK.equals(intent.getAction())) lock();
+        if (intent != null && DO_YES.equals(intent.getAction())) replied(true);
+        if (intent != null && DO_NO.equals(intent.getAction())) replied(false);
         return START_STICKY;
     }
 
@@ -352,6 +448,8 @@ public final class LinkService extends Service {
         live = false;
         locking = false;
         scanWanted = false;
+        ask.forget();
+        hideAsk();
         endScan(null);
         sending = ANSWERING;
         main.removeCallbacks(check);
@@ -412,6 +510,8 @@ public final class LinkService extends Service {
                 ready = false;
                 live = false;
                 scanWanted = false;
+                ask.forget();
+                hideAsk();
                 if (scan != null) endScan("The connection to the Sticky was lost. Come closer and try again.");
                 if (sending == LOCK) tell("The connection broke. Look whether the Sticky locked.");
                 sending = ANSWERING;
@@ -487,9 +587,17 @@ public final class LinkService extends Service {
                 });
                 return;
             }
+            if (value.length == 2 && value[0] == KEY_OVER) {
+                main.post(() -> {
+                    if (g == gatt) endAsk();
+                });
+                return;
+            }
             final BluetoothGattCharacteristic back = c.getService().getCharacteristic(ANSWER);
             if (value.length == 17) {
-                if (value[0] == KEY_ASK || value[0] == KEY_ASK_MAKE) half(g, back, value);
+                if (value[0] != KEY_ASK && value[0] != KEY_ASK_MAKE) return;
+                if (asksFirst(LinkService.this)) first(g, back, value);
+                else half(g, back, value);
                 return;
             }
             main.post(() -> send(g, back, value, ANSWERING, 0));
@@ -520,6 +628,29 @@ public final class LinkService extends Service {
                     }
                     keyState = now;
                     changed();
+                });
+            }).start();
+        }
+
+        /** Asks the owner, unless there is no key to give. */
+        private void first(BluetoothGatt g, BluetoothGattCharacteristic back, byte[] question) {
+            new Thread(() -> {
+                boolean none;
+                try {
+                    none = !PhoneKey.exists();
+                } catch (Exception e) {
+                    none = false;
+                }
+                final boolean nothing = none;
+                main.post(() -> {
+                    if (g != gatt) return;
+                    final int what = nothing ? UnlockAsk.ANSWER : ask.asked(question, SystemClock.elapsedRealtime());
+                    if (what == UnlockAsk.ANSWER) {
+                        half(g, back, question);
+                        return;
+                    }
+                    send(g, back, new byte[] {OWNER_ASKED}, ASKING, 0);
+                    if (what == UnlockAsk.NEW) showAsk();
                 });
             }).start();
         }
@@ -619,6 +750,10 @@ public final class LinkService extends Service {
                 if (what == KEY) {
                     note(status == BluetoothGatt.GATT_SUCCESS ? "Gave the Sticky this phone's half of the key"
                             : "The Sticky didn't take the key (" + status + ")");
+                    return;
+                }
+                if (what == ASKING) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) note("The Sticky doesn't wait for your tap: it needs version 0.33.0");
                     return;
                 }
                 if (what == SCAN_LEFT) {

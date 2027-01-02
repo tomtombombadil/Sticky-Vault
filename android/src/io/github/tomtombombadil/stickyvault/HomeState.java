@@ -14,6 +14,7 @@ final class HomeState {
     boolean locking;     // asked to lock, no answer yet
     String notice = "";  // a lock that failed
     int key = UNKNOWN;
+    boolean ask;         // this phone asks its owner before it gives its half of the key
     boolean scan;        // the Sticky waits for a 2FA code
     int problem = FINE;
 }
