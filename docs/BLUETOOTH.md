@@ -320,7 +320,7 @@ code-checked, encrypted links only):
 | `13` + the result: `0` added, `1` already there, `2` a kind it can't use, `3` not saved | nothing |
 | `20` + 16 bytes: the Phone Key's question | `21` + 16 bytes, or `03` = I have no key |
 | `23` + 16 bytes: the same, and make the key if there is none | as above |
-| | `01`: the app listens now; `02`: lock the Sticky |
+| | `01`: the app listens now; `02`: lock the Sticky; `04`: the owner left the scan page, stop waiting for a code (refused unless one is wanted) |
 
 - An app before 0.5 sends a 17-byte question back as it came: "the app is too old".
 - Android uses the Sticky as a keyboard too and may connect without telling the app (within 60 ms):

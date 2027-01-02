@@ -1040,6 +1040,22 @@ static bool scan_part(uint16_t h, const uint8_t *p, size_t len)
     return ok;
 }
 
+// The owner tapped Done or Cancel in the app.
+static bool scan_left(uint16_t h)
+{
+    ble_scan_cb_t cb = NULL;
+    lock();
+    const link_t *l = find_link(h);
+    if (l != NULL && l->secure && l->app && s_scan.cb != NULL) {
+        cb = s_scan.cb;
+        s_scan.cb = NULL;
+        scan_clear();
+    }
+    unlock();
+    if (cb != NULL) cb(NULL);
+    return cb != NULL;
+}
+
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7])
 {
     int n = 0;
@@ -1162,6 +1178,7 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
         s_lock_cb();
         return 0;
     }
+    if (rc == 0 && len == 1 && got[0] == 4) return scan_left(h) ? 0 : BLE_ATT_ERR_UNLIKELY;
     if (rc == 0 && ((len == 1 && got[0] == 3) || len == KEY_LEN)) {
         const bool expected = key_message(h, got, len);
         memset(got, 0, sizeof got);

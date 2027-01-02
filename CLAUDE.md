@@ -205,6 +205,7 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   never a page in between (extras: a long press, or the Options key and then the code); after a scan straight back to the list; the Sticky AND the app
   both show success, or why it failed.
   After a refused code the Sticky keeps waiting; every other end goes through `scan_stop`, which tells the app (0.31.2: its card stayed).
+  Done or Cancel in the app ends it on the Sticky too, back to its list (0.31.3, app 1.2; Tom: no second tap on the Sticky).
 - **2FA page (v0.30, Tom 2027-01-01)**: for LOTS of codes, read from across the desk: no title bar, the site names big
   (40 / 34 / 28), codes smaller, 11 a page; top left on every page the device typed to, with the notes under it; one
   time bar; keys `<`, house, Add Code, A-Z, Options, `>`. Favorites first, then alphabetical; NVS `codes`/`fav` holds 8 bytes
