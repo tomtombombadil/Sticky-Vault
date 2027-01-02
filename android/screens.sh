@@ -43,7 +43,7 @@ tap() {  # again until the page is there
     [ -n "$AT" ] && break
     sleep 1
   done
-  [ -n "$AT" ] || { echo "not on the page: $1"; shot not-found; adb shell uiautomator dump /sdcard/u.xml; adb shell dumpsys activity activities | grep -i resumed; adb logcat -d | grep -iE "stickyvault|AndroidRuntime" | tail -40; exit 1; }
+  [ -n "$AT" ] || { echo "not on the page: $1"; shot not-found; adb shell dumpsys activity exit-info $ID | head -40; adb shell uiautomator dump /sdcard/u.xml; adb shell dumpsys activity activities | grep -i resumed; adb logcat -d | grep -iE "stickyvault|AndroidRuntime" | tail -40; exit 1; }
   set -- $AT
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
@@ -53,10 +53,11 @@ tap "Details"; shot real-details
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
 # Adding a security key: its PIN, then the first tap.
-adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+# Stop and start apart: with the service running, "start -S" killed the new one too.
+adb shell am force-stop $ID; sleep 3; adb shell am start -W -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
 for K in 7 0 5 1 Delete 2; do tap $K; done; shot key-pin
 tap Next; shot key-hold
-adb shell am start -W -S -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
+adb shell am force-stop $ID; sleep 3; adb shell am start -W -n $ID/.DemoActivity --es show key_add > /dev/null; sleep 2
 tap Letters; shot key-letters
 adb shell input keyevent KEYCODE_HOME; shot launcher
 adb logcat -d -b crash > "$OUT/crashes.txt"
