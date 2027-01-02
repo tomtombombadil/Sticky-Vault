@@ -16,7 +16,7 @@ for MODE in no yes; do
     adb shell am start -W -S -n $ID/.DemoActivity --es show $S > /dev/null; shot "$T-$S"
   done
 done
-for S in locking lost failed pair camera result_added result_failed; do
+for S in locking lost failed pair camera result_added result_failed tap key_add key_unlock key_failed; do
   adb shell am start -W -S -n $ID/.DemoActivity --es show $S > /dev/null; shot "dark-$S"
 done
 # The vault door moving, as a film.
@@ -44,8 +44,6 @@ tap() {
 tap "How it works"; shot real-help
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Details"; shot real-details
-tap "Security key test"; tap "7"; tap "0"; tap "5"; tap "Delete"; shot real-keytest
-adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Stay connected"; shot real-turn-off
 adb shell input keyevent KEYCODE_HOME; shot launcher

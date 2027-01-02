@@ -39,7 +39,7 @@ final class SecurityKey {
 
     /** The key said no. `code` is the one of CTAP 2. */
     static final class Refused extends IOException {
-        static final int PIN_WRONG = 0x31, PIN_BLOCKED = 0x32, PIN_PAUSED = 0x34, PIN_NEEDED = 0x36;
+        static final int NOT_HERE = 0x2E, PIN_WRONG = 0x31, PIN_BLOCKED = 0x32, PIN_PAUSED = 0x34, PIN_NEEDED = 0x36;
         private static final long serialVersionUID = 1;
         final int code;
 

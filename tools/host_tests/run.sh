@@ -66,6 +66,11 @@ cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$MBED/include" -I"$
    "$HERE/test_pin_record.c" "$V/pin_record.c" "$V/nvs_scrub.c" "$OUT/libmbedcrypto.a" -o "$OUT/test_pin_record"
 "$OUT/test_pin_record"
 
+# What the Sticky and the app say about a security key.
+cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$V/include" \
+   "$HERE/test_key_msg.c" "$V/key_msg.c" -o "$OUT/test_key_msg"
+"$OUT/test_key_msg"
+
 # Scanned 2FA codes that are not in the KeePass file yet.
 cc -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -DARGON2_NO_THREADS \
    -I"$MBED/include" -I"$L" -I"$V" -I"$V/include" -I"$A/include" -I"$A/src" \

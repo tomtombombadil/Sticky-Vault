@@ -73,7 +73,7 @@ public final class SecurityKeyTest {
             }
             check(m[0] == 2 && q.get(1L).equals(SecurityKey.SITE) && q.get(6L) == null, "ask without a PIN");
             if (!secretAtMake) return new byte[] {(byte) 0xFF};  // as the uTrust does
-            check(Arrays.equals((byte[]) ((Map<?, ?>) ((List<?>) q.get(3L)).get(0)).get("id"), id), "entry");
+            if (!Arrays.equals((byte[]) ((Map<?, ?>) ((List<?>) q.get(3L)).get(0)).get("id"), id)) return new byte[] {0x2E};
             final Map<?, ?> h = (Map<?, ?>) ((Map<?, ?>) q.get(4L)).get("hmac-secret"); final byte[] s = shared((Map<?, ?>) h.get(1L)), e = (byte[]) h.get(2L);
             check(Arrays.equals((byte[]) h.get(3L), mac(s, e, 16)), "salt auth");
             final byte[] salts = aes(Cipher.DECRYPT_MODE, s, e), o = new byte[64]; check(salts.length == 64, "two salts");
@@ -102,6 +102,19 @@ public final class SecurityKeyTest {
         check(f.pins == 1 && f.tries == 7 && new SecurityKey(f).pinTries() == 7, "one try only");
         f.pin = null; final SecurityKey k = new SecurityKey(f); check(!k.hasPin && k.hasSecret && k.make("").length == 64, "no PIN");
         try { new SecurityKey(a -> new byte[] {0x6A, (byte) 0x82}); check(false, "no key"); } catch (IOException e) { check(!(e instanceof SecurityKey.Refused), "other card"); }
+        // A key that isn't the one: said so, not an error.
+        final Fake other = new Fake(); other.secretAtMake = true;
+        try { new SecurityKey(other).ask(new byte[64], new byte[32], new byte[32]); check(false, "other key"); }
+        catch (SecurityKey.Refused e) { check(e.code == SecurityKey.Refused.NOT_HERE, "other key code"); }
+        // The Sticky's messages (components/vault/include/key_msg.h).
+        final byte[] ask = new byte[2 + 65 + 48 + 65 + 192]; for (int i = 2; i < ask.length; i++) ask[i] = (byte) i; ask[0] = 1; ask[1] = 2; ask[66] = 48; ask[179] = (byte) 192;
+        final KeyAsk u = new KeyAsk(ask); check(!u.add && u.keys.size() == 2 && u.keys.get(0).entry.length == 48 && u.keys.get(1).entry.length == 192
+                && u.keys.get(0).next[0] == 34 && u.keys.get(1).now[0] == 115, "unlock question");
+        final SecurityKey.Answer two = new SecurityKey.Answer(); two.first = new byte[32]; two.second = new byte[32]; two.first[0] = 7; two.second[31] = 9;
+        final byte[] back = u.unlock(1, two); check(back.length == 74 && back[0] == 1 && back[1] == 2 && back[8] == 9 && back[9] == 1 && back[10] == 7 && back[73] == 9, "unlock answer");
+        final KeyAsk ad = new KeyAsk(Arrays.copyOf(new byte[] {2, 5}, 65)); final byte[] made = ad.added(new byte[] {3, 4}, two);
+        check(ad.add && made.length == 76 && made[0] == 2 && made[1] == 5 && made[9] == 7 && made[72] == 9 && made[73] == 2 && made[75] == 4, "add");
+        for (int n = 0; n < ask.length; n++) { try { new KeyAsk(Arrays.copyOf(ask, n)); check(false, "cut " + n); } catch (IOException e) { /* right */ } }
         // Nonsense from a broken card must not crash the app: only IOException comes out.
         final Random r = new Random(1); int bad = 0;
         for (int i = 0; i < 200000; i++) { final byte[] b = new byte[r.nextInt(40)]; r.nextBytes(b); try { Cbor.decodeMap(b, 0); } catch (IOException e) { bad++; } }

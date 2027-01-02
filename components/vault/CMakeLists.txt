@@ -2,7 +2,7 @@
 # unlock, decrypted into PSRAM only while unlocked.
 # argon2/ = the Argon2 reference code (CC0 / Apache 2.0, P-H-C/phc-winner-argon2).
 idf_component_register(
-    SRCS "vault.c" "kdbx.c" "kp_db.c" "kp_totp.c" "inflate.c" "pin_record.c" "nvs_scrub.c" "code_box.c"
+    SRCS "vault.c" "kdbx.c" "kp_db.c" "kp_totp.c" "inflate.c" "pin_record.c" "key_msg.c" "nvs_scrub.c" "code_box.c"
          "argon2/src/argon2.c" "argon2/src/core.c" "argon2/src/encoding.c"
          "argon2/src/ref.c" "argon2/src/thread.c" "argon2/src/blake2/blake2b.c"
     INCLUDE_DIRS "include"

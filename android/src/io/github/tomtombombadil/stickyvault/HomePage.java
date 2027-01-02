@@ -27,8 +27,8 @@ final class HomePage extends LinearLayout {
 
     private final LinearLayout welcome, hero, trouble, scan, key, more;
     private final View dot;
-    private final TextView link, lockTitle, lockText, lockPill, notice, troubleTitle, troubleText, troubleButton, keyTitle, keyText;
-    private final ImageView offline, troubleIcon, keyIcon;
+    private final TextView link, lockTitle, lockText, lockPill, notice, troubleTitle, troubleText, troubleButton, keyTitle, keyText, scanTitle;
+    private final ImageView offline, troubleIcon, keyIcon, scanIcon;
     private final VaultView vault;
     private final Switch power;
     private HomeState now = new HomeState();
@@ -79,14 +79,16 @@ final class HomePage extends LinearLayout {
         welcome.addView(steps, Ui.at(c, Ui.FILL, Ui.WRAP, 0, 14));
         addView(welcome);
 
-        // Only while the Sticky waits for a code.
+        // Only while the Sticky waits for a code or a security key.
         scan = Ui.row(c);
         scan.setPadding(Ui.dp(c, 20), Ui.dp(c, 20), Ui.dp(c, 16), Ui.dp(c, 20));
         Ui.back(scan, c.getColor(R.color.act), 24);
-        scan.addView(Ui.icon(c, R.drawable.scan, Ui.WHITE), new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
+        scanIcon = Ui.icon(c, R.drawable.scan, Ui.WHITE);
+        scan.addView(scanIcon, new LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
         final LinearLayout words = Ui.column(c);
         words.setPadding(Ui.dp(c, 16), 0, 0, 0);
-        words.addView(Ui.text(c, "Scan the 2FA QR code", 20, Ui.WHITE, true));
+        scanTitle = Ui.text(c, "", 20, Ui.WHITE, true);
+        words.addView(scanTitle);
         words.addView(Ui.text(c, "Your Sticky is waiting for it", 15, 0xE6FFFFFF, false));
         scan.addView(words, new LayoutParams(0, Ui.WRAP, 1));
         scan.addView(Ui.icon(c, R.drawable.next, Ui.WHITE), new LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24)));
@@ -221,7 +223,9 @@ final class HomePage extends LinearLayout {
         seen(welcome, !s.on);
         seen(more, s.on);
         seen(key, s.on && s.problem == HomeState.FINE);
-        seen(scan, s.on && s.live && s.scan);
+        seen(scan, s.on && (s.tap || s.live && s.scan));
+        say(scanTitle, s.tap ? "Hold your security key here" : "Scan the 2FA QR code");
+        scanIcon.setImageResource(s.tap ? R.drawable.key : R.drawable.scan);
         seen(hero, s.on && s.problem == HomeState.FINE);
         seen(trouble, s.on && s.problem != HomeState.FINE);
         seen(notice, s.on && !s.notice.isEmpty());

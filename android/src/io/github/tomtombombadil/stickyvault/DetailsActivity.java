@@ -3,7 +3,6 @@ package io.github.tomtombombadil.stickyvault;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -42,8 +41,6 @@ public final class DetailsActivity extends Activity {
         events = card(page, 13, soft);
         events.setTypeface(Typeface.MONOSPACE);
         page.addView(Ui.button(this, "Copy", getColor(R.color.act), Ui.WHITE, this::copy), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 14));
-        page.addView(Ui.button(this, "Security key test", getColor(R.color.line), ink,
-                v -> startActivity(new Intent(this, KeyTestActivity.class))), Ui.at(this, Ui.FILL, Ui.WRAP, 0, 14));
         Ui.page(this, page);
     }
 

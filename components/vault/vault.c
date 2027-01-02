@@ -20,6 +20,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "nvs_scrub.h"
+#include "key_msg.h"
 #include "pin_record.h"
 #include "code_box.h"
 #include "kp_totp.h"
@@ -691,7 +692,7 @@ static vault_pin_result_t phone_result(vault_phone_result_t r)
 }
 
 // The phones' half of the key, from whichever of them answers first.
-static vault_pin_result_t ask_half(const pin_record_t *rec, uint8_t half[PHONE_HALF])
+static vault_pin_result_t ask_half(const pin_record_t *rec, uint8_t half[PHONE_HALF], uint32_t ms)
 {
     vault_phone_question_t q[PIN_PHONES];
     size_t slot[PIN_PHONES], n = 0, which = 0;
@@ -702,12 +703,78 @@ static vault_pin_result_t ask_half(const pin_record_t *rec, uint8_t half[PHONE_H
         slot[n++] = i;
     }
     uint8_t answer[PHONE_ANSWER];
-    const vault_phone_result_t r = s_ask != NULL && n > 0 ? s_ask(q, n, false, &which, answer) : VAULT_PHONE_ABSENT;
+    const vault_phone_result_t r = s_ask != NULL && n > 0 ? s_ask(q, n, false, ms, &which, answer) : VAULT_PHONE_ABSENT;
     vault_pin_result_t out = VAULT_PIN_OK;
     if (r != VAULT_PHONE_OK) out = phone_result(r);
     else if (which >= n || !phone_slot_open(&rec->phone[slot[which]], answer, half)) out = VAULT_PIN_PHONE_NEW;
     kdbx_wipe(answer, sizeof answer);
     return out;
+}
+
+static vault_key_ask_t s_ask_key;
+void vault_on_key_ask(vault_key_ask_t ask) { s_ask_key = ask; }
+
+static int keys_in(const pin_record_t *rec)
+{
+    int n = 0;
+    for (size_t i = 0; i < PIN_KEYS && rec->version == PIN_AND_KEY; i++) n += rec->key[i].used == 1;
+    return n;
+}
+
+// A phone that is a key answers in a moment, or after it connected (a wake-up). With a
+// security key to ask for instead, don't wait that long.
+static uint32_t phone_ms(const pin_record_t *rec) { return keys_in(rec) > 0 ? 4000 : 10000; }
+
+// The answer to a key's next question came with this one. open_record() uses it.
+static struct {
+    bool valid;
+    size_t slot;
+    uint8_t salt[KEY_SALT], answer[KEY_ANSWER];
+} s_next;
+
+_Static_assert(KEY_MSG_KEYS == PIN_KEYS && KEY_MSG_CRED_MAX == KEY_CRED_MAX, "the same limits");
+
+typedef struct {
+    key_question_t q[PIN_KEYS];
+    uint8_t msg[KEY_MSG_MAX], back[KEY_MSG_BACK_MAX], answer[2][KEY_ANSWER];
+} key_work_t;
+
+static void free_work(key_work_t *w)
+{
+    if (w != NULL) kdbx_wipe(w, sizeof *w);
+    free(w);
+}
+
+static vault_pin_result_t ask_keys(const pin_record_t *rec, uint8_t half[PHONE_HALF])
+{
+    key_work_t *w = calloc(1, sizeof *w);
+    size_t slot[PIN_KEYS], n = 0, which = 0;
+    if (w == NULL || s_ask_key == NULL) {
+        free(w);
+        return VAULT_PIN_NO_KEY;
+    }
+    for (size_t i = 0; i < PIN_KEYS; i++) {
+        if (rec->key[i].used != 1) continue;
+        memcpy(w->q[n].salt[0], rec->key[i].salt, KEY_SALT);
+        esp_fill_random(w->q[n].salt[1], KEY_SALT);
+        w->q[n].cred_len = rec->key[i].cred_len;
+        memcpy(w->q[n].cred, rec->key[i].cred, KEY_CRED_MAX);
+        slot[n++] = i;
+    }
+    const size_t len = key_msg_unlock(w->q, n, w->msg);
+    const size_t got = len > 0 ? s_ask_key(w->msg, len, false, w->back, sizeof w->back) : 0;
+    vault_pin_result_t r = VAULT_PIN_OK;
+    if (got == 0) r = VAULT_PIN_NO_KEY;
+    else if (!key_msg_unlock_answer(w->q, n, w->back, got, &which, w->answer) ||
+             !key_slot_open(&rec->key[slot[which]], w->answer[0], half)) r = VAULT_PIN_KEY_WRONG;
+    if (r == VAULT_PIN_OK) {
+        s_next.slot = slot[which];
+        memcpy(s_next.salt, w->q[which].salt[1], KEY_SALT);
+        memcpy(s_next.answer, w->answer[1], KEY_ANSWER);
+        s_next.valid = true;
+    }
+    free_work(w);
+    return r;
 }
 
 static void prepare_task(void *arg)
@@ -729,7 +796,7 @@ static void prepare_task(void *arg)
     pin_record_t rec;
     if (read_record(&rec) && pin_record_split(&rec)) {
         uint8_t half[PHONE_HALF] = {0};
-        const vault_pin_result_t r = ask_half(&rec, half);
+        const vault_pin_result_t r = ask_half(&rec, half, phone_ms(&rec));
         xSemaphoreTake(s_prep.mux, portMAX_DELAY);
         if (!s_prep.drop) {
             s_prep.asked = true;
@@ -793,17 +860,19 @@ static vault_pin_result_t get_half(const pin_record_t *rec, uint8_t half[PHONE_H
     kdbx_wipe(s_prep.half, sizeof s_prep.half);
     s_prep.asked = false;
     xSemaphoreGive(s_prep.mux);
-    return ready ? r : ask_half(rec, half);
+    const vault_pin_result_t phone = ready ? r : ask_half(rec, half, phone_ms(rec));
+    return phone != VAULT_PIN_OK && keys_in(rec) > 0 ? ask_keys(rec, half) : phone;
 }
 
 // Opens the PIN record: the phone first (without it no PIN is checked and no try
-// counted), then the PIN. On VAULT_PIN_OK rec, half (version 3) and secret are filled.
+// counted), then the PIN. On VAULT_PIN_OK rec, half (versions 3 and 4) and secret are filled.
 static vault_pin_result_t open_record(const char *pin, pin_record_t *rec, uint8_t half[PHONE_HALF],
                                       uint8_t secret[PIN_SECRET], int *tries_left)
 {
     *tries_left = 0;
     memset(half, 0, PHONE_HALF);
     memset(secret, 0, PIN_SECRET);
+    kdbx_wipe(&s_next, sizeof s_next);
     if (!read_record(rec)) return VAULT_PIN_ERASED;
     const bool phone = pin_record_split(rec);
     if (phone) {
@@ -813,6 +882,7 @@ static vault_pin_result_t open_record(const char *pin, pin_record_t *rec, uint8_
     nvs_handle_t nvs;
     if (nvs_open(NVS_NS, NVS_READWRITE, &nvs) != ESP_OK) {
         kdbx_wipe(half, PHONE_HALF);
+        kdbx_wipe(&s_next, sizeof s_next);
         return VAULT_PIN_ERASED;
     }
     // Count the try before checking it, so pulling the power mid-check
@@ -823,6 +893,13 @@ static vault_pin_result_t open_record(const char *pin, pin_record_t *rec, uint8_
     const bool ok = device_key(nvs, dev) == ESP_OK && pin_record_open(rec, dev, pin, phone ? half : NULL, secret);
     kdbx_wipe(dev, sizeof dev);
     if (ok) set_fails(nvs, 0);
+    if (ok && s_next.valid) {  // what passed this answer on can't open the Sticky with it again
+        if (!key_slot_next(&rec->key[s_next.slot], s_next.salt, s_next.answer, half, esp_fill_random) ||
+            nvs_set_blob(nvs, KEY_RECORD, rec, pin_record_size(rec)) != ESP_OK || nvs_commit(nvs) != ESP_OK) {
+            ESP_LOGW(TAG, "security key: the next question was not stored");
+        }
+    }
+    kdbx_wipe(&s_next, sizeof s_next);
     nvs_close(nvs);
     if (ok) return VAULT_PIN_OK;
     kdbx_wipe(half, PHONE_HALF);
@@ -837,15 +914,56 @@ static vault_pin_result_t open_record(const char *pin, pin_record_t *rec, uint8_
 
 int vault_phones(uint8_t id[VAULT_PHONES_MAX][7])
 {
-    pin_record_t rec;
+    pin_record_t *rec = malloc(sizeof *rec);  // too big for the stack of some who ask
     int n = 0;
-    if (!read_record(&rec) || !pin_record_split(&rec)) return 0;
-    for (size_t i = 0; i < PIN_PHONES; i++) {
-        if (rec.phone[i].used != 1) continue;
-        if (id != NULL) memcpy(id[n], rec.phone[i].id, PHONE_ID);
-        n++;
+    if (rec != NULL && read_record(rec) && pin_record_split(rec)) {
+        for (size_t i = 0; i < PIN_PHONES; i++) {
+            if (rec->phone[i].used != 1) continue;
+            if (id != NULL) memcpy(id[n], rec->phone[i].id, PHONE_ID);
+            n++;
+        }
     }
+    free(rec);
     return n;
+}
+
+int vault_keys(void)
+{
+    pin_record_t *rec = malloc(sizeof *rec);
+    const int n = rec != NULL && read_record(rec) ? keys_in(rec) : 0;
+    free(rec);
+    return n;
+}
+
+vault_pin_result_t vault_key_add(const char *pin, int *tries_left)
+{
+    pin_record_t rec;
+    uint8_t half[PHONE_HALF], secret[PIN_SECRET];
+    key_work_t *w = calloc(1, sizeof *w);
+    vault_pin_result_t r = w == NULL || s_ask_key == NULL ? VAULT_PIN_FAILED : open_record(pin, &rec, half, secret, tries_left);
+    if (r == VAULT_PIN_OK) {
+        if (!pin_record_split(&rec)) {
+            memset(rec.phone, 0, sizeof rec.phone);
+            memset(rec.key, 0, sizeof rec.key);
+            esp_fill_random(half, sizeof half);
+        }
+        key_slot_t *slot = NULL;
+        for (size_t i = 0; i < PIN_KEYS && slot == NULL; i++) {
+            if (rec.key[i].used != 1) slot = &rec.key[i];
+        }
+        esp_fill_random(w->q[0].salt, sizeof w->q[0].salt);
+        const size_t got = slot == NULL ? 0 : s_ask_key(w->msg, key_msg_add(&w->q[0], w->msg), true, w->back, sizeof w->back);
+        if (slot == NULL) r = VAULT_PIN_FAILED;
+        else if (got == 0) r = VAULT_PIN_NO_KEY;
+        else if (!key_msg_add_answer(&w->q[0], w->back, got, w->answer) ||
+                 !key_slot_seal(slot, w->q[0].cred, w->q[0].cred_len, w->q[0].salt[0], w->answer[0], half, esp_fill_random) ||
+                 store_record(&rec, pin, half, secret) != ESP_OK) r = VAULT_PIN_FAILED;
+    }
+    kdbx_wipe(half, sizeof half);
+    kdbx_wipe(secret, sizeof secret);
+    free_work(w);
+    if (r == VAULT_PIN_OK) ESP_LOGI(TAG, "a security key was added");
+    return r;
 }
 
 vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tries_left)
@@ -857,6 +975,7 @@ vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tr
     if (r == VAULT_PIN_OK) {
         if (!pin_record_split(&rec)) {
             memset(rec.phone, 0, sizeof rec.phone);
+            memset(rec.key, 0, sizeof rec.key);
             esp_fill_random(half, sizeof half);
         }
         for (size_t i = 0; i < PIN_PHONES; i++) {
@@ -876,7 +995,7 @@ vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tr
         // Twice, the second time as an unlock does it: it has to say the same again.
         for (int i = 0; i < 2 && r == VAULT_PIN_OK; i++) {
             size_t which;
-            const vault_phone_result_t a = s_ask != NULL ? s_ask(&q, 1, i == 0, &which, answer[i]) : VAULT_PHONE_ABSENT;
+            const vault_phone_result_t a = s_ask != NULL ? s_ask(&q, 1, i == 0, 10000, &which, answer[i]) : VAULT_PHONE_ABSENT;
             if (a != VAULT_PHONE_OK) r = phone_result(a);
         }
         if (r == VAULT_PIN_OK && memcmp(answer[0], answer[1], PHONE_ANSWER) != 0) r = VAULT_PIN_FAILED;

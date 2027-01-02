@@ -62,9 +62,9 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             + "battery is empty or you uninstall this app.\n\n"
             + "On the Sticky:\n"
             + "1. Unlock it and tap Lock Settings.\n"
-            + "2. Tap Unlock with, then Add Phone.\n"
+            + "2. Tap Unlock with, then Add a Phone or Tablet.\n"
             + "3. Enter your PIN. The Sticky restarts, and the key here turns green.\n\n"
-            + "If another device is a key already, tap Add Another Phone or Tablet and keep that device nearby.";
+            + "If another device or a security key is set up already, keep it at hand.";
 
     private static final String HELP =
             "Lock\nRed means the Sticky is open: tap to lock it. The app can't unlock it. The notification has a lock "
@@ -73,6 +73,8 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             + "Lock when phone.\n\n"
             + "Phone key\nYour PIN then works only with this phone nearby. The key is made in this phone's secure hardware "
             + "and never leaves it.\n\n"
+            + "Security keys\nA YubiKey or another FIDO2 key can do the same, held to this phone after you typed your PIN on "
+            + "the Sticky. Add it on the Sticky: Lock Settings, Unlock with. Any phone with this app can pass it on.\n\n"
             + "2FA codes\nOn the Sticky, tap 2FA Codes, then Add Code. A blue button appears here. The code goes to the "
             + "Sticky and isn't kept on this phone.\n\n"
             + "Your passwords never come to this phone, and the app has no access to the internet.";
@@ -99,7 +101,7 @@ public final class MainActivity extends Activity implements HomePage.Actions {
 
     @Override
     public void scan() {
-        startActivity(new Intent(this, ScanActivity.class));
+        startActivity(new Intent(this, LinkService.keyAsk != null ? KeyActivity.class : ScanActivity.class));
     }
 
     @Override

@@ -292,7 +292,7 @@ static void pick_edit(size_t what)
                  HOST_NAME_MAX);
         ui_text_entry_show("Name This Device", prompt, false, rename_done, show_again);
     } else if (is_phone_key(s_edit_addr)) {
-        ui_message_screen_show("Phone Key", "This device is half of the key to your vault.\n\nFirst turn the Phone Key off: "
+        ui_message_screen_show("Phone Key", "This device is half of the key to your vault.\n\nFirst choose PIN Only: "
                                "Home, Lock Settings, Unlock With.", "Back", show_again);
     } else {
         ble_keyboard_forget(i);

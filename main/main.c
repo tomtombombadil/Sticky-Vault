@@ -120,6 +120,7 @@ void app_main(void)
         ESP_LOGE(TAG, "vault storage (NVS) did not start");
     }
     vault_on_phone_ask(app_phone_ask);
+    vault_on_key_ask(app_key_ask);
     dev_mode_init();
     console_start();
     bsp_register_wipe_hook(app_wipe);

@@ -79,6 +79,7 @@ public final class LinkService extends Service {
         s.notice = lockResult;
         s.key = keyState;
         s.scan = scanWanted();
+        s.tap = keyAsk != null;
         s.problem = allowed(c) ? problem : HomeState.NO_PERMISSION;
         return s;
     }
@@ -112,6 +113,88 @@ public final class LinkService extends Service {
         running.callback.send(running.gatt, service.getCharacteristic(ANSWER), new byte[] {4}, SCAN_LEFT, 0);
     }
 
+    // A security key: see RELAY_PART in components/ble/ble_keyboard.c.
+    private static final byte RELAY_PART = 0x40, RELAY_BACK = 0x41, RELAY_OVER = 0x14;
+    static final int KEY_OVER = 0, KEY_WORKED = 1, KEY_FAILED = 2;
+    private static final String ASKS = "asks";  // the notification that pops up
+    static KeyAsk keyAsk;                       // the Sticky waits for a security key
+    private byte[] asking;                      // the question, while it comes in
+    private int asked;
+
+    /** Told once how it ended. Set by the security key page while it is open. */
+    interface KeyEnd {
+        void ended(int how, String problem);
+    }
+
+    static KeyEnd keyEnd;
+
+    static void sendKey(byte[] answer) {
+        if (running == null || keyAsk == null || running.gatt == null || !running.ready || running.scan != null) {
+            if (keyEnd != null) keyEnd.ended(KEY_OVER, null);
+            return;
+        }
+        running.scan = answer.clone();
+        running.scanKind = RELAY_BACK;
+        running.scanSent = 0;
+        running.nextScanPart();
+    }
+
+    /** The owner tapped Cancel: the Sticky stops waiting. */
+    static void leaveKey() {
+        if (running == null || keyAsk == null) return;
+        running.keyOver(KEY_OVER, null);
+        final BluetoothGattService service = running.ready && running.gatt != null ? running.gatt.getService(SERVICE) : null;
+        if (service != null) running.callback.send(running.gatt, service.getCharacteristic(ANSWER), new byte[] {5}, SCAN_LEFT, 0);
+    }
+
+    private void keyPart(byte[] p) {
+        final int at = p[1] & 0xFF | (p[2] & 0xFF) << 8, total = p[3] & 0xFF | (p[4] & 0xFF) << 8, n = p.length - 5;
+        if (at == 0) {
+            asking = new byte[Math.min(total, 2048)];
+            asked = 0;
+        }
+        if (asking == null || total != asking.length || at != asked || n > total - at) {
+            asking = null;
+            return;
+        }
+        System.arraycopy(p, 5, asking, at, n);
+        asked += n;
+        if (asked < total) return;
+        try {
+            keyAsk = new KeyAsk(asking);
+        } catch (java.io.IOException e) {
+            note("The Sticky's question for a security key: " + e.getMessage());
+            return;
+        } finally {
+            asking = null;
+        }
+        note(keyAsk.add ? "The Sticky wants to add a security key" : "The Sticky asks for a security key");
+        final Intent page = new Intent(this, KeyActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (onChange != null) startActivity(page);  // the app is on the screen
+        else {
+            getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, ASKS)
+                    .setSmallIcon(R.drawable.status)
+                    .setContentTitle(keyAsk.add ? "Add your security key" : "Unlock with your security key")
+                    .setContentText("Tap here, then hold the key to the phone")
+                    .setColor(getColor(R.color.act))
+                    .setContentIntent(PendingIntent.getActivity(this, 2, page, PendingIntent.FLAG_IMMUTABLE))
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(keyAsk.add ? 180000 : 60000)
+                    .build());
+        }
+        changed();
+    }
+
+    private void keyOver(int how, String problem) {
+        if (keyAsk == null) return;
+        keyAsk = null;
+        getSystemService(NotificationManager.class).cancel(2);
+        note(problem != null ? problem : how == KEY_WORKED ? "The security key worked" : how == KEY_FAILED
+                ? "The Sticky didn't take the security key" : "The Sticky no longer waits for a security key");
+        if (keyEnd != null) keyEnd.ended(how, problem);
+        changed();
+    }
+
     private void scanEnded(boolean added, String text) {
         note(text);
         if (scanEnd != null) scanEnd.ended(added, text);
@@ -136,7 +219,8 @@ public final class LinkService extends Service {
     private boolean ready;  // ...and the app can answer
     private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
     private static final int KEY = 4, SCAN = 5, SCAN_LEFT = 6;
-    private byte[] scan;   // what is being sent; wiped after
+    private byte[] scan;   // what is being sent, a code or a security key's answer; wiped after
+    private byte scanKind;
     private int scanSent, scanPart;
     // The Phone Key's messages: see KEY_ASK in components/ble/ble_keyboard.c.
     private static final byte KEY_ASK = 0x20, KEY_ANSWER = 0x21, KEY_ASK_MAKE = 0x23, NO_KEY = 3;
@@ -192,6 +276,8 @@ public final class LinkService extends Service {
         running = this;
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Connection to the Sticky", NotificationManager.IMPORTANCE_LOW));
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(ASKS, "When the Sticky asks for a security key", NotificationManager.IMPORTANCE_HIGH));
         final IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
         filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
@@ -235,6 +321,7 @@ public final class LinkService extends Service {
         else if (bytes.length > 511) scanEnded(false, "That code is too long for the Sticky.");
         else {
             scan = bytes;
+            scanKind = SCAN_PART;
             scanSent = 0;
             nextScanPart();
         }
@@ -251,7 +338,7 @@ public final class LinkService extends Service {
         scanPart = Math.min(15, scan.length - scanSent);
         if (scanPart == 11 || scanPart == 12) scanPart = 10;
         final byte[] part = new byte[5 + scanPart];
-        part[0] = SCAN_PART;
+        part[0] = scanKind;
         part[1] = (byte) scanSent;
         part[2] = (byte) (scanSent >> 8);
         part[3] = (byte) scan.length;
@@ -263,7 +350,9 @@ public final class LinkService extends Service {
     private void endScan(String problem) {
         if (scan != null) Arrays.fill(scan, (byte) 0);
         scan = null;
-        if (problem != null) scanEnded(false, problem);
+        if (problem == null) return;
+        if (scanKind == RELAY_BACK) keyOver(KEY_OVER, problem);
+        else scanEnded(false, problem);
     }
 
     /** Also over whatever the phone shows: the notification's button has no page of its own. */
@@ -352,6 +441,7 @@ public final class LinkService extends Service {
         locking = false;
         scanWanted = false;
         endScan(null);
+        keyOver(KEY_OVER, "The connection to the Sticky was lost.");
         sending = ANSWERING;
         main.removeCallbacks(check);
     }
@@ -412,6 +502,7 @@ public final class LinkService extends Service {
                 live = false;
                 scanWanted = false;
                 if (scan != null) endScan("The connection to the Sticky was lost. Come closer and try again.");
+                keyOver(KEY_OVER, "The connection to the Sticky was lost.");
                 if (sending == LOCK) tell("The connection broke. Look whether the Sticky locked.");
                 sending = ANSWERING;
                 say("Waiting for the Sticky");
@@ -459,6 +550,18 @@ public final class LinkService extends Service {
 
         private void answer(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value) {
             if (!ASK.equals(c.getUuid())) return;
+            if (value.length > 5 && value.length != 16 && value[0] == RELAY_PART) {
+                main.post(() -> {
+                    if (g == gatt) keyPart(value);
+                });
+                return;
+            }
+            if (value.length == 2 && value[0] == RELAY_OVER) {
+                main.post(() -> {
+                    if (g == gatt) keyOver(value[1], null);
+                });
+                return;
+            }
             if (value.length == 2 && value[0] == STATUS) {
                 main.post(() -> status(g, value[1] == 1 ? LOCKED : UNLOCKED));
                 return;
@@ -590,7 +693,7 @@ public final class LinkService extends Service {
             }
             if (tries < 100) main.postDelayed(() -> send(g, to, value, what, tries + 1), 20);
             else if (what == LOCK) tell("Not locked: Android didn't send it. Try again.");
-            else if (what == SCAN) endScan("Android did not send the code. Try again.");
+            else if (what == SCAN) endScan("Android did not send it. Try again.");
             else note("Android did not send the answer");
         }
 
@@ -607,7 +710,8 @@ public final class LinkService extends Service {
                 if (what == SCAN) {
                     if (scan == null) return;
                     if (status != BluetoothGatt.GATT_SUCCESS) {
-                        endScan("The Sticky stopped waiting for a code. Tap Add Code on it and try again.");
+                        endScan(scanKind == RELAY_BACK ? "The Sticky stopped waiting."
+                                : "The Sticky stopped waiting for a code. Tap Add Code on it and try again.");
                         return;
                     }
                     scanSent += scanPart;

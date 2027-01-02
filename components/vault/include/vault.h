@@ -47,7 +47,9 @@ typedef enum {
     VAULT_PIN_NO_PHONE,   // No answer from the phone.
     VAULT_PIN_PHONE_NEW,  // The phone lost its key (the app was installed again).
     VAULT_PIN_PHONE_APP,  // The app on the phone is too old.
-    VAULT_PIN_FAILED,     // vault_phone_*: not done, nothing changed.
+    VAULT_PIN_NO_KEY,     // No security key answered (nor a phone, if one is a key too).
+    VAULT_PIN_KEY_WRONG,  // Something answered, but not a key that was added.
+    VAULT_PIN_FAILED,     // vault_phone_*, vault_key_add: not done, nothing changed.
 } vault_pin_result_t;
 
 // Once at start (after bsp_init): NVS, the wipe hook.
@@ -101,15 +103,26 @@ typedef struct {
     uint8_t question[16];
 } vault_phone_question_t;
 // Asks all of them at once; the first answer counts (*which). make: the phone may make
-// its key now. Blocks until answered or too late.
-typedef vault_phone_result_t (*vault_phone_ask_t)(const vault_phone_question_t *q, size_t n, bool make, size_t *which,
-                                                  uint8_t answer[16]);
+// its key now. Blocks until answered, `ms` at most.
+typedef vault_phone_result_t (*vault_phone_ask_t)(const vault_phone_question_t *q, size_t n, bool make, uint32_t ms,
+                                                  size_t *which, uint8_t answer[16]);
 void vault_on_phone_ask(vault_phone_ask_t ask);
 
 int vault_phones(uint8_t id[VAULT_PHONES_MAX][7]);  // How many are a key (id may be NULL).
 // Both need the PIN and, when it is on already, a phone that is a key.
 vault_pin_result_t vault_phone_add(const char *pin, const uint8_t id[7], int *tries_left);
 vault_pin_result_t vault_phone_off(const char *pin, int *tries_left);
+
+// Security keys (YubiKey...), held to any phone that runs the app: the other way to the same
+// half. Asked for only once the PIN is typed, and when no phone answered that is a key.
+// Passes `msg` (key_msg.h) on and waits; returns the answer's length, 0 = none. `add`: to add a key.
+typedef size_t (*vault_key_ask_t)(const uint8_t *msg, size_t len, bool add, uint8_t *answer, size_t max);
+void vault_on_key_ask(vault_key_ask_t ask);
+#define VAULT_KEYS_MAX 4
+int vault_keys(void);  // How many were added.
+// As vault_phone_add(): restart after it. vault_phone_off() drops phones and keys.
+vault_pin_result_t vault_key_add(const char *pin, int *tries_left);
+
 // Opened with the master password, but the PIN and phones stay as they are.
 void vault_keep_pin(void);
 // True once after it went off by itself (wrong PINs, a changed master password).

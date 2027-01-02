@@ -21,6 +21,20 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
                     v -> finish(), what.equals("result_added") ? null : v -> finish()));
             return;
         }
+        if (what.startsWith("key_")) {
+            final byte[] add = new byte[65], unlock = new byte[2 + 65 + 64];
+            add[0] = 2;
+            unlock[0] = unlock[1] = 1;
+            unlock[66] = 64;
+            try {
+                LinkService.keyAsk = new KeyAsk(what.equals("key_add") ? add : unlock);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException(e);
+            }
+            startActivity(new android.content.Intent(this, KeyActivity.class));
+            if (what.equals("key_failed")) getWindow().getDecorView().postDelayed(() -> LinkService.keyEnd.ended(LinkService.KEY_FAILED, null), 1000);
+            return;
+        }
         final HomeState s = new HomeState();
         s.on = !what.equals("off");
         s.live = true;
@@ -31,6 +45,7 @@ public final class DemoActivity extends Activity implements HomePage.Actions {
         if (what.equals("unlocked")) s.key = HomeState.NOT_A_KEY;
         if (what.equals("locking")) s.locking = true;
         if (what.equals("scan")) s.scan = true;
+        if (what.equals("tap")) s.tap = true;
         if (what.equals("failed")) s.notice = "Not locked: the connection to the Sticky broke.";
         if (what.equals("lost")) s.key = HomeState.KEY_LOST;
         if (what.equals("away")) s.live = false;

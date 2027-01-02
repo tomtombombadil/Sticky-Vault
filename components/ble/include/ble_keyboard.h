@@ -129,6 +129,14 @@ int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7]);
 ble_phone_result_t ble_keyboard_phone_ask(const ble_phone_question_t *q, size_t n, bool make, uint32_t timeout_ms,
                                           size_t *which, uint8_t answer[16]);
 
+// A security key held to the phone: passes `ask` (components/vault/include/key_msg.h, not secret) to every
+// connected device with the app, also one that connects meanwhile, and waits for one answer. Returns its
+// length; 0 = none in `ms`, *stop became true, or the owner tapped Cancel in the app. Wipe the answer.
+#define BLE_RELAY_MAX 320  // the longest answer
+size_t ble_keyboard_relay(const uint8_t *ask, size_t len, uint32_t ms, const volatile bool *stop, uint8_t *answer, size_t max);
+// Then tell the app how it ended: 0 = nobody waits any more, 1 = it worked, 2 = it didn't.
+void ble_keyboard_relay_over(uint8_t how);
+
 // The phone app's test: logs the numbers so far; forgets which devices run it.
 void ble_app_test_report(void);
 void ble_app_test_reset(void);

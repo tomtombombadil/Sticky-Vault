@@ -15,5 +15,6 @@ final class HomeState {
     String notice = "";  // a lock that failed
     int key = UNKNOWN;
     boolean scan;        // the Sticky waits for a 2FA code
+    boolean tap;         // the Sticky waits for a security key
     int problem = FINE;
 }

@@ -1056,6 +1056,124 @@ static bool scan_left(uint16_t h)
     return cb != NULL;
 }
 
+// A security key's question and answer, in parts like a scanned code: what, offset (2), total (2),
+// bytes. Never 16 bytes long (that is "are you there?"), nor 17 on the way back. 0x14: it is over.
+// The one byte 5 from the app: the owner tapped Cancel.
+#define RELAY_PART 0x40
+#define RELAY_BACK 0x41
+#define RELAY_OVER 0x14
+static struct {
+    bool open, left;
+    uint16_t h;  // who answers
+    size_t got, total;
+    uint8_t data[BLE_RELAY_MAX];
+} s_relay;
+
+static void relay_clear(bool open)  // under lock()
+{
+    mbedtls_platform_zeroize(&s_relay, sizeof s_relay);
+    s_relay.h = BLE_HS_CONN_HANDLE_NONE;
+    s_relay.open = open;
+}
+
+static bool relay_send(uint16_t h, const uint8_t *data, size_t len)
+{
+    const size_t mtu = ble_att_mtu(h), room = mtu <= 23 ? 15 : (mtu > 203 ? 200 : mtu - 3) - SCAN_HEAD;
+    uint8_t part[200];
+    for (size_t at = 0, n; at < len; at += n) {
+        n = len - at < room ? len - at : room;
+        if (n == 11) n = 10;
+        part[0] = RELAY_PART;
+        part[1] = (uint8_t)at;
+        part[2] = (uint8_t)(at >> 8);
+        part[3] = (uint8_t)len;
+        part[4] = (uint8_t)(len >> 8);
+        memcpy(part + SCAN_HEAD, data + at, n);
+        for (int tries = 0;; tries++) {  // the queue is short: it empties at every connection interval
+            struct os_mbuf *om = ble_hs_mbuf_from_flat(part, SCAN_HEAD + n);
+            const int rc = om != NULL ? ble_gatts_notify_custom(h, s_ask_handle, om) : BLE_HS_ENOMEM;
+            if (rc == 0) break;
+            if (rc != BLE_HS_ENOMEM || tries >= 100) return false;
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return true;
+}
+
+static bool relay_part(uint16_t h, const uint8_t *p, size_t len)
+{
+    const size_t at = p[1] | (size_t)p[2] << 8, total = p[3] | (size_t)p[4] << 8, n = len - SCAN_HEAD;
+    lock();
+    const link_t *l = find_link(h);
+    bool ok = s_relay.open && l != NULL && l->secure && l->app && total > 0 && total <= sizeof s_relay.data &&
+              (s_relay.total == 0 || s_relay.got < s_relay.total);  // one answer
+    if (ok && at == 0) {
+        relay_clear(true);
+        s_relay.h = h;
+        s_relay.total = total;
+    }
+    ok = ok && s_relay.h == h && s_relay.total == total && at == s_relay.got && n <= total - at;
+    if (ok) {
+        memcpy(s_relay.data + at, p + SCAN_HEAD, n);
+        s_relay.got += n;
+    }
+    unlock();
+    return ok;
+}
+
+static bool relay_left(uint16_t h)
+{
+    lock();
+    const link_t *l = find_link(h);
+    const bool ok = s_relay.open && l != NULL && l->secure && l->app;
+    if (ok) s_relay.left = true;
+    unlock();
+    return ok;
+}
+
+size_t ble_keyboard_relay(const uint8_t *ask, size_t len, uint32_t ms, const volatile bool *stop, uint8_t *answer, size_t max)
+{
+    const int64_t start = esp_timer_get_time();
+    uint16_t told[LINKS_MAX];
+    for (int i = 0; i < LINKS_MAX; i++) told[i] = BLE_HS_CONN_HANDLE_NONE;
+    if (s_mux == NULL) return 0;
+    lock();
+    relay_clear(true);
+    unlock();
+    size_t got = 0;
+    while (!*stop && esp_timer_get_time() - start < ms * 1000LL) {
+        uint16_t to[LINKS_MAX];
+        int n = 0;
+        lock();
+        if (s_relay.total > 0 && s_relay.got == s_relay.total && s_relay.total <= max) {
+            got = s_relay.total;
+            memcpy(answer, s_relay.data, got);
+        }
+        const bool left = s_relay.left;
+        for (int i = 0; i < LINKS_MAX; i++) {
+            const bool app = s_link[i].h != BLE_HS_CONN_HANDLE_NONE && s_link[i].secure && s_link[i].app;
+            if (app && told[i] != s_link[i].h) to[n++] = s_link[i].h;
+            told[i] = app ? s_link[i].h : BLE_HS_CONN_HANDLE_NONE;
+        }
+        unlock();
+        if (got > 0 || left) break;
+        for (int i = 0; i < n; i++) {
+            if (!relay_send(to[i], ask, len)) ESP_LOGW(TAG, "link %u: the security key's question was not sent", (unsigned)to[i]);
+        }
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    lock();
+    relay_clear(false);
+    unlock();
+    if (got == 0) ble_keyboard_relay_over(0);
+    ESP_LOGI(TAG, "security key: %s after %u ms", got > 0 ? "answered" : "no answer",
+             (unsigned)((esp_timer_get_time() - start) / 1000));
+    return got;
+}
+
+void ble_keyboard_relay_over(uint8_t how) { tell_apps(RELAY_OVER, how); }
+
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7])
 {
     int n = 0;
@@ -1158,8 +1276,8 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
     if (len > SCAN_HEAD && len <= 256 && len != sizeof s_pt.ask && len != KEY_LEN) {
         uint8_t part[256];
         uint16_t n = 0;
-        const bool ok = ble_hs_mbuf_to_flat(ctxt->om, part, sizeof part, &n) == 0 && part[0] == SCAN_PART &&
-                        scan_part(h, part, n);
+        const bool ok = ble_hs_mbuf_to_flat(ctxt->om, part, sizeof part, &n) == 0 &&
+                        (part[0] == SCAN_PART ? scan_part(h, part, n) : part[0] == RELAY_BACK && relay_part(h, part, n));
         mbedtls_platform_zeroize(part, sizeof part);
         return ok ? 0 : BLE_ATT_ERR_UNLIKELY;
     }
@@ -1179,6 +1297,7 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
         return 0;
     }
     if (rc == 0 && len == 1 && got[0] == 4) return scan_left(h) ? 0 : BLE_ATT_ERR_UNLIKELY;
+    if (rc == 0 && len == 1 && got[0] == 5) return relay_left(h) ? 0 : BLE_ATT_ERR_UNLIKELY;
     if (rc == 0 && ((len == 1 && got[0] == 3) || len == KEY_LEN)) {
         const bool expected = key_message(h, got, len);
         memset(got, 0, sizeof got);
