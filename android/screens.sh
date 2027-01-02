@@ -43,7 +43,7 @@ tap() {  # again until the page is there
     [ -n "$AT" ] && break
     sleep 1
   done
-  [ -n "$AT" ] || { echo "not on the page: $1"; exit 1; }
+  [ -n "$AT" ] || { echo "not on the page: $1"; shot not-found; adb shell uiautomator dump /sdcard/u.xml; adb shell dumpsys activity activities | grep -i resumed; adb logcat -d | grep -iE "stickyvault|AndroidRuntime" | tail -40; exit 1; }
   set -- $AT
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
