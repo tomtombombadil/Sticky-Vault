@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A closed vault door, for one-colour icons. Made by tools/make_icon.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="54" android:translateY="54" android:scaleX="0.95" android:scaleY="0.95">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:strokeLineCap="butt" android:fillColor="#00000000" android:pathData="M-27,0 a27,27 0 1,0 54,0 a27,27 0 1,0 -54,0 z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4.5" android:strokeLineCap="butt" android:fillColor="#00000000" android:pathData="M17.55,7.27 L24.02,9.95 M7.27,17.55 L9.95,24.02 M-7.27,17.55 L-9.95,24.02 M-17.55,7.27 L-24.02,9.95 M-17.55,-7.27 L-24.02,-9.95 M-7.27,-17.55 L-9.95,-24.02 M7.27,-17.55 L9.95,-24.02 M17.55,-7.27 L24.02,-9.95" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.5" android:strokeLineCap="butt" android:fillColor="#00000000" android:pathData="M-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0 z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M0,0 L12,0 M0,0 L0,12 M0,0 L-12,0 M0,-0 L-0,-12" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 z" />
+    </group>
+</vector>

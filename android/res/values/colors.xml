@@ -11,6 +11,7 @@
     <color name="idle">#5F6B77</color>
     <color name="act">#1B5FAA</color>
     <color name="link">#1B5FAA</color>
-    <color name="icon_back">#14181C</color>
+    <!-- The green of Seeed Studio, who make the Sticky. -->
+    <color name="icon_back">#8DC21F</color>
     <bool name="day">true</bool>
 </resources>

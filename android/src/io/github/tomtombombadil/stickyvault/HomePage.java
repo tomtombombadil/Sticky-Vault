@@ -1,5 +1,6 @@
 package io.github.tomtombombadil.stickyvault;
 
+import android.animation.ArgbEvaluator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.view.Gravity;
@@ -27,9 +28,12 @@ final class HomePage extends LinearLayout {
     private final LinearLayout welcome, hero, trouble, scan, key, more;
     private final View dot;
     private final TextView link, lockTitle, lockText, lockPill, notice, troubleTitle, troubleText, troubleButton, keyTitle, keyText;
-    private final ImageView lockIcon, troubleIcon, keyIcon;
+    private final ImageView offline, troubleIcon, keyIcon;
+    private final VaultView vault;
     private final Switch power;
     private HomeState now = new HomeState();
+    private boolean moves;   // the door was on the screen, so a change may be seen
+    private int heroColor;   // what the big card has now
 
     HomePage(Context c, Actions actions) {
         super(c);
@@ -95,19 +99,21 @@ final class HomePage extends LinearLayout {
         hero = Ui.column(c);
         hero.setGravity(Gravity.CENTER);
         hero.setMinimumHeight(Ui.dp(c, 328));  // as tall with the button as without
-        hero.setPadding(Ui.dp(c, 24), Ui.dp(c, 32), Ui.dp(c, 24), Ui.dp(c, 32));
-        lockIcon = Ui.icon(c, R.drawable.locked, Ui.WHITE);
-        hero.addView(lockIcon, new LayoutParams(Ui.dp(c, 104), Ui.dp(c, 104)));
+        hero.setPadding(Ui.dp(c, 24), Ui.dp(c, 24), Ui.dp(c, 24), Ui.dp(c, 24));
+        vault = new VaultView(c, this::paint);
+        hero.addView(vault, new LayoutParams(Ui.dp(c, 150), Ui.dp(c, 132)));
+        offline = Ui.icon(c, R.drawable.offline, Ui.WHITE);
+        hero.addView(offline, new LayoutParams(Ui.dp(c, 104), Ui.dp(c, 104)));
         lockTitle = Ui.text(c, "", 38, Ui.WHITE, true);
         lockTitle.setGravity(Gravity.CENTER);
         hero.addView(lockTitle, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 6));
         lockText = Ui.text(c, "", 17, 0xE6FFFFFF, false);
         lockText.setGravity(Gravity.CENTER);
-        hero.addView(lockText, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 4));
+        hero.addView(lockText, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 2));
         lockPill = Ui.text(c, "Tap to lock", 18, c.getColor(R.color.bad), true);
         lockPill.setBackground(Ui.shape(c, Ui.WHITE, 27));
         lockPill.setPadding(Ui.dp(c, 30), Ui.dp(c, 13), Ui.dp(c, 30), Ui.dp(c, 13));
-        hero.addView(lockPill, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 20));
+        hero.addView(lockPill, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 14));
         hero.setOnClickListener(v -> actions.lock());
         addView(hero);
 
@@ -221,12 +227,13 @@ final class HomePage extends LinearLayout {
         say(notice, s.notice);
         power.setChecked(s.on);
 
-        final boolean open = s.live && s.lock == HomeState.UNLOCKED, shut = s.live && s.lock == HomeState.LOCKED;
-        Ui.back(hero, shut ? good : open ? bad : idle, 32);
-        lockIcon.setImageResource(shut ? R.drawable.locked : open ? R.drawable.unlocked : R.drawable.offline);
-        say(lockTitle, shut ? "Locked" : open ? (s.locking ? "Locking\u2026" : "Unlocked") : "Not connected");
-        say(lockText, shut || open ? "Since " + s.since
-                : (s.lock == HomeState.UNKNOWN ? "" : "Last seen " + (s.lock == HomeState.LOCKED ? "locked" : "unlocked") + ", " + s.since + "\n")
+        final boolean known = s.live && s.lock != HomeState.UNKNOWN, open = known && s.lock == HomeState.UNLOCKED;
+        seen(vault, known);
+        seen(offline, !known);
+        if (known) vault.go(!open ? 1 : s.locking ? VaultView.SHUT : 0, moves);
+        moves = known && hero.getVisibility() == VISIBLE && getWindowVisibility() == VISIBLE;
+        paint();
+        if (!known) say(lockText, (s.lock == HomeState.UNKNOWN ? "" : "Last seen " + (s.lock == HomeState.LOCKED ? "locked" : "unlocked") + ", " + s.since + "\n")
                 + "It connects by itself when the Sticky is near");
         seen(lockPill, open && !s.locking);
         hero.setClickable(open && !s.locking);
@@ -262,6 +269,26 @@ final class HomePage extends LinearLayout {
             trouble("Permission needed", "Without \"Nearby devices\" the app can't reach your Sticky. It isn't used for anything else.",
                     "Open app settings");
         }
+    }
+
+    /** The big card, which follows the door. Green only once the Sticky said it is locked; red at once when it opens. */
+    private void paint() {
+        final Context c = getContext();
+        final boolean known = now.live && now.lock != HomeState.UNKNOWN, open = known && now.lock == HomeState.UNLOCKED;
+        final float done = open ? 0 : VaultView.part(vault.at(), 0.84f, 1);
+        final int color = known ? (int) new ArgbEvaluator().evaluate(done, c.getColor(R.color.bad), c.getColor(R.color.good))
+                : c.getColor(R.color.idle);
+        if (color != heroColor) Ui.back(hero, color, 32);
+        heroColor = color;
+        final boolean locking = open ? now.locking : done < 0.5f;
+        say(lockTitle, !known ? "Not connected" : locking ? "Locking\u2026" : open ? "Unlocked" : "Locked");
+        if (known) say(lockText, locking ? "" : "Since " + now.since);
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) moves = false;  // back later: show how it is, at once
     }
 
     private void trouble(String title, String text, String button) {
