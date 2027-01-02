@@ -9,7 +9,9 @@ As of 2027-01-01, version 0.29.1. Most important first within each part.
    would, as a choice.
 2. **Security keys as the other half** (YubiKey, Feitian, Hirsch and others; USB or NFC, held to the
    phone or plugged into the computer). First: the [test page](https://tomtombombadil.github.io/Sticky-Vault/keytest.html)
-   has to work with real keys. Firefox on Windows gave an error; Edge is untested.
+   was tried with real keys (2027-01-01, Firefox on Windows): Feitian A4B and K9 and three YubiKey Series 5
+   pass. Identiv / Hirsch uTrust FIDO2 passes too, but only if `hmac-secret` is asked for when the entry is made (else it
+   answers 0xFF and Windows asks for the PIN for ever), so our own code must always do that.
 3. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
    Sticky. Written and tested on the computer (pull request 50). Setting it up writes one key into the
    chip for good; other firmware still works. Only with the owner's clear yes.
