@@ -76,6 +76,11 @@ bool s_tap_again[kTapQueueLen];  // ...landed right after another tap on the sam
 constexpr int64_t kDoubleTapUs = 1000 * 1000;
 constexpr int kDoubleTapPx = 60;
 std::atomic<bool> s_double_tap{false};  // the tap LVGL is handling is one
+bool s_tap_held[kTapQueueLen];
+std::atomic<bool> s_held{false};
+constexpr int64_t kHoldUs = 500 * 1000;
+std::atomic<int> s_hold_above{0};  // ui_display_hold_above()
+std::atomic<unsigned> s_hold_page{0};  // counts pages: a finger down on the last one is ignored
 int s_tap_head = 0;
 int s_tap_count = 0;
 bool s_release_next = false;  // LVGL saw a queued press; report its release next
@@ -276,13 +281,37 @@ void touch_to_logical(uint16_t tx, uint16_t ty, int &lx, int &ly)
     landscape_to_logical(dx, dy, lx, ly);
 }
 
+void queue_tap(int lx, int ly, bool again, bool held)
+{
+    portENTER_CRITICAL(&s_touch_mux);
+    if (s_tap_count < kTapQueueLen) {
+        const int at = (s_tap_head + s_tap_count) % kTapQueueLen;
+        s_tap_again[at] = again;
+        s_tap_held[at] = held;
+        s_taps[at] = {static_cast<int32_t>(lx), static_cast<int32_t>(ly)};
+        s_tap_count++;
+    }
+    portEXIT_CRITICAL(&s_touch_mux);
+}
+
 void touch_task(void *)
 {
+    // A finger that is down where a hold counts: its tap waits.
+    bool waiting = false, wait_again = false;
+    int wait_x = 0, wait_y = 0;
+    unsigned wait_page = 0;
+    int64_t wait_since = 0;
     TickType_t next = xTaskGetTickCount();
     while (true) {
         vTaskDelayUntil(&next, kTouchPoll);
         if (s_touch_suspended) {
             continue;
+        }
+        if (waiting && s_hold_page != wait_page) waiting = false;
+        if (waiting && now_us() - wait_since >= kHoldUs) {
+            waiting = false;
+            ui_key_click();  // a second click: the hold counted
+            queue_tap(wait_x, wait_y, wait_again, true);
         }
         GTPoint point = {};
         const int8_t count = s_touch.read_points(&point, 1);
@@ -309,19 +338,23 @@ void touch_task(void *)
                 last_x = lx;
                 last_y = ly;
                 // A new tap: queue it where the finger landed.
-                portENTER_CRITICAL(&s_touch_mux);
-                if (s_tap_count < kTapQueueLen) {
-                    s_tap_again[(s_tap_head + s_tap_count) % kTapQueueLen] = again;
-                    s_taps[(s_tap_head + s_tap_count) % kTapQueueLen] = {
-                        static_cast<int32_t>(lx), static_cast<int32_t>(ly)};
-                    s_tap_count++;
+                if (ly < s_hold_above) {
+                    waiting = true;
+                    wait_again = again;
+                    wait_x = lx;
+                    wait_y = ly;
+                    wait_page = s_hold_page;
+                    wait_since = now;
+                } else {
+                    queue_tap(lx, ly, again, false);
                 }
-                portEXIT_CRITICAL(&s_touch_mux);
             }
             s_touch_down = true;
             s_last_touch_us = now_us();
         } else if (s_touch_down) {  // count == 0 (released) or a read error
             s_touch_down = false;
+            if (waiting) queue_tap(wait_x, wait_y, wait_again, false);
+            waiting = false;
         }
     }
 }
@@ -377,7 +410,7 @@ lv_point_t aim(lv_point_t p)
 
 // LVGL sees each queued tap as a press and an immediate release at the point
 // where the finger landed: a key acts at once, without waiting for the lift.
-// (Taps only: no drags or long presses anywhere in Sticky Vault.)
+// (No drags. A long press only where a page asks for it: ui_display_hold_above.)
 void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
 {
     bool pressed = false;
@@ -389,6 +422,7 @@ void touch_read_cb(lv_indev_t *, lv_indev_data_t *data)
     } else if (s_tap_count > 0) {
         s_last_tap = s_taps[s_tap_head];
         s_double_tap = s_tap_again[s_tap_head];
+        s_held = s_tap_held[s_tap_head];
         s_tap_head = (s_tap_head + 1) % kTapQueueLen;
         s_tap_count--;
         s_release_next = true;
@@ -506,6 +540,12 @@ extern "C" void ui_display_quick_page(void) { s_full_requested = false; }
 extern "C" void ui_display_suspend_touch(void) { s_touch_suspended = true; }
 
 extern "C" bool ui_display_double_tap(void) { return s_double_tap; }
+extern "C" bool ui_display_held(void) { return s_held; }
+extern "C" void ui_display_hold_above(int below_y)
+{
+    s_hold_above = below_y;
+    s_hold_page++;
+}
 
 extern "C" void ui_lock(void) { lv_lock(); }
 

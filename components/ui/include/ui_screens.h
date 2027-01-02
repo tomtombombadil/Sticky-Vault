@@ -62,21 +62,30 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
 // time left. Codes change when due; the bar moves in 5-second steps, so the
 // screen refreshes only every 5 seconds.
 typedef struct {
-    const char *name;
+    const char *name;     // the site, big
     totp_params_t params;
-    bool waiting;  // scanned, not in the KeePass file yet: gets an Options key
+    const char *who;      // small: which account, when a site is there twice (or NULL)
+    bool favorite;
+    size_t waiting;       // 1 + its vault_code() index; 0 = it is in the KeePass file
 } ui_totp_entry_t;
 
 // Fills *now (UTC seconds) and returns true if the clock is set.
 typedef bool (*ui_clock_cb_t)(int64_t *now);
-
-// `on_type` (may be NULL): a tap on an account's row; its index is passed.
 typedef void (*ui_index_cb_t)(size_t index);
-void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_index_cb_t on_type, ui_button_cb_t on_add, ui_index_cb_t on_options,
-                         ui_button_cb_t on_back);
-void ui_totp_screen_go(size_t index);  // the page with this entry
-// A short line in the title bar, e.g. "Typed GitHub" ("" clears it).
+
+typedef struct {
+    ui_clock_cb_t clock;
+    ui_index_cb_t on_type;     // a tap on a code
+    ui_index_cb_t on_options;  // a long press, or Options and then a tap
+    ui_button_cb_t on_add, on_back;
+} ui_totp_actions_t;
+
+// 2FA codes (Tom, 2027-01-01): no title bar; the device typed to (ui_set_target_key) in the
+// top left corner of every page, then 11 codes; one time bar; the keys at the bottom. Entries
+// are shown in the order given; `start`: first the page with this one.
+void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, size_t start, const ui_totp_actions_t *actions);
+size_t ui_totp_screen_at(void);  // the first entry on the page shown last
+// A short line under the device's name, e.g. "Typed" ("" clears it).
 void ui_totp_screen_set_note(const char *note);
 
 // ---- Vault screens (ui_vault_screens.c) ----

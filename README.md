@@ -66,7 +66,10 @@ It types **wherever the cursor is**.
   one of them.
 - **Show Password** shows it on the screen. **QR Code** shows it for a phone's camera, for 15
   seconds.
-- **2FA Codes** lists your codes. Tap one to type it. The easy way to add one is to
+- **2FA Codes** shows 11 codes at a time, in alphabetical order. Tap one to type it. **A-Z** jumps to a letter.
+  The black key in the top left corner is the device it types to; tap it to choose another.
+  To keep a code at the front, hold it for half a second and tap **Make It a Favorite** (or tap **Options**, then
+  the code). The easy way to add one is to
   [scan it with your phone](#add-2fa-codes-with-your-phones-camera). Without the phone app, copy the text key the
   website shows beside its QR code. In KeePass: edit the entry, **Tools** (bottom left), **OTP Generator Settings**.
   In KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**. Then send the file to the Sticky again.
@@ -140,12 +143,12 @@ the phone. A 2FA code you scan passes through it, but isn't kept there.
 **A scanned code works at once, but it's only on the Sticky.** If the Sticky breaks or gets lost, so does the
 code. So move it to your KeePass file when you're at your computer:
 
-1. Tap **Options** beside the code, then **Move to KeePass**.
+1. Hold the code for half a second, then tap **Move to KeePass**.
 2. In KeePass, open the entry, then **Tools**, **OTP Generator Settings**, and click in the shared secret box for
    time-based codes. (KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**.)
 3. Tap **Type It** on the Sticky. Save the file and send it to the Sticky.
 
-Once the Sticky finds the code in the file, it deletes its own copy and the **Options** button is gone. Do this
+Once the Sticky finds the code in the file, it deletes its own copy. A favorite stays a favorite. Do this
 before you change your master password: waiting codes may not open with the new one.
 
 Use the website's own QR code. Google Authenticator's export of several codes doesn't work.

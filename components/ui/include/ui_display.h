@@ -54,6 +54,11 @@ int64_t ui_display_last_touch_us(void);
 // twice, or into a chat, by accident).
 bool ui_display_double_tap(void);
 
+// The only place with a long press: above `below_y` on the page shown now, a tap counts when
+// the finger lifts, or as a hold after half a second. 0 = nowhere (every new page starts so).
+void ui_display_hold_above(int below_y);
+bool ui_display_held(void);  // For a key's handler: this tap was a hold.
+
 // Build a final screen (the lock screen before sleep) with `build` and show
 // it at once with a full refresh. Nothing is drawn over it afterwards.
 esp_err_t ui_display_show_final(void (*build)(void));

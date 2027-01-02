@@ -554,108 +554,6 @@ void ui_home_screen_show(const char *status, bool dev_mode, const ui_home_action
     ui_show(scr);
 }
 
-// ------------------------------------------------------------ 2FA page -----
-// Three accounts a page; < and > keys page through more (no scrolling on
-// e-paper).
-
-#define TOTP_PER_PAGE 3
-
-static struct {
-    const ui_totp_entry_t *entries;
-    size_t count;
-    size_t page;
-    ui_clock_cb_t clock;
-    ui_index_cb_t on_type, on_options;
-    ui_button_cb_t on_add, on_back;
-    lv_obj_t *bar_note;
-    lv_obj_t *code[TOTP_PER_PAGE];
-    lv_obj_t *bar[TOTP_PER_PAGE];
-    lv_obj_t *note;
-    lv_timer_t *timer;
-} s_totp;
-
-static size_t totp_pages(void)
-{
-    return s_totp.count == 0 ? 1 : (s_totp.count + TOTP_PER_PAGE - 1) / TOTP_PER_PAGE;
-}
-
-static void totp_update(lv_timer_t *timer)
-{
-    (void)timer;
-    int64_t now = 0;
-    const bool clock_ok = s_totp.clock != NULL && s_totp.clock(&now);
-    if (!clock_ok) {
-        lv_label_set_text(s_totp.note, "The clock is not set, so these codes are wrong. "
-                                       "Set it from the web flasher page.");
-    }
-    for (size_t k = 0; k < TOTP_PER_PAGE; k++) {
-        const size_t i = s_totp.page * TOTP_PER_PAGE + k;
-        if (i >= s_totp.count) {
-            break;
-        }
-        uint32_t code = 0;
-        uint16_t left = 0;
-        char digits[12] = "--------";
-        char shown[16];
-        const totp_params_t *p = &s_totp.entries[i].params;
-        if (clock_ok && totp_generate(p, now, &code, &left) == ESP_OK) {
-            totp_format(code, p->digits, digits, sizeof(digits));
-        }
-        digits[p->digits] = 0;
-        // "123 456" / "1234 5678": easier to read and type.
-        const int half = p->digits / 2;
-        snprintf(shown, sizeof(shown), "%.*s %s", half, digits, digits + half);
-        if (strcmp(lv_label_get_text(s_totp.code[k]), shown) != 0) {
-            lv_label_set_text(s_totp.code[k], shown);
-        }
-        // Time left in 5-second steps: the screen changes only every 5 s.
-        const int32_t steps = (left + 4) / 5;
-        if (lv_bar_get_value(s_totp.bar[k]) != steps) {
-            lv_bar_set_range(s_totp.bar[k], 0, (p->period_s + 4) / 5);
-            lv_bar_set_value(s_totp.bar[k], steps, LV_ANIM_OFF);
-        }
-    }
-}
-
-static void totp_deleted(lv_event_t *e)
-{
-    // Only the screen that owns the running timer stops it: paging builds the
-    // new page (and its timer) before the old page is deleted.
-    if (s_totp.timer != NULL && lv_event_get_user_data(e) == s_totp.timer) {
-        lv_timer_delete(s_totp.timer);
-        s_totp.timer = NULL;
-    }
-}
-
-static void totp_build(void);
-
-static void totp_row_event(lv_event_t *e)
-{
-    if (s_totp.on_type != NULL) {
-        s_totp.on_type((size_t)(intptr_t)lv_event_get_user_data(e));
-    }
-}
-
-void ui_totp_screen_set_note(const char *note)
-{
-    if (s_totp.bar_note != NULL) {
-        lv_label_set_text(s_totp.bar_note, note != NULL ? note : "");
-    }
-}
-
-static void totp_options_event(lv_event_t *e)
-{
-    s_totp.on_options((size_t)(intptr_t)lv_event_get_user_data(e));
-}
-
-static void totp_page_event(lv_event_t *e)
-{
-    const int step = (int)(intptr_t)lv_event_get_user_data(e);
-    const size_t pages = totp_pages();
-    s_totp.page = (s_totp.page + pages + (size_t)(step + (int)pages)) % pages;
-    totp_build();
-}
-
 // The bottom row: [<] [Home] [>] when there are pages, else just [Home].
 void ui_bottom_row(lv_obj_t *scr, const char *label, ui_button_cb_t on_button, lv_event_cb_t page_cb,
                    bool paged)
@@ -679,49 +577,236 @@ void ui_bottom_row(lv_obj_t *scr, const char *label, ui_button_cb_t on_button, l
     lv_obj_align(next, LV_ALIGN_BOTTOM_RIGHT, -pad, -pad);
 }
 
+// ------------------------------------------------------------ 2FA page -----
+
+#define TOTP_MAX_PAGE 11  // and the device's key
+
+static struct {
+    const ui_totp_entry_t *entries;
+    size_t count, page;
+    ui_totp_actions_t on;
+    bool picking;  // Options was tapped: the next code tapped is changed, not typed
+    lv_obj_t *bar_note;
+    lv_obj_t *code[TOTP_MAX_PAGE], *side[TOTP_MAX_PAGE];
+    lv_obj_t *bar, *hint;
+    lv_timer_t *timer;
+} s_totp;
+
+static size_t totp_pages(void)
+{
+    return s_totp.count == 0 ? 1 : (s_totp.count + TOTP_MAX_PAGE - 1) / TOTP_MAX_PAGE;
+}
+
+static void set_text(lv_obj_t *label, const char *text)
+{
+    if (label != NULL && strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
+}
+
+static void totp_update(lv_timer_t *timer)
+{
+    (void)timer;
+    int64_t now = 0;
+    const bool clock_ok = s_totp.on.clock != NULL && s_totp.on.clock(&now);
+    for (size_t k = 0; k < TOTP_MAX_PAGE; k++) {
+        const size_t i = s_totp.page * TOTP_MAX_PAGE + k;
+        if (i >= s_totp.count) break;
+        uint32_t code = 0;
+        uint16_t left = 0;
+        char digits[12] = "--------", shown[16];
+        const totp_params_t *p = &s_totp.entries[i].params;
+        if (clock_ok && totp_generate(p, now, &code, &left) == ESP_OK) totp_format(code, p->digits, digits, sizeof digits);
+        digits[p->digits] = 0;
+        // "123 456" / "1234 5678": easier to read and type.
+        const int half = p->digits / 2;
+        snprintf(shown, sizeof shown, "%.*s %s", half, digits, digits + half);
+        set_text(s_totp.code[k], shown);
+        if (p->period_s != 30 && clock_ok) {  // not what the bar shows
+            snprintf(shown, sizeof shown, "%u s", (unsigned)(left + 4) / 5 * 5);
+            set_text(s_totp.side[k], shown);
+        }
+    }
+    if (s_totp.bar != NULL) {
+        // In 5-second steps: the screen changes only every 5 s.
+        const int32_t steps = clock_ok ? (int32_t)((30 - now % 30 + 4) / 5) : 0;
+        if (lv_bar_get_value(s_totp.bar) != steps) lv_bar_set_value(s_totp.bar, steps, LV_ANIM_OFF);
+    }
+    if (!clock_ok && !s_totp.picking) set_text(s_totp.hint, "The clock is not set, so there are no codes. Set it on the web page.");
+}
+
+static void totp_deleted(lv_event_t *e)
+{
+    // Only the screen that owns the running timer stops it: paging builds the
+    // new page (and its timer) before the old page is deleted.
+    if (s_totp.timer != NULL && lv_event_get_user_data(e) == s_totp.timer) {
+        lv_timer_delete(s_totp.timer);
+        s_totp.timer = NULL;
+        ui_display_hold_above(0);
+    }
+}
+
+static void totp_build(void);
+
+static void totp_code_event(lv_event_t *e)
+{
+    const size_t i = (size_t)(intptr_t)lv_event_get_user_data(e);
+    if (s_totp.picking || ui_display_held()) s_totp.on.on_options(i);
+    else s_totp.on.on_type(i);
+}
+
+void ui_totp_screen_set_note(const char *note)
+{
+    if (s_totp.bar_note != NULL) lv_label_set_text(s_totp.bar_note, note != NULL ? note : "");
+}
+
+static void totp_page_event(lv_event_t *e)
+{
+    const int step = (int)(intptr_t)lv_event_get_user_data(e);
+    const size_t pages = totp_pages();
+    if (pages == 1) return;
+    s_totp.page = (s_totp.page + pages + (size_t)(step + (int)pages)) % pages;
+    totp_build();
+    ui_display_quick_page();
+}
+
+static void totp_pick_event(lv_event_t *e)
+{
+    (void)e;
+    s_totp.picking = !s_totp.picking && s_totp.count > 0;
+    totp_build();
+    ui_display_quick_page();
+}
+
+// A name as big as it fits on one line, else cut off.
+static lv_obj_t *fit_line(lv_obj_t *scr, const char *text, lv_coord_t w, const lv_font_t *const *fonts, size_t n)
+{
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        lv_point_t size;
+        lv_text_get_size(&size, text, fonts[i], 0, 0, LV_COORD_MAX, 0);
+        if (size.x <= w) break;
+    }
+    lv_obj_t *label = ui_text(scr, text, fonts[i]);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(label, w, lv_font_get_line_height(fonts[i]));
+    return label;
+}
+
+// The fonts have no star. Centred on x, y.
+static void draw_star(lv_obj_t *scr, lv_coord_t x, lv_coord_t y)
+{
+    enum { N = 24 };
+    static uint8_t px[N * N];
+    static bool made;
+    if (!made) {
+        static const int8_t at[10][2] = {{0, -11}, {3, -4}, {10, -3}, {4, 2}, {6, 9}, {0, 5}, {-6, 9}, {-4, 2}, {-10, -3}, {-3, -4}};
+        for (int j = 0; j < N; j++) {
+            for (int i = 0; i < N; i++) {
+                const int u = i - N / 2, v = j - N / 2;
+                bool in = false;
+                for (int a = 0, b = 9; a < 10; b = a++) {
+                    if ((at[a][1] > v) == (at[b][1] > v)) continue;
+                    const float edge = (float)(at[b][0] - at[a][0]) * (v - at[a][1]) / (at[b][1] - at[a][1]) + at[a][0];
+                    if ((float)u < edge) in = !in;
+                }
+                px[j * N + i] = in ? UI_BLACK : UI_WHITE;
+            }
+        }
+        made = true;
+    }
+    lv_obj_t *star = lv_canvas_create(scr);
+    lv_canvas_set_buffer(star, px, N, N, LV_COLOR_FORMAT_L8);
+    lv_obj_set_pos(star, x - N / 2, y - N / 2);
+}
+
+#define GRID_X    16
+#define GRID_Y    10
+#define GRID_GAP  8
+#define GRID_ROWS 4
+#define TILE_H    86
+
+// The page without a title bar that the codes and their letters share.
+static lv_obj_t *grid_screen(void)
+{
+    lv_coord_t top;
+    lv_obj_t *scr = ui_new_screen("", &top);
+    lv_obj_clean(scr);
+    return scr;
+}
+
+static void grid_place(lv_obj_t *key, int i, int cols)
+{
+    const lv_coord_t w = (lv_display_get_horizontal_resolution(NULL) - 2 * GRID_X - (cols - 1) * GRID_GAP) / cols;
+    lv_obj_set_size(key, w, TILE_H);
+    lv_obj_set_pos(key, GRID_X + i % cols * (w + GRID_GAP), GRID_Y + i / cols * (TILE_H + GRID_GAP));
+}
+
+static void totp_letters_event(lv_event_t *e);
+
 static void totp_build(void)
 {
-    char title[32];
-    const size_t pages = totp_pages();
-    if (pages > 1) {
-        snprintf(title, sizeof(title), "2FA Codes  %u/%u", (unsigned)(s_totp.page + 1), (unsigned)pages);
-    } else {
-        snprintf(title, sizeof(title), "2FA Codes");
+    static const lv_font_t *const site[] = {&lv_font_montserrat_40, &lv_font_montserrat_34, &lv_font_montserrat_28};
+    lv_obj_t *scr = grid_screen();
+    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL), h = lv_display_get_vertical_resolution(NULL);
+    const lv_coord_t tw = (w - 2 * GRID_X - 2 * GRID_GAP) / 3;
+
+    // The device a tap types to: its name, and below it what became of the last tap.
+    lv_obj_t *device = ui_tile(scr, "", &lv_font_montserrat_20, true, ui_call_user_cb, (void *)s_target_tap);
+    grid_place(device, 0, 3);
+    lv_obj_t *icon = ui_text(scr, LV_SYMBOL_KEYBOARD, &lv_font_montserrat_40);
+    lv_obj_t *name = fit_line(scr, s_target_name != NULL ? s_target_name() : "", tw - 84, site + 2, 1);
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(name), &lv_font_montserrat_28, 0, 0, LV_COORD_MAX, 0);
+    if (size.x > tw - 84) lv_obj_set_style_text_font(name, &lv_font_montserrat_20, 0);
+    s_totp.bar_note = ui_text(scr, "", &lv_font_montserrat_20);
+    lv_label_set_long_mode(s_totp.bar_note, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(s_totp.bar_note, tw - 84, 46);
+    lv_obj_set_style_text_line_space(s_totp.bar_note, -1, 0);
+    lv_obj_t *const white[] = {icon, name, s_totp.bar_note};
+    for (size_t i = 0; i < 3; i++) lv_obj_set_style_text_color(white[i], ui_grey(UI_WHITE), 0);
+    lv_obj_set_pos(icon, GRID_X + 12, GRID_Y + 20);
+    lv_obj_set_pos(name, GRID_X + 74, GRID_Y + 5);
+    lv_obj_set_pos(s_totp.bar_note, GRID_X + 74, GRID_Y + 37);
+    ui_ref(&s_totp.bar_note);
+
+    for (size_t k = 0; k < TOTP_MAX_PAGE; k++) {
+        const size_t i = s_totp.page * TOTP_MAX_PAGE + k;
+        s_totp.code[k] = s_totp.side[k] = NULL;
+        if (i >= s_totp.count) continue;
+        const ui_totp_entry_t *e = &s_totp.entries[i];
+        lv_obj_t *key = ui_tile(scr, "", &lv_font_montserrat_20, false, totp_code_event, (void *)(intptr_t)i);
+        grid_place(key, (int)k + 1, 3);
+        const lv_coord_t x = GRID_X + (lv_coord_t)(k + 1) % 3 * (tw + GRID_GAP);
+        const lv_coord_t y = GRID_Y + (lv_coord_t)(k + 1) / 3 * (TILE_H + GRID_GAP), in = e->favorite ? 40 : 12;
+        if (e->favorite) draw_star(scr, x + 23, y + 27);
+        lv_obj_t *title = fit_line(scr, e->name, tw - in - 8, site, 3);
+        lv_obj_set_pos(title, x + in, y + 26 - lv_obj_get_style_height(title, 0) / 2);
+        s_totp.code[k] = ui_text(scr, "", &lv_font_montserrat_28);
+        lv_obj_set_pos(s_totp.code[k], x + 12, y + 49);
+        s_totp.side[k] = ui_text(scr, e->who != NULL ? e->who : "", &lv_font_montserrat_20);
+        lv_label_set_long_mode(s_totp.side[k], LV_LABEL_LONG_MODE_DOTS);
+        const lv_coord_t side_w = e->params.digits > 6 ? 60 : 102;
+        lv_obj_set_size(s_totp.side[k], side_w, 24);
+        lv_obj_set_style_text_align(s_totp.side[k], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_pos(s_totp.side[k], x + tw - 12 - side_w, y + 54);
     }
-    lv_coord_t top;
-    lv_obj_t *scr = ui_new_screen(title, &top);
-    const lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    const lv_coord_t pad = 24;
+    if (s_totp.count == 0) {
+        lv_obj_t *none = ui_text(scr, "No 2FA codes yet. Tap Add Code to scan one with your phone, or:\n\n"
+                                      "KeePass: edit an entry, Tools, OTP Generator Settings.\n"
+                                      "KeePassXC: right-click an entry, TOTP, Set up TOTP.\n"
+                                      "Then send the file to the Sticky again.", &lv_font_montserrat_28);
+        lv_obj_set_width(none, w - 2 * GRID_X);
+        lv_label_set_long_mode(none, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_pos(none, GRID_X, GRID_Y + TILE_H + 20);
+    }
 
-    // A row per account: the name, the code (big), a bar for the time left.
-    // Landscape: name on the left, code on the right of one line.
-    const bool wide = ui_landscape();
-    const lv_coord_t step = wide ? 96 : 150, code_w = 260;
-    lv_coord_t y = top + (wide ? 12 : 20);
-    for (size_t k = 0; k < TOTP_PER_PAGE; k++) {
-        const size_t i = s_totp.page * TOTP_PER_PAGE + k;
-        if (i >= s_totp.count) {
-            break;
-        }
-        lv_obj_t *name = ui_text(scr, s_totp.entries[i].name, &lv_font_montserrat_28);
-        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-        s_totp.code[k] = ui_text(scr, "", &lv_font_montserrat_48);
-        if (wide) {
-            lv_obj_set_size(name, w - 3 * pad - code_w, 34);
-            lv_obj_set_pos(name, pad, y + 14);
-            lv_obj_set_width(s_totp.code[k], code_w);
-            lv_obj_set_style_text_align(s_totp.code[k], LV_TEXT_ALIGN_RIGHT, 0);
-            lv_obj_set_pos(s_totp.code[k], w - pad - code_w, y);
-        } else {
-            lv_obj_set_size(name, w - 2 * pad, 34);
-            lv_obj_set_pos(name, pad, y);
-            lv_obj_set_pos(s_totp.code[k], pad, y + 38);
-        }
-
-        // Time left: an outlined bar filled black (no text on it).
+    // One time bar for all: nearly every code changes at :00 and :30.
+    const lv_coord_t bar_y = GRID_Y + GRID_ROWS * (TILE_H + GRID_GAP);
+    int64_t now;
+    s_totp.bar = NULL;
+    if (!s_totp.picking && s_totp.count > 0 && s_totp.on.clock != NULL && s_totp.on.clock(&now)) {
         lv_obj_t *bar = lv_bar_create(scr);
-        lv_obj_set_size(bar, w - 2 * pad, wide ? 16 : 18);
-        lv_obj_set_pos(bar, pad, y + (wide ? 60 : 104));
+        lv_obj_set_size(bar, w - 2 * GRID_X, 16);
+        lv_obj_set_pos(bar, GRID_X, bar_y);
         lv_obj_set_style_bg_color(bar, ui_grey(UI_WHITE), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_border_width(bar, 2, LV_PART_MAIN);
@@ -731,98 +816,102 @@ static void totp_build(void)
         lv_obj_set_style_bg_color(bar, ui_grey(UI_BLACK), LV_PART_INDICATOR);
         lv_obj_set_style_radius(bar, 0, LV_PART_INDICATOR);
         lv_obj_set_style_anim_duration(bar, 0, LV_PART_MAIN);
-        lv_bar_set_value(bar, -1, LV_ANIM_OFF);
-        s_totp.bar[k] = bar;
+        lv_bar_set_range(bar, 0, 6);
+        s_totp.bar = bar;
+    }
+    s_totp.hint = ui_text(scr, s_totp.picking ? "Tap the code you want to change" : "", &lv_font_montserrat_20);
+    lv_obj_set_width(s_totp.hint, w - 2 * GRID_X);
+    lv_obj_set_style_text_align(s_totp.hint, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(s_totp.hint, GRID_X, bar_y - 4);
 
-        if (s_totp.on_type != NULL) {
-            // The whole row is a key: a tap types its code.
-            lv_obj_t *hit = lv_obj_create(scr);
-            lv_obj_remove_style_all(hit);
-            lv_obj_set_pos(hit, 0, y - (wide ? 8 : 12));
-            lv_obj_set_size(hit, w, step - (wide ? 8 : 12));
-            lv_obj_set_clickable(hit, true);
-            lv_obj_add_event_cb(hit, totp_row_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        }
-        if (s_totp.entries[i].waiting && s_totp.on_options != NULL) {
-            lv_obj_t *more = ui_tile(scr, "Options", &lv_font_montserrat_28, false, totp_options_event, (void *)(intptr_t)i);
-            lv_obj_set_size(more, 150, 50);
-            lv_obj_set_pos(more, w - pad - (wide ? code_w + 20 : 0) - 150, y + (wide ? 2 : 40));
-            if (wide) lv_obj_set_width(name, w - 4 * pad - code_w - 170);
-        }
-
-        y += step;
-        if (k + 1 < TOTP_PER_PAGE && i + 1 < s_totp.count) {
-            // Light grey band between entries (separation only).
-            ui_box(scr, 0, y - (wide ? 14 : 18), w, 8, UI_LIGHT_GREY, 0);
-        }
+    const struct { const char *text; lv_coord_t w; lv_event_cb_t cb; void *user; } keys[] = {
+        {LV_SYMBOL_LEFT, 86, totp_page_event, (void *)(intptr_t)-1},
+        {LV_SYMBOL_HOME, 86, ui_call_user_cb, (void *)s_totp.on.on_back},
+        {"Add Code", 176, ui_call_user_cb, (void *)s_totp.on.on_add},
+        {"A-Z", 104, totp_letters_event, NULL},
+        {"Options", 156, totp_pick_event, NULL},
+        {LV_SYMBOL_RIGHT, 86, totp_page_event, (void *)(intptr_t)1},
+    };
+    lv_coord_t x = GRID_X;
+    for (size_t i = 0; i < 6; i++) {
+        lv_obj_t *key = ui_tile(scr, keys[i].text, &lv_font_montserrat_28, i == 4 && s_totp.picking, keys[i].cb, keys[i].user);
+        lv_obj_set_size(key, keys[i].w, 58);
+        lv_obj_set_pos(key, x, h - 10 - 58);
+        x += keys[i].w + (w - 2 * GRID_X - 694) / 5;
     }
 
-    s_totp.note = ui_text(scr, "", &lv_font_montserrat_20);
-    lv_obj_set_width(s_totp.note, w - 2 * pad);
-    lv_label_set_long_mode(s_totp.note, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_pos(s_totp.note, pad, y);
-    if (s_totp.count == 0) {
-        lv_label_set_text(s_totp.note, "No 2FA codes yet. Tap Add Code to scan one with your phone, or:\n\n"
-                                       "KeePass: edit an entry, Tools, OTP Generator Settings.\n"
-                                       "KeePassXC: right-click an entry, TOTP, Set up TOTP.\n\n"
-                                       "Then send the file to the Sticky again.");
-        lv_obj_set_style_text_font(s_totp.note, &lv_font_montserrat_28, 0);
-    }
-
-    if (s_totp.count > 0 && s_totp.on_type != NULL) {
-        bool star = false;  // a scanned code (main/app.c)
-        for (size_t i = s_totp.page * TOTP_PER_PAGE; i < s_totp.count && i < (s_totp.page + 1) * TOTP_PER_PAGE; i++) {
-            star = star || s_totp.entries[i].waiting;
-        }
-        lv_label_set_text(s_totp.note, star ? "Tap a code to type it. A code with Options is not in KeePass yet."
-                                            : "Tap a code to type it.");
-    }
-    s_totp.bar_note = ui_bar_note(scr);
-    ui_ref(&s_totp.bar_note);
-
-    ui_bottom_row(scr, "Home", s_totp.on_back, totp_page_event, pages > 1);
-    if (s_totp.on_add != NULL) {
-        // The middle of the row is shared: [<] [Add Code] [Home] [>].
-        lv_obj_t *home = lv_obj_get_child(scr, (int32_t)lv_obj_get_child_count(scr) - (pages > 1 ? 3 : 1));
-        const lv_coord_t edge = wide ? 16 : 24, arrow = pages > 1 ? (wide ? 150 : 110) + edge : 0;
-        const lv_coord_t kw = (w - 2 * edge - 2 * arrow - edge) / 2, kh = wide ? 72 : 96;
-        lv_obj_set_size(home, kw, kh);
-        lv_obj_align(home, LV_ALIGN_BOTTOM_RIGHT, -edge - arrow, -edge);
-        lv_obj_t *add = ui_tile(scr, "Add Code", &lv_font_montserrat_28, false, ui_call_user_cb, (void *)s_totp.on_add);
-        lv_obj_set_size(add, kw, kh);
-        lv_obj_align(add, LV_ALIGN_BOTTOM_LEFT, edge + arrow, -edge);
-    }
-
-    if (s_totp.timer != NULL) {
-        lv_timer_delete(s_totp.timer);
-        s_totp.timer = NULL;
-    }
+    // The new timer first: made after deleting the old one it could get the same address, and
+    // the old page (totp_deleted) would then stop it.
+    lv_timer_t *old = s_totp.timer;
     totp_update(NULL);
     s_totp.timer = lv_timer_create(totp_update, 1000, NULL);
+    if (old != NULL) lv_timer_delete(old);
     lv_obj_add_event_cb(scr, totp_deleted, LV_EVENT_DELETE, s_totp.timer);
     ui_show(scr);
+    ui_display_hold_above(s_totp.count > 0 ? bar_y : 0);
 }
 
-void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_index_cb_t on_type, ui_button_cb_t on_add, ui_index_cb_t on_options,
-                         ui_button_cb_t on_back)
+// ---- A-Z: only the letters there are, a tap goes to the first code with it ----
+
+static int first_letter(const char *name)
 {
-    s_totp.on_options = on_options;
-    s_totp.on_type = on_type;
-    s_totp.on_add = on_add;
+    const char c = name[0];
+    return c >= 'a' && c <= 'z' ? c - 32 : c >= 'A' && c <= 'Z' ? c : '#';
+}
+
+static void totp_letter_event(lv_event_t *e)
+{
+    const int letter = (int)(intptr_t)lv_event_get_user_data(e);
+    size_t at = s_totp.count;
+    // Among the others first; a favorite only if there is no other.
+    for (size_t i = s_totp.count; i-- > 0;) {
+        const ui_totp_entry_t *c = &s_totp.entries[i];
+        if (first_letter(c->name) == letter && (!c->favorite || at == s_totp.count)) at = i;
+    }
+    if (at < s_totp.count) s_totp.page = at / TOTP_MAX_PAGE;
+    totp_build();
+    ui_display_quick_page();
+}
+
+static void totp_rebuild(void)
+{
+    totp_build();
+    ui_display_quick_page();
+}
+
+static void totp_letters_event(lv_event_t *e)
+{
+    (void)e;
+    if (s_totp.count == 0) return;
+    lv_obj_t *scr = grid_screen();
+    int n = 0;
+    for (int l = '#'; l <= 'Z'; l = l == '#' ? 'A' : l + 1) {
+        bool any = false;
+        for (size_t i = 0; i < s_totp.count && !any; i++) any = first_letter(s_totp.entries[i].name) == l;
+        if (!any) continue;
+        const char text[2] = {(char)l, 0};
+        grid_place(ui_tile(scr, text, &lv_font_montserrat_48, false, totp_letter_event, (void *)(intptr_t)l), n++, 7);
+    }
+    lv_obj_t *back = ui_tile(scr, "Back", &lv_font_montserrat_28, true, ui_call_user_cb, (void *)totp_rebuild);
+    lv_obj_set_size(back, lv_display_get_horizontal_resolution(NULL) - 2 * GRID_X, 58);
+    lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -10);
+    ui_show(scr);
+    ui_display_quick_page();
+}
+
+size_t ui_totp_screen_at(void)
+{
+    return s_totp.page * TOTP_MAX_PAGE;
+}
+
+void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, size_t start, const ui_totp_actions_t *actions)
+{
     s_note = NULL;
     s_totp.entries = entries;
     s_totp.count = count;
-    s_totp.clock = clock;
-    s_totp.on_back = on_back;
-    s_totp.page = 0;
-    totp_build();
-}
-
-void ui_totp_screen_go(size_t index)
-{
-    if (index >= s_totp.count || index / TOTP_PER_PAGE == s_totp.page) return;
-    s_totp.page = index / TOTP_PER_PAGE;
+    s_totp.on = *actions;
+    s_totp.picking = false;
+    s_totp.page = start < count ? start / TOTP_MAX_PAGE : 0;
     totp_build();
 }
 

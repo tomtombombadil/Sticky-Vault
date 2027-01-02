@@ -31,6 +31,7 @@
 #include "usb_lock.h"
 #include "vault.h"
 #include "kp_totp.h"
+#include "mbedtls/md.h"
 
 static const char *TAG = "app";
 
@@ -503,9 +504,9 @@ static uint8_t *s_code_secrets;
 static size_t s_code_count;
 #define NAME_MAX_2FA 80
 static char *s_code_names;     // of the scanned ones
-static size_t s_code_waiting;  // the first scanned one in s_codes: not in KeePass yet
 static size_t s_code_open;     // the scanned one a page is about (vault_code)
-static void show_waiting(size_t index);
+static size_t s_code_last;     // where the list was left
+static void code_options(size_t index);
 static void add_code(void);
 
 static void free_codes(void)
@@ -522,13 +523,13 @@ static void free_codes(void)
     if (s_code_names != NULL) free(s_code_names);
     s_code_names = NULL;
     s_code_secrets = NULL;
-    s_code_count = s_code_waiting = 0;
+    s_code_count = 0;
 }
 
 // A tap on a 2FA row types its current code, a scanned one too (Tom, 2027-01-01: no screen between).
 static void type_code(size_t index)
 {
-
+    s_code_last = index;
     int64_t now;
     uint32_t code;
     uint16_t left;
@@ -550,7 +551,63 @@ static void codes_back(void)
     free_codes();
 }
 
-static void show_codes(void)
+// Favorites: the owner's own, kept on the Sticky. Each by 8 bytes of a hash of the code's
+// secret: it says nothing about the site, and stays the same when the code moves to KeePass.
+#define FAVORITES_MAX 64
+#define FAVORITE_NS "codes"
+typedef struct { uint8_t id[FAVORITES_MAX][8]; size_t n; } favorites_t;
+
+static void favorite_id(const totp_params_t *p, uint8_t id[8])
+{
+    static const char use[] = "Sticky Vault favorite 1";
+    uint8_t h[32];
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), p->secret, p->secret_len, (const uint8_t *)use,
+                    sizeof use - 1, h);
+    memcpy(id, h, 8);
+}
+
+static void load_favorites(favorites_t *f)
+{
+    nvs_handle_t nvs;
+    size_t len = sizeof f->id;
+    f->n = 0;
+    if (nvs_open(FAVORITE_NS, NVS_READONLY, &nvs) != ESP_OK) return;
+    if (nvs_get_blob(nvs, "fav", f->id, &len) == ESP_OK) f->n = len / 8;
+    nvs_close(nvs);
+}
+
+static size_t find_favorite(const favorites_t *f, const uint8_t id[8])
+{
+    size_t i = 0;
+    while (i < f->n && memcmp(f->id[i], id, 8) != 0) i++;
+    return i;  // f->n: it isn't one
+}
+
+static bool save_favorites(const favorites_t *f)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(FAVORITE_NS, NVS_READWRITE, &nvs) != ESP_OK) return false;
+    esp_err_t err = f->n > 0 ? nvs_set_blob(nvs, "fav", f->id, f->n * 8) : nvs_erase_key(nvs, "fav");
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    nvs_close(nvs);
+    return err == ESP_OK;
+}
+
+// Favorites first, each part by name.
+static int by_name(const void *a, const void *b)
+{
+    const ui_totp_entry_t *x = a, *y = b;
+    if (x->favorite != y->favorite) return x->favorite ? -1 : 1;
+    const int c = strcasecmp(x->name, y->name);
+    return c != 0 ? c : strcasecmp(x->who != NULL ? x->who : "", y->who != NULL ? y->who : "");
+}
+
+static void show_codes_at(size_t start);
+static void show_codes(void) { show_codes_at(0); }
+static void show_codes_again(void) { show_codes_at(s_code_last); }
+static void show_codes_page(void) { show_codes_at(ui_totp_screen_at()); }  // back from Connections
+
+static void show_codes_at(size_t start)
 {
     free_codes();
     const size_t n = vault_entry_count(), scanned = vault_code_count();
@@ -575,24 +632,51 @@ static void show_codes(void)
             continue;
         }
         s_codes[count].name = e->title[0] ? e->title : "(no title)";
+        s_codes[count].who = e->username;
         count++;
     }
-    s_code_waiting = count;
     for (size_t i = 0; i < scanned; i++) {
         char *name = s_code_names + i * NAME_MAX_2FA;
         const char *uri = vault_code(i);
         if (uri == NULL || totp_from_otp_field(uri, s_code_secrets + count * SECRET_MAX, SECRET_MAX,
                                                &s_codes[count].params) != ESP_OK) break;  // checked when it was added
         totp_label(uri, name, NAME_MAX_2FA);
-        s_codes[count].waiting = true;
+        s_codes[count].waiting = i + 1;
+        // "GitHub:tom": the site, and the account.
+        char *who = strchr(name, ':');
+        if (who != NULL && who != name) {
+            *who++ = 0;
+            while (*who == ' ') who++;
+            s_codes[count].who = who;
+        }
         s_codes[count++].name = name[0] ? name : "(no name)";
     }
     s_code_count = count;
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
-    app_typing_page(show_codes);
-    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, add_code, show_waiting, codes_back);
+    favorites_t fav;
+    load_favorites(&fav);
+    for (size_t i = 0; i < count; i++) {
+        uint8_t id[8];
+        favorite_id(&s_codes[i].params, id);
+        s_codes[i].favorite = find_favorite(&fav, id) < fav.n;
+    }
+    qsort(s_codes, count, sizeof *s_codes, by_name);
+    // The account only where the name alone doesn't tell which one.
+    bool *twice = calloc(count + 1, sizeof *twice);
+    for (size_t i = 0; twice != NULL && i < count; i++) {
+        for (size_t k = 0; k < count && !twice[i]; k++) twice[i] = k != i && strcasecmp(s_codes[i].name, s_codes[k].name) == 0;
+    }
+    for (size_t i = 0; twice != NULL && i < count; i++) {
+        if (!twice[i]) s_codes[i].who = NULL;
+    }
+    free(twice);
+    s_code_last = start;
+    app_typing_page(show_codes_page);
+    static const ui_totp_actions_t actions = {.clock = app_clock_now, .on_type = type_code, .on_options = code_options,
+                                              .on_add = add_code, .on_back = codes_back};
+    ui_totp_screen_show(s_codes, count, start, &actions);
 }
 
 // ---- Scanned codes that are not in the KeePass file yet (vault.h) ----
@@ -639,7 +723,7 @@ static void show_move(void)
              "2. Under time-based (TOTP), click in the shared secret box.\n"
              "3. Tap Type It. It types wherever the cursor is.%s", extra);
     app_typing_page(show_move);
-    ui_message_screen_show2("Move to KeePass", body, "Type It", type_secret, "Back", show_codes);
+    ui_message_screen_show2("Move to KeePass", body, "Type It", type_secret, "Back", show_codes_again);
 }
 
 static void delete_waiting(void)
@@ -648,19 +732,54 @@ static void delete_waiting(void)
     else ui_message_screen_show("2FA Codes", "The card could not be written. Nothing was deleted.", "Back", show_codes);
 }
 
-static void pick_waiting(size_t choice)
+static void toggle_favorite(void)
 {
-    if (choice == 0) show_move();
-    else ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
-                                 "to that website any more.", "Keep", show_codes, "Delete", delete_waiting);
+    if (s_code_last >= s_code_count) return;
+    favorites_t fav;
+    uint8_t id[8];
+    load_favorites(&fav);
+    favorite_id(&s_codes[s_code_last].params, id);
+    const size_t at = find_favorite(&fav, id);
+    const bool was = at < fav.n;
+    if (was) {
+        memmove(fav.id[at], fav.id[at + 1], (fav.n - at - 1) * 8);
+        fav.n--;
+    } else if (fav.n < FAVORITES_MAX) {
+        memcpy(fav.id[fav.n++], id, 8);
+    } else {
+        ui_message_screen_show("Favorites", "There are 64 favorites already.", "Back", show_codes_again);
+        return;
+    }
+    const bool saved = save_favorites(&fav);
+    show_codes();
+    // The page it is on now.
+    for (size_t i = 0; i < s_code_count; i++) {
+        uint8_t other[8];
+        favorite_id(&s_codes[i].params, other);
+        if (memcmp(id, other, 8) != 0) continue;
+        if (i != 0) show_codes_at(i);
+        break;
+    }
+    ui_totp_screen_set_note(!saved ? "Not saved" : was ? "Not a favorite now" : "Favorite added");
 }
 
-static void show_waiting(size_t index)
+static void pick_option(size_t choice)
 {
-    s_code_open = index - s_code_waiting;
-    static const char *const labels[] = {"Move to KeePass", "Delete"};
-    app_typing_page(show_codes);
-    ui_choice_screen_show("Not in KeePass Yet", labels, 2, SIZE_MAX, pick_waiting, show_codes);
+    if (choice == 0) toggle_favorite();
+    else if (choice == 1) show_move();
+    else ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
+                                 "to that website any more.", "Keep", show_codes_again, "Delete", delete_waiting);
+}
+
+// A long press on a code, or Options and then a tap.
+static void code_options(size_t index)
+{
+    if (index >= s_code_count) return;
+    s_code_last = index;
+    const ui_totp_entry_t *c = &s_codes[index];
+    const char *const labels[] = {c->favorite ? "Remove From Favorites" : "Make It a Favorite", "Move to KeePass", "Delete"};
+    s_code_open = c->waiting - 1;
+    ui_choice_screen_show(c->name, labels, c->waiting > 0 ? 3 : 1, SIZE_MAX, pick_option, show_codes_again);
 }
 
 // Scanning: the app's camera sends the QR code's text. It arrives on the Bluetooth task, so
@@ -678,7 +797,12 @@ static void scan_task(void *arg)
         ble_keyboard_scan_result(err == ESP_OK ? 0 : err == ESP_ERR_NOT_ALLOWED ? 1 : err == ESP_ERR_NOT_SUPPORTED ? 2 : 3);
         if (err == ESP_OK) {
             show_codes();  // straight to the list, where the new code is
-            ui_totp_screen_go(s_code_count - 1);
+            for (size_t i = 0; i < s_code_count; i++) {
+                if (s_codes[i].waiting == vault_code_count() && i != 0) {
+                    show_codes_at(i);
+                    break;
+                }
+            }
             ui_totp_screen_set_note("Code added");
         } else {
             ui_message_screen_show2("Code Not Added",
