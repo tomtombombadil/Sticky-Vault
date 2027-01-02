@@ -229,6 +229,8 @@ Two cases, both look like "it won't connect":
   Sticky as a physical keyboard and hide the on-screen one until the owner
   turns on *Settings > System > Keyboard > Physical keyboard > Use on-screen
   keyboard* (wording varies by maker).
+- [seen, Pixel 10a with GrapheneOS, 2027-01-02] That switch is missing there. The setting still exists:
+  `adb shell settings put secure show_ime_with_hard_keyboard 1` does what the switch does, and worked there.
 - Android pairs from *Pair new device*, which lists discoverable devices only
   (limited or general) - another reason to be discoverable only in the
   pairing window.

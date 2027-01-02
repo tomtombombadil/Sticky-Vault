@@ -1,20 +1,17 @@
 # What's left to do
 
-As of 2027-01-01, version 0.29.1. Most important first within each part.
+As of 2027-01-02, version 0.31.3. Most important first within each part.
 
 ## Security
 
 1. **The Phone Key's last gap.** A thief with the Sticky's copied memory who gets near the phone can make
    it answer. Changing the question after every unlock doesn't stop that; asking on the phone ("Unlock?")
    would, as a choice.
-2. **Security keys as the other half** (YubiKey, Feitian, Hirsch and others; USB or NFC, held to the
-   phone or plugged into the computer). First: the [test page](https://tomtombombadil.github.io/Sticky-Vault/keytest.html)
-   has to work with real keys. Firefox on Windows gave an error; Edge is untested.
-3. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
+2. **A secret inside the chip** for the PIN, so that a copied memory is useless without that very
    Sticky. Written and tested on the computer (pull request 50). Setting it up writes one key into the
    chip for good; other firmware still works. Only with the owner's clear yes.
-4. **Signed updates from a file**, so the Sticky can check where an update comes from.
-5. **An outside look** at the security, before calling it ready for everyone.
+3. **Signed updates from a file**, so the Sticky can check where an update comes from.
+4. **An outside look** at the security, before calling it ready for everyone.
 
 ## Phone app
 
@@ -22,6 +19,9 @@ As of 2027-01-01, version 0.29.1. Most important first within each part.
    phone's battery does it use? Does it survive a night, and a restart of the phone?
 2. **Several phones and tablets**: the Sticky should watch the one you carry.
 3. Smart watches: later, maybe.
+4. **The phone's own keyboard disappears while the Sticky is connected**, because Android takes the Sticky for a keyboard.
+   Most phones have a switch for it; GrapheneOS doesn't. Add a button to that switch, and see if the Sticky can avoid
+   it on phones it isn't typing on.
 
 ## The Sticky
 
@@ -37,4 +37,6 @@ As of 2027-01-01, version 0.29.1. Most important first within each part.
 
 - Locking the chip to our firmware for good (flash encryption, Secure Boot): an option at most. See
   [PRODUCTION.md](PRODUCTION.md).
+- Security keys (YubiKey and others) as half of the key: they need a phone to read them, and that phone can be the key
+  itself. See [SPEC.md](SPEC.md).
 - Erasing the PIN after some days without use: not for now.

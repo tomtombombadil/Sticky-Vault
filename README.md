@@ -303,6 +303,9 @@ PIN.
   page.
 - **The device can't connect any more.** Remove "Sticky Vault" from its Bluetooth settings and forget
   the device on the Sticky, then pair again.
+- **Your phone's own keyboard no longer appears** while the Sticky is connected: Android thinks you have a real keyboard.
+  On most phones you can turn it back on under Settings, System, Keyboard, Physical keyboard, **Use on-screen keyboard**.
+  Some phones don't show that switch, such as those with GrapheneOS.
 - **2FA codes are refused.** Set the clock on the web page.
 - **Something else.** On the web page, **Get the Sticky's log** and add it to an
   [issue](https://github.com/tomtombombadil/Sticky-Vault/issues). Issues are public, so read the log

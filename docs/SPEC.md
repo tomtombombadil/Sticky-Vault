@@ -145,6 +145,22 @@ it safer and gets 2FA codes onto it. In this order:
   lock in the middle of work). **Smart watches as a key** (Wear OS most likely; it can
   require being worn): on the back burner, Tom has none to test with.
 
+## Security keys: tried and scrapped (Tom, 2027-01-02)
+
+A YubiKey or another FIDO2 key as the other half next to the PIN. Written as 0.32.0 and app 1.5 on the branch
+`claude/security-keys` (pull request 69, closed, never merged; unlocking with a real key was never seen to work). Why not:
+
+- **The Sticky can't read a key itself**: no NFC, no USB host, no expansion connector. So a phone with the app, already
+  paired, has to pass it on. But that phone can be the key itself, faster and without a tap.
+- **Through the PC**: Windows' own window asks for the device, the key's PIN and a touch every time; a program of our own
+  needs administrator rights. Nothing may have to be installed there.
+- **Typing a key's PIN with the Sticky**: no. That PIN belongs in the owner's memory only, and a page for it would
+  tell a thief it is there.
+
+What could change it: a small reader box (NFC or USB) linked to the Sticky over Bluetooth, for places where phones are
+not allowed. The branch has the record, the messages and the FIDO2 code for that. Learned: always ask for `hmac-secret` when
+the entry is made (the uTrust fails otherwise); a YubiKey Series 5 answered over NFC in 1.2 s without its PIN.
+
 ## Design rules (Tom)
 
 - Screens are mostly **black and white**. Light and dark grey are only

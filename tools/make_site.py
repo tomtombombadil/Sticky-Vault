@@ -93,8 +93,6 @@ def main():
     (out / "index.html").write_text(html.replace("__VERSION__", args.version)
                                        .replace("__SAMPLE_MACROS__", macro_defaults()), encoding="utf-8")
 
-    shutil.copy(ROOT / "web" / "keytest.html", out / "keytest.html")
-
     manifest = {
         "name": "Sticky Vault",
         "version": args.version,
