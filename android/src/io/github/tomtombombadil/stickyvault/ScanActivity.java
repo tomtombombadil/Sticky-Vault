@@ -45,6 +45,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     private CameraDevice camera;
     private ImageReader images;
     private volatile boolean done;
+    private boolean sending;  // the Sticky has the code and hasn't said what became of it
     private FrameLayout page;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable late = () -> ended(false, "The Sticky didn't answer. Look at its screen.");
@@ -203,6 +204,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
             close();
             LinkService.scanEnd = this::ended;
             main.postDelayed(late, 10000);
+            sending = true;
             LinkService.sendScan(code);
         }
     }
@@ -210,12 +212,20 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
     /** The whole page green or red, until tapped. */
     private void ended(boolean added, String what) {
         main.removeCallbacks(late);
+        sending = false;
         LinkService.scanEnd = null;
         if (isFinishing() || isDestroyed()) return;
         page.removeAllViews();
         page.addView(ScanLook.result(this, added, what, v -> finish(),
                 !added && LinkService.scanWanted() ? v -> recreate() : null), new FrameLayout.LayoutParams(Ui.FILL, Ui.FILL));
         page.requestApplyInsets();
+    }
+
+    /** Left with Done, Cancel or back: no code is coming. Try again is not leaving. */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (isFinishing() && !sending) LinkService.leaveScan();
     }
 
     @Override

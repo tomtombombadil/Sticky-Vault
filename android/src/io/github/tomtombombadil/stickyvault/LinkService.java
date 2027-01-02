@@ -104,6 +104,14 @@ public final class LinkService extends Service {
         else if (scanEnd != null) scanEnd.ended(false, "The app is off. Turn it on first.");
     }
 
+    /** The owner is done scanning. The Sticky stops waiting and says so, which takes the card away. */
+    static void leaveScan() {
+        if (running == null || !scanWanted() || !running.ready || running.gatt == null) return;
+        final BluetoothGattService service = running.gatt.getService(SERVICE);
+        if (service == null) return;
+        running.callback.send(running.gatt, service.getCharacteristic(ANSWER), new byte[] {4}, SCAN_LEFT, 0);
+    }
+
     private void scanEnded(boolean added, String text) {
         note(text);
         if (scanEnd != null) scanEnd.ended(added, text);
@@ -127,7 +135,7 @@ public final class LinkService extends Service {
     private boolean up;     // Android told us the Sticky is connected
     private boolean ready;  // ...and the app can answer
     private static final int ANSWERING = 0, READY = 1, LOCK = 2;  // READY and LOCK: also what is sent
-    private static final int KEY = 4, SCAN = 5;
+    private static final int KEY = 4, SCAN = 5, SCAN_LEFT = 6;
     private byte[] scan;   // what is being sent; wiped after
     private int scanSent, scanPart;
     // The Phone Key's messages: see KEY_ASK in components/ble/ble_keyboard.c.
@@ -610,6 +618,10 @@ public final class LinkService extends Service {
                 if (what == KEY) {
                     note(status == BluetoothGatt.GATT_SUCCESS ? "Gave the Sticky this phone's half of the key"
                             : "The Sticky didn't take the key (" + status + ")");
+                    return;
+                }
+                if (what == SCAN_LEFT) {
+                    if (status != BluetoothGatt.GATT_SUCCESS) note("The Sticky didn't take the end of the scan (" + status + ")");
                     return;
                 }
                 if (what == READY) {

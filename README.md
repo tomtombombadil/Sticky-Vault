@@ -143,7 +143,7 @@ the phone. A 2FA code you scan passes through it, but isn't kept there.
 1. On the Sticky, tap **2FA Codes**, then **Add Code**.
 2. In the app on your phone, tap **Scan the 2FA QR code** and point the camera at the code on the website.
 3. The Sticky shows the new code in its list, and the app turns green. If something went wrong, both say why,
-   and you can scan another code right away.
+   and you can scan another code right away: tap **Try again**. **Done** ends it on both.
 
 **A scanned code works at once, but it's only on the Sticky.** If the Sticky breaks or gets lost, so does the
 code. So move it to your KeePass file when you're at your computer:

@@ -883,8 +883,22 @@ static void scan_task(void *arg)
     vTaskDelete(NULL);
 }
 
+static void scan_left_task(void *arg)
+{
+    (void)arg;
+    ui_lock();
+    if (s_scanning && vault_is_unlocked()) scan_cancel();
+    else scan_stop();
+    ui_unlock();
+    vTaskDelete(NULL);
+}
+
 static void on_scan(const char *text)
 {
+    if (text == NULL) {  // Done or Cancel in the app: back to the list here too
+        if (xTaskCreate(scan_left_task, "scan", 8192, NULL, 4, NULL) != pdPASS) ble_keyboard_end_scan();
+        return;
+    }
     snprintf(s_scanned, sizeof s_scanned, "%s", text);
     if (xTaskCreate(scan_task, "scan", 8192, NULL, 4, NULL) != pdPASS) {
         wipe(s_scanned, sizeof s_scanned);
