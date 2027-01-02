@@ -836,13 +836,24 @@ static void code_options(size_t index)
 static bool s_scanning;  // under ui_lock()
 static char s_scanned[BLE_SCAN_MAX];
 
+static void on_scan(const char *text);
+static void scan_cancel(void);
+
+static void scan_stop(void)
+{
+    s_scanning = false;
+    ble_keyboard_end_scan();  // the app takes its scan button away
+}
+
 static void scan_task(void *arg)
 {
     (void)arg;
     ui_lock();
     if (s_scanning && vault_is_unlocked()) {
         const esp_err_t err = vault_code_add(s_scanned);
-        s_scanning = false;
+        wipe(s_scanned, sizeof s_scanned);  // before the next one may come
+        if (err == ESP_OK) scan_stop();
+        else ble_keyboard_want_scan(on_scan);  // refused: another one may follow at once
         ble_keyboard_scan_result(err == ESP_OK ? 0 : err == ESP_ERR_NOT_ALLOWED ? 1 : err == ESP_ERR_NOT_SUPPORTED ? 2 : 3);
         if (err == ESP_OK) {
             show_codes();  // straight to the list, where the new code is
@@ -854,16 +865,20 @@ static void scan_task(void *arg)
             }
             ui_totp_screen_set_note("Code added");
         } else {
-            ui_message_screen_show2("Code Not Added",
-                                    err == ESP_ERR_NOT_ALLOWED     ? "The Sticky already has this code. Look for it under 2FA Codes."
+            ui_message_screen_show("Code Not Added",
+                                    err == ESP_ERR_NOT_ALLOWED     ? "The Sticky already has this code. Look for it under 2FA Codes.\n\n"
+                                                                     "To add a different one, scan it with your phone now."
                                     : err == ESP_ERR_NOT_SUPPORTED ? "The Sticky can't use this kind of code. It takes the usual "
-                                                                     "time-based ones with 6 to 8 digits."
+                                                                     "time-based ones with 6 to 8 digits.\n\nTo add a different one, scan it with "
+                                                                     "your phone now."
                                                                    : "The code could not be saved on the memory card. Is the card in, "
-                                                                     "and is there room on it?",
-                                    "2FA Codes", show_codes, "Try Again", add_code);
+                                                                     "and is there room on it?\n\nThen scan it with your phone again.",
+                                    "2FA Codes", scan_cancel);
         }
+    } else {
+        wipe(s_scanned, sizeof s_scanned);
+        scan_stop();
     }
-    wipe(s_scanned, sizeof s_scanned);
     ui_unlock();
     vTaskDelete(NULL);
 }
@@ -873,14 +888,14 @@ static void on_scan(const char *text)
     snprintf(s_scanned, sizeof s_scanned, "%s", text);
     if (xTaskCreate(scan_task, "scan", 8192, NULL, 4, NULL) != pdPASS) {
         wipe(s_scanned, sizeof s_scanned);
+        ble_keyboard_end_scan();
         ble_keyboard_scan_result(3);
     }
 }
 
 static void scan_cancel(void)
 {
-    s_scanning = false;
-    ble_keyboard_end_scan();
+    scan_stop();
     show_codes();
 }
 
@@ -1246,6 +1261,7 @@ bool app_busy(void)
 void app_vault_file_changed(void)
 {
     ESP_LOGI(TAG, "vault file changed over USB: locking");
+    scan_stop();
     free_codes();
     vault_lock();
     if (vault_probe() == VAULT_HAS_PIN) {
