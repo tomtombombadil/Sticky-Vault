@@ -243,7 +243,7 @@ int main(int argc, char **argv)
         {"Google (tom.example@gmail.com) with a long name", {key, 20, TOTP_SHA1, 6, 30}},
         {"Microsoft", {key, 20, TOTP_SHA1, 6, 30}},
         {"Bank", {key, 20, TOTP_SHA1, 8, 60}},
-        {"Discord", {key, 20, TOTP_SHA1, 6, 30}},
+        {"* Discord: tom", {key, 20, TOTP_SHA1, 6, 30}},
     };
     ui_totp_screen_show(many, 5, fake_clock, on_select, on_button, on_button);
     shot(dir, "codes_paged");

@@ -759,7 +759,12 @@ static void totp_build(void)
     }
 
     if (s_totp.count > 0 && s_totp.on_type != NULL) {
-        lv_label_set_text(s_totp.note, "Tap a code to type it.");
+        bool star = false;  // a scanned code (main/app.c)
+        for (size_t i = s_totp.page * TOTP_PER_PAGE; i < s_totp.count && i < (s_totp.page + 1) * TOTP_PER_PAGE; i++) {
+            star = star || strncmp(s_totp.entries[i].name, "* ", 2) == 0;
+        }
+        lv_label_set_text(s_totp.note, star ? "Tap a code to type it.   * = not in KeePass yet: tap it to move it there."
+                                            : "Tap a code to type it.");
     }
     s_totp.bar_note = ui_bar_note(scr);
     ui_ref(&s_totp.bar_note);

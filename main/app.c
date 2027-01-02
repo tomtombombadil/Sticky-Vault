@@ -583,7 +583,7 @@ static void show_codes(void)
     s_code_waiting = count;
     for (size_t i = 0; i < scanned; i++) {
         char *name = s_code_names + i * NAME_MAX_2FA;
-        const int at = snprintf(name, NAME_MAX_2FA, "(Not in KeePass) ");
+        const int at = snprintf(name, NAME_MAX_2FA, "* ");
         const char *uri = vault_code(i);
         if (uri == NULL || totp_from_otp_field(uri, s_code_secrets + count * SECRET_MAX, SECRET_MAX,
                                                &s_codes[count].params) != ESP_OK) break;  // checked when it was added
