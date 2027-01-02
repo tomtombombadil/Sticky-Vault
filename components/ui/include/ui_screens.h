@@ -72,7 +72,7 @@ typedef bool (*ui_clock_cb_t)(int64_t *now);
 // `on_type` (may be NULL): a tap on an account's row; its index is passed.
 typedef void (*ui_index_cb_t)(size_t index);
 void ui_totp_screen_show(const ui_totp_entry_t *entries, size_t count, ui_clock_cb_t clock,
-                         ui_index_cb_t on_type, ui_button_cb_t on_back);
+                         ui_index_cb_t on_type, ui_button_cb_t on_add, ui_button_cb_t on_back);
 // A short line in the title bar, e.g. "Typed GitHub" ("" clears it).
 void ui_totp_screen_set_note(const char *note);
 

@@ -29,7 +29,7 @@ static const char *TAG = "bsp";
 #define EPD_SPI_HZ          (10 * 1000 * 1000)
 #define EPD_FRAME_BYTES     (BSP_EPD_WIDTH / 8 * BSP_EPD_HEIGHT)
 #define SPI_LOCK_FOREVER    portMAX_DELAY
-#define MAX_WIPE_HOOKS      8
+#define MAX_WIPE_HOOKS      16
 
 #define BUZZER_TIMER        LEDC_TIMER_0
 #define BUZZER_CHANNEL      LEDC_CHANNEL_0

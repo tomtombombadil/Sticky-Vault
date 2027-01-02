@@ -33,6 +33,12 @@ Samuel Neves. Used under CC0 1.0; license text in
 `make_fixtures.py`; they are data files, and no pykeepass code is in this
 repository.
 
+## ZXing core 3.5.4 (Apache 2.0)
+
+The Android app's QR code reader, from https://github.com/zxing/zxing. Fetched when the app is
+built (`android/build.sh`, checked by SHA-256). Apache License 2.0:
+https://www.apache.org/licenses/LICENSE-2.0. Not copied into this repository.
+
 ## LVGL (MIT)
 
 Fetched at build time by the ESP-IDF component manager from

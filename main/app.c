@@ -30,6 +30,7 @@
 #include "ui_screens.h"
 #include "usb_lock.h"
 #include "vault.h"
+#include "kp_totp.h"
 
 static const char *TAG = "app";
 
@@ -500,6 +501,12 @@ static void show_phone_key(void)
 static ui_totp_entry_t *s_codes;
 static uint8_t *s_code_secrets;
 static size_t s_code_count;
+#define NAME_MAX_2FA 80
+static char *s_code_names;     // of the scanned ones
+static size_t s_code_waiting;  // the first scanned one in s_codes: not in KeePass yet
+static size_t s_code_open;     // the scanned one a page is about (vault_code)
+static void show_waiting(size_t index);
+static void add_code(void);
 
 static void free_codes(void)
 {
@@ -512,13 +519,19 @@ static void free_codes(void)
         free(s_codes);
     }
     s_codes = NULL;
+    if (s_code_names != NULL) free(s_code_names);
+    s_code_names = NULL;
     s_code_secrets = NULL;
-    s_code_count = 0;
+    s_code_count = s_code_waiting = 0;
 }
 
-// A tap on a 2FA row types its current code.
+// A tap on a 2FA row types its current code; a scanned one has a menu.
 static void type_code(size_t index)
 {
+    if (index >= s_code_waiting && index < s_code_count) {
+        show_waiting(index);
+        return;
+    }
     int64_t now;
     uint32_t code;
     uint16_t left;
@@ -543,10 +556,11 @@ static void codes_back(void)
 static void show_codes(void)
 {
     free_codes();
-    const size_t n = vault_entry_count();
-    s_codes = calloc(n ? n : 1, sizeof(*s_codes));
-    s_code_secrets = calloc(n ? n : 1, SECRET_MAX);
-    if (s_codes == NULL || s_code_secrets == NULL) {
+    const size_t n = vault_entry_count(), scanned = vault_code_count();
+    s_codes = calloc(n + scanned + 1, sizeof(*s_codes));
+    s_code_secrets = calloc(n + scanned + 1, SECRET_MAX);
+    s_code_names = calloc(scanned + 1, NAME_MAX_2FA);
+    if (s_codes == NULL || s_code_secrets == NULL || s_code_names == NULL) {
         free_codes();
         ui_message_screen_show("2FA Codes", "Not enough memory.", "Home", show_home);
         return;
@@ -554,13 +568,11 @@ static void show_codes(void)
     size_t count = 0, skipped = 0;
     for (size_t i = 0; i < n; i++) {
         const kp_entry_t *e = vault_entry(i);
-        if (e == NULL || (e->otp == NULL && e->totp_seed == NULL)) {
+        if (e == NULL || !kp_entry_has_totp(e)) {
             continue;
         }
         uint8_t *secret = s_code_secrets + count * SECRET_MAX;
-        esp_err_t err = e->otp != NULL ? totp_from_otp_field(e->otp, secret, SECRET_MAX, &s_codes[count].params)
-                                       : totp_from_seed(e->totp_seed, e->totp_settings, secret, SECRET_MAX,
-                                                        &s_codes[count].params);
+        const esp_err_t err = kp_entry_totp(e, secret, SECRET_MAX, &s_codes[count].params);
         if (err != ESP_OK) {
             skipped++;
             continue;
@@ -568,12 +580,182 @@ static void show_codes(void)
         s_codes[count].name = e->title[0] ? e->title : "(no title)";
         count++;
     }
+    s_code_waiting = count;
+    for (size_t i = 0; i < scanned; i++) {
+        char *name = s_code_names + i * NAME_MAX_2FA;
+        const int at = snprintf(name, NAME_MAX_2FA, "(Not in KeePass) ");
+        const char *uri = vault_code(i);
+        if (uri == NULL || totp_from_otp_field(uri, s_code_secrets + count * SECRET_MAX, SECRET_MAX,
+                                               &s_codes[count].params) != ESP_OK) break;  // checked when it was added
+        totp_label(uri, name + at, NAME_MAX_2FA - (size_t)at);
+        s_codes[count++].name = name;
+    }
     s_code_count = count;
     if (skipped) {
         ESP_LOGW(TAG, "%u 2FA entries not supported (Steam or HOTP)", (unsigned)skipped);
     }
     app_typing_page(show_codes);
-    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, codes_back);
+    ui_totp_screen_show(s_codes, count, app_clock_now, type_code, add_code, codes_back);
+}
+
+// ---- Scanned codes that are not in the KeePass file yet (vault.h) ----
+
+static void type_waiting(void)
+{
+    const char *uri = vault_code(s_code_open);
+    uint8_t secret[SECRET_MAX];
+    totp_params_t p;
+    int64_t now;
+    uint32_t code;
+    uint16_t left;
+    char digits[12];
+    show_codes();
+    if (uri == NULL || totp_from_otp_field(uri, secret, sizeof secret, &p) != ESP_OK || !app_clock_now(&now) ||
+        totp_generate(&p, now, &code, &left) != ESP_OK) {
+        ui_totp_screen_set_note("Clock not set");
+    } else {
+        totp_format(code, p.digits, digits, sizeof digits);
+        ui_totp_screen_set_note(app_type_code(digits));
+        wipe(digits, sizeof digits);
+        wipe(&code, sizeof code);
+    }
+    wipe(secret, sizeof secret);
+}
+
+static void show_move(void);
+
+static void type_secret(void)
+{
+    const char *uri = vault_code(s_code_open);
+    uint8_t secret[SECRET_MAX];
+    char text[SECRET_MAX * 8 / 5 + 2];
+    totp_params_t p;
+    const char *note = "Nothing to type";
+    if (uri != NULL && totp_from_otp_field(uri, secret, sizeof secret, &p) == ESP_OK) {
+        totp_base32_encode(secret, p.secret_len, text, sizeof text);
+        note = app_type_only(text);
+        wipe(text, sizeof text);
+    }
+    wipe(secret, sizeof secret);
+    char body[360];
+    snprintf(body, sizeof body, "%s\n\nClick OK in KeePass and save the file. Send it to the Sticky from the web page.\n\n"
+             "The Sticky keeps this code until it finds it in the file you send.", note);
+    app_typing_page(show_move);
+    ui_message_screen_show2("Move to KeePass", body, "Done", show_codes, "Type It Again", show_move);
+}
+
+static void show_move(void)
+{
+    const char *uri = vault_code(s_code_open);
+    uint8_t secret[SECRET_MAX];
+    totp_params_t p = {0};
+    if (uri == NULL || totp_from_otp_field(uri, secret, sizeof secret, &p) != ESP_OK) {
+        show_codes();
+        return;
+    }
+    wipe(secret, sizeof secret);
+    char extra[120] = "";
+    if (p.digits != 6 || p.period_s != 30 || p.algorithm != TOTP_SHA1) {
+        snprintf(extra, sizeof extra, "\nAlso set there: %u digits, %u seconds, %s.", p.digits, p.period_s,
+                 p.algorithm == TOTP_SHA512 ? "SHA-512" : p.algorithm == TOTP_SHA256 ? "SHA-256" : "SHA-1");
+    }
+    char body[420];
+    snprintf(body, sizeof body, "1. In KeePass, open the entry. Click Tools, OTP Generator Settings.\n"
+             "2. Under time-based (TOTP), click in the shared secret box.\n"
+             "3. Tap Type It. It types wherever the cursor is.%s", extra);
+    app_typing_page(show_move);
+    ui_message_screen_show2("Move to KeePass", body, "Type It", type_secret, "Back", show_codes);
+}
+
+static void delete_waiting(void)
+{
+    if (vault_code_remove(s_code_open) == ESP_OK) show_codes();
+    else ui_message_screen_show("2FA Codes", "The card could not be written. Nothing was deleted.", "Back", show_codes);
+}
+
+static void pick_waiting(size_t choice)
+{
+    if (choice == 0) type_waiting();
+    else if (choice == 1) show_move();
+    else ui_message_screen_show2("Delete This Code?", "It is not in your KeePass file. Without it you may not be able to log in "
+                                 "to that website any more.", "Keep", show_codes, "Delete", delete_waiting);
+}
+
+static void show_waiting(size_t index)
+{
+    s_code_open = index - s_code_waiting;
+    static const char *const labels[] = {"Type the Code", "Move to KeePass", "Delete"};
+    app_typing_page(show_codes);
+    ui_choice_screen_show("Not in KeePass Yet", labels, 3, SIZE_MAX, pick_waiting, show_codes);
+}
+
+// Scanning: the app's camera sends the QR code's text. It arrives on the Bluetooth task, so
+// a task of its own saves it and shows the result.
+static bool s_scanning;  // under ui_lock()
+static char s_scanned[BLE_SCAN_MAX];
+
+static void scan_task(void *arg)
+{
+    (void)arg;
+    ui_lock();
+    if (s_scanning && vault_is_unlocked()) {
+        const esp_err_t err = vault_code_add(s_scanned);
+        s_scanning = false;
+        ble_keyboard_scan_result(err == ESP_OK ? 0 : err == ESP_ERR_NOT_ALLOWED ? 1 : err == ESP_ERR_NOT_SUPPORTED ? 2 : 3);
+        if (err == ESP_OK) {
+            ui_message_screen_show("Code Added", "It works now: you find it under 2FA Codes.\n\n"
+                                   "It is only on this Sticky. When you are at your computer, tap it and choose Move to "
+                                   "KeePass, so that it is in your backup too.", "2FA Codes", show_codes);
+        } else {
+            ui_message_screen_show("Add Code",
+                                   err == ESP_ERR_NOT_ALLOWED     ? "The Sticky already has this code."
+                                   : err == ESP_ERR_NOT_SUPPORTED ? "The Sticky can't use this kind of code."
+                                                                  : "The code could not be saved on the card.",
+                                   "2FA Codes", show_codes);
+        }
+    }
+    wipe(s_scanned, sizeof s_scanned);
+    ui_unlock();
+    vTaskDelete(NULL);
+}
+
+static void on_scan(const char *text)
+{
+    snprintf(s_scanned, sizeof s_scanned, "%s", text);
+    if (xTaskCreate(scan_task, "scan", 8192, NULL, 4, NULL) != pdPASS) {
+        wipe(s_scanned, sizeof s_scanned);
+        ble_keyboard_scan_result(3);
+    }
+}
+
+static void scan_cancel(void)
+{
+    s_scanning = false;
+    ble_keyboard_end_scan();
+    show_codes();
+}
+
+static void discard_codes(void)
+{
+    if (vault_codes_discard() == ESP_OK) add_code();
+    else ui_message_screen_show("Add Code", "The card could not be written.", "Back", show_codes);
+}
+
+static void add_code(void)
+{
+    if (vault_codes_foreign()) {
+        ui_message_screen_show2("Add Code", "The card has scanned codes saved with another master password. They can't be opened "
+                                "with this one.\n\nDelete them for good, to make room for new ones?", "Back", show_codes,
+                                "Delete Them", discard_codes);
+        return;
+    }
+    s_scanning = true;
+    const int apps = ble_keyboard_want_scan(on_scan);
+    ui_message_screen_show("Add Code", apps > 0
+                           ? "1. Open the Sticky Vault app on your phone.\n2. Tap Scan the 2FA QR code.\n"
+                             "3. Point the camera at the QR code on the website."
+                           : "Your phone isn't connected. Open the Sticky Vault app on it, with Bluetooth on.\n\n"
+                             "Then tap Scan the 2FA QR code there.", "Cancel", scan_cancel);
 }
 
 // ------------------------------------------------------------ passwords ---

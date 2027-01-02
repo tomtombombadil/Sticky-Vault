@@ -136,6 +136,9 @@ const char *vault_code(size_t index);  // Until the next add, remove or lock.
 // the file on the card belongs to another master password. ESP_ERR_NOT_ALLOWED: already here.
 esp_err_t vault_code_add(const char *otpauth);
 esp_err_t vault_code_remove(size_t index);
+// The card has codes that another master password locked; discard deletes them for good.
+bool vault_codes_foreign(void);
+esp_err_t vault_codes_discard(void);
 
 #ifdef __cplusplus
 }

@@ -110,6 +110,17 @@ typedef struct {
 // Which devices are a key now: each app shows whether its phone is one. Call at the start
 // and after every change.
 void ble_keyboard_tell_keys(const uint8_t id[][7], int n);
+
+// ---- A 2FA code scanned by the phone's camera ----
+// While wanted, the app shows its Scan button and may send one text (otpauth://...); at any
+// other time it is refused. `cb` runs on the Bluetooth task, with a text it must copy: the
+// buffer is wiped when it returns. Returns how many devices with the app were told.
+#define BLE_SCAN_MAX 512  // with the 0 at the end
+typedef void (*ble_scan_cb_t)(const char *text);
+int ble_keyboard_want_scan(ble_scan_cb_t cb);
+void ble_keyboard_end_scan(void);  // Also: wipes what has arrived so far.
+// Tells the app how it ended, after the callback: 0 = added, else why not (docs/BLUETOOTH.md).
+void ble_keyboard_scan_result(uint8_t why);
 // The connected devices that run the app. Returns how many.
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7]);
 // Asks each its question, as soon as it is connected; the first answer counts (*which).

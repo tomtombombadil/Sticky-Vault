@@ -27,6 +27,7 @@ public final class MainActivity extends Activity {
     private TextView history;
     private Button power;
     private Button lock;
+    private Button scan;
     private TextView key;
 
     @Override
@@ -66,12 +67,20 @@ public final class MainActivity extends Activity {
             else if (LinkService.isAKey()) explain("Keep this app installed", KEEP);
             else if (LinkService.keyLost()) explain("This phone's key was deleted", LOST);
         });
+        scan = new Button(this);
+        scan.setText("Scan the 2FA QR code");
+        scan.setTextSize(28);
+        scan.setAllCaps(false);
+        scan.setTextColor(0xFFFFFFFF);
+        scan.setMinHeight(6 * pad);
+        scan.setBackgroundTintList(ColorStateList.valueOf(0xFF1B5FAA));
+        scan.setOnClickListener(v -> startActivity(new Intent(this, ScanActivity.class)));
         final Button bluetooth = new Button(this);
         bluetooth.setText("Bluetooth settings");
         bluetooth.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         history = new TextView(this);
         history.setPadding(0, pad, 0, 0);
-        for (View v : new View[] {lock, key, status, what, power, bluetooth, history}) page.addView(v);
+        for (View v : new View[] {scan, lock, key, status, what, power, bluetooth, history}) page.addView(v);
         final ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         scroll.setPadding(pad, pad, pad, pad);
@@ -175,6 +184,7 @@ public final class MainActivity extends Activity {
         lock.setEnabled(on);
         lock.setText(on ? LinkService.lockButton() : "Off\nTap Start below");
         lock.setBackgroundTintList(ColorStateList.valueOf(on ? LinkService.lockColor() : 0xFF616161));
+        scan.setVisibility(on && LinkService.scanWanted() ? View.VISIBLE : View.GONE);
         key.setText(on ? LinkService.keyText() : "Key: off");
         final GradientDrawable box = new GradientDrawable();
         box.setCornerRadius(key.getPaddingStart() / 2f);

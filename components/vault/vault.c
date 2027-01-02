@@ -22,6 +22,7 @@
 #include "nvs_scrub.h"
 #include "pin_record.h"
 #include "code_box.h"
+#include "kp_totp.h"
 #include "totp.h"
 
 static const char *TAG = "vault";
@@ -321,10 +322,7 @@ static bool in_keepass(const char *otpauth)
     for (size_t i = 0; i < s_db.count && !found; i++) {
         const kp_entry_t *e = &s_db.entries[i];
         totp_params_t p;
-        if (e->otp == NULL && e->totp_seed == NULL) continue;
-        const esp_err_t err = e->otp != NULL ? totp_from_otp_field(e->otp, have, sizeof have, &p)
-                                             : totp_from_seed(e->totp_seed, e->totp_settings, have, sizeof have, &p);
-        found = err == ESP_OK && p.secret_len == n && memcmp(have, want, n) == 0;
+        found = kp_entry_totp(e, have, sizeof have, &p) == ESP_OK && p.secret_len == n && memcmp(have, want, n) == 0;
     }
     kdbx_wipe(want, sizeof want);
     kdbx_wipe(have, sizeof have);
@@ -494,6 +492,23 @@ esp_err_t vault_code_remove(size_t index)
     }
     give();
     return err;
+}
+
+bool vault_codes_foreign(void)
+{
+    take();
+    const bool f = s_unlocked && s_codes.foreign;
+    give();
+    return f;
+}
+
+esp_err_t vault_codes_discard(void)
+{
+    take();
+    const bool ok = s_unlocked && s_codes.ready && s_codes.foreign && write_box("", 0);
+    if (ok) s_codes.foreign = false;
+    give();
+    return ok ? ESP_OK : ESP_FAIL;
 }
 
 // Opens the file. `transformed` is reused when the file's KDF parameters

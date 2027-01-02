@@ -34,7 +34,7 @@ ar rcs "$OUT/argon2.a" "$OUT"/argon2/*.o
 cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DARGON2_NO_THREADS \
    -I"$HERE" -I"$MBED/include" -I"$L" -I"$ROOT/components/totp/include" -I"$V" -I"$V/include" \
    -I"$A/include" -I"$A/src" \
-   "$HERE/test_vault.c" "$V/kdbx.c" "$V/kp_db.c" "$V/inflate.c" "$ROOT/components/totp/totp.c" \
+   "$HERE/test_vault.c" "$V/kdbx.c" "$V/kp_db.c" "$V/kp_totp.c" "$V/inflate.c" "$ROOT/components/totp/totp.c" \
    "$OUT/argon2.a" "$OUT/libmbedcrypto.a" -o "$OUT/test_vault"
 "$OUT/test_vault" "$HERE/kdbx"
 

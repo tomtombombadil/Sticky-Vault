@@ -8,6 +8,7 @@
 #include "inflate.h"
 #include "kdbx.h"
 #include "kp_db.h"
+#include "kp_totp.h"
 #include "totp.h"
 
 static int s_failures;
@@ -176,6 +177,43 @@ static void check_inflate(void)
     CHECK(gzip_inflate(gz, sizeof gz, out, 10) < 0, "gzip into a short buffer");
 }
 
+// 2FA as KeePass itself (2.47 and newer) keeps it, against the RFC 6238 test values.
+static void check_keepass_totp(void)
+{
+    static const struct { const char *fields; uint32_t code; } k[] = {
+#define S(key, v) "<String><Key>" key "</Key><Value>" v "</Value></String>"
+        {S("TimeOtp-Secret-Base32", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"), 287082},
+        {S("TimeOtp-Secret-Base32", "gezd gnbv gy3t qojq gezd gnbv gy3t qojq") S("TimeOtp-Length", "8"), 94287082},
+        {S("TimeOtp-Length", "8") S("TimeOtp-Secret", "12345678901234567890") S("TimeOtp-Period", "30"), 94287082},
+        {S("TimeOtp-Secret-Hex", "3132333435363738393031323334353637383930") S("TimeOtp-Length", "8"), 94287082},
+        {S("TimeOtp-Secret-Base64", "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=") S("TimeOtp-Algorithm", "HMAC-SHA-1"), 287082},
+        {S("TimeOtp-Secret", "12345678901234567890123456789012") S("TimeOtp-Algorithm", "HMAC-SHA-256")
+         S("TimeOtp-Length", "8"), 46119246},
+        {S("TimeOtp-Secret-Base32", "") S("TOTP Seed", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"), 287082},
+        {S("TimeOtp-Secret-Base32", "GEZD1") , 0},
+        {S("TimeOtp-Secret-Hex", "313"), 0},
+        {S("TimeOtp-Secret-Base32", "GEZDGNBV") S("TimeOtp-Algorithm", "MD5"), 0},
+        {S("TimeOtp-Secret-Base32", "GEZDGNBV") S("TimeOtp-Length", "9"), 0},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        kdbx_payload_t p = {0};
+        p.xml = malloc(2048);
+        p.xml_len = (size_t)snprintf(p.xml, 2048, "<KeePassFile><Root><Group><Name>g</Name><Entry>" S("Title", "t")
+                                     "%s</Entry></Group></Root></KeePassFile>", k[i].fields);
+        kp_db_t db;
+        const kdbx_status_t s = kp_db_parse(&p, &db);
+        CHECK(s == KDBX_OK && db.count == 1, "KeePass 2FA %u: parse", (unsigned)i);
+        if (s != KDBX_OK) continue;
+        uint8_t secret[64];
+        totp_params_t t;
+        uint32_t code = 0;
+        CHECK(kp_entry_has_totp(&db.entries[0]), "KeePass 2FA %u: found", (unsigned)i);
+        if (kp_entry_totp(&db.entries[0], secret, sizeof secret, &t) == ESP_OK) totp_generate(&t, 59, &code, NULL);
+        CHECK(code == k[i].code, "KeePass 2FA %u: code %u", (unsigned)i, (unsigned)code);
+        kp_db_free(&db);
+    }
+}
+
 // Damaged XML (random bytes changed, cut short): never a crash or overrun.
 static void fuzz_xml(const char *dir)
 {
@@ -219,6 +257,7 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : "kdbx";
     check_inflate();
     check_otp_fields();
+    check_keepass_totp();
     check_file(dir, "argon2d_aes.kdbx", KDBX_KDF_ARGON2D, 0);
     check_file(dir, "argon2id_chacha.kdbx", KDBX_KDF_ARGON2ID, 1);
     check_file(dir, "aeskdf_aes.kdbx", KDBX_KDF_AES, 0);

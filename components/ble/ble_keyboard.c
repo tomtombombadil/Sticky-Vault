@@ -24,6 +24,7 @@
 
 #include "bsp_sticky.h"
 #include "macro.h"
+#include "mbedtls/platform_util.h"
 #include "esp_bt.h"
 #include "esp_hidd.h"
 #include "esp_log.h"
@@ -806,6 +807,7 @@ static void app_ask(uint16_t h)
 
 static void app_ready(uint16_t h);
 static void app_key_status(uint16_t h);
+static void app_scan_status(uint16_t h);
 
 // Two bytes on the ask characteristic: "status", then 1 = locked, 0 = unlocked. (A
 // question is 16 bytes.) Only to devices that run the app.
@@ -925,6 +927,113 @@ void ble_keyboard_tell_keys(const uint8_t id[][7], int n)
     for (int i = 0; i < links; i++) app_key_status(to[i]);
 }
 
+// A scanned code. To the app: 0x12 and 1 = scan now, 0 = not any more; 0x13 and the result.
+// Back, in order: 0x30, offset (2 bytes, low first), total (2), then the text's bytes.
+#define SCAN_WANTED 0x12
+#define SCAN_RESULT 0x13
+#define SCAN_PART   0x30
+#define SCAN_HEAD   5
+static struct {
+    ble_scan_cb_t cb;  // NULL = not wanted
+    uint16_t h;        // who sends
+    size_t got, total;
+    char text[BLE_SCAN_MAX];
+} s_scan;
+
+static int tell_apps(uint8_t what, uint8_t value)
+{
+    uint16_t to[LINKS_MAX];
+    int n = 0;
+    if (!s_started) return 0;
+    lock();
+    for (int i = 0; i < LINKS_MAX; i++) {
+        if (s_link[i].h != BLE_HS_CONN_HANDLE_NONE && s_link[i].secure && s_link[i].app) to[n++] = s_link[i].h;
+    }
+    unlock();
+    for (int i = 0; i < n; i++) {
+        const uint8_t v[2] = {what, value};
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(v, sizeof v);
+        if (om != NULL) ble_gatts_notify_custom(to[i], s_ask_handle, om);
+    }
+    return n;
+}
+
+static void scan_clear(void)  // under lock()
+{
+    mbedtls_platform_zeroize(s_scan.text, sizeof s_scan.text);
+    s_scan.got = s_scan.total = 0;
+    s_scan.h = BLE_HS_CONN_HANDLE_NONE;
+}
+
+// An app that connects while a code is wanted.
+static void app_scan_status(uint16_t h)
+{
+    const uint8_t v[2] = {SCAN_WANTED, 1};
+    lock();
+    const bool wanted = s_scan.cb != NULL;
+    unlock();
+    struct os_mbuf *om = wanted ? ble_hs_mbuf_from_flat(v, sizeof v) : NULL;
+    if (om != NULL) ble_gatts_notify_custom(h, s_ask_handle, om);
+}
+
+int ble_keyboard_want_scan(ble_scan_cb_t cb)
+{
+    if (!s_started) return 0;
+    lock();
+    scan_clear();
+    s_scan.cb = cb;
+    unlock();
+    return tell_apps(SCAN_WANTED, 1);
+}
+
+void ble_keyboard_end_scan(void)
+{
+    if (!s_started) return;
+    lock();
+    const bool was = s_scan.cb != NULL;
+    s_scan.cb = NULL;
+    scan_clear();
+    unlock();
+    if (was) tell_apps(SCAN_WANTED, 0);
+}
+
+void ble_keyboard_scan_result(uint8_t why) { tell_apps(SCAN_RESULT, why); }
+
+// One part. False: not wanted, not from the app, or not in order.
+static bool scan_part(uint16_t h, const uint8_t *p, size_t len)
+{
+    const size_t at = p[1] | (size_t)p[2] << 8, total = p[3] | (size_t)p[4] << 8, n = len - SCAN_HEAD;
+    static char text[BLE_SCAN_MAX];  // Bluetooth task only
+    ble_scan_cb_t cb = NULL;
+    lock();
+    const link_t *l = find_link(h);
+    bool ok = s_scan.cb != NULL && l != NULL && l->secure && l->app && n > 0 && total < BLE_SCAN_MAX;
+    if (ok && at == 0) {  // also when it starts again
+        scan_clear();
+        s_scan.h = h;
+        s_scan.total = total;
+    }
+    ok = ok && s_scan.h == h && s_scan.total == total && at == s_scan.got && n <= total - at &&
+         memchr(p + SCAN_HEAD, 0, n) == NULL;
+    if (ok) {
+        memcpy(s_scan.text + at, p + SCAN_HEAD, n);
+        s_scan.got += n;
+        if (s_scan.got == total) {
+            memcpy(text, s_scan.text, total);
+            text[total] = 0;
+            cb = s_scan.cb;
+            s_scan.cb = NULL;  // one code each time
+            scan_clear();
+        }
+    }
+    unlock();
+    if (cb != NULL) {
+        cb(text);
+        mbedtls_platform_zeroize(text, sizeof text);
+    }
+    return ok;
+}
+
 int ble_keyboard_apps(uint8_t id[BLE_PHONES_MAX][7])
 {
     int n = 0;
@@ -1023,7 +1132,15 @@ static int app_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt *ct
     (void)arg;
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
     uint8_t got[KEY_LEN];
-    uint16_t len = 0;
+    uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+    if (len > SCAN_HEAD && len <= 256 && len != sizeof s_pt.ask && len != KEY_LEN) {
+        uint8_t part[256];
+        uint16_t n = 0;
+        const bool ok = ble_hs_mbuf_to_flat(ctxt->om, part, sizeof part, &n) == 0 && part[0] == SCAN_PART &&
+                        scan_part(h, part, n);
+        mbedtls_platform_zeroize(part, sizeof part);
+        return ok ? 0 : BLE_ATT_ERR_UNLIKELY;
+    }
     const int rc = ble_hs_mbuf_to_flat(ctxt->om, got, sizeof got, &len);
     if (rc == 0 && len == 1 && got[0] == 1) {  // "ready": the app listens now
         app_ready(h);
@@ -1119,6 +1236,7 @@ static void app_ready(uint16_t h)
     app_ask(h);
     app_status(h);
     app_key_status(h);
+    app_scan_status(h);
 }
 
 // How strong the phone's signal is here, for locking when it leaves: the link itself
@@ -1547,6 +1665,7 @@ esp_err_t ble_keyboard_start(void)
     // NimBLE and logs, which needs more stack than the shared timer task has.
     if (xTaskCreate(tick_task, "ble_tick", 6144, NULL, 2, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     bsp_register_wipe_hook(ble_keyboard_cancel);
+    bsp_register_wipe_hook(ble_keyboard_end_scan);
     return ESP_OK;
 }
 

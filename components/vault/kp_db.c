@@ -208,6 +208,13 @@ static void start_element(parser_t *p, elem_t e)
     }
 }
 
+static void set_timeotp(kp_entry_t *e, const char *v, int kind)
+{
+    if (*v == 0) return;
+    e->timeotp_secret = v;
+    e->timeotp_kind = kind;
+}
+
 static void end_element(parser_t *p, elem_t e)
 {
     if (e == E_GROUP) {
@@ -226,6 +233,13 @@ static void end_element(parser_t *p, elem_t e)
         else if (strcmp(p->key, "otp") == 0) en->otp = v;
         else if (strcmp(p->key, "TOTP Seed") == 0) en->totp_seed = v;
         else if (strcmp(p->key, "TOTP Settings") == 0) en->totp_settings = v;
+        else if (strcmp(p->key, "TimeOtp-Secret-Base32") == 0) set_timeotp(en, v, KP_BASE32);
+        else if (strcmp(p->key, "TimeOtp-Secret") == 0) set_timeotp(en, v, KP_UTF8);
+        else if (strcmp(p->key, "TimeOtp-Secret-Hex") == 0) set_timeotp(en, v, KP_HEX);
+        else if (strcmp(p->key, "TimeOtp-Secret-Base64") == 0) set_timeotp(en, v, KP_BASE64);
+        else if (strcmp(p->key, "TimeOtp-Length") == 0) en->timeotp_length = v;
+        else if (strcmp(p->key, "TimeOtp-Period") == 0) en->timeotp_period = v;
+        else if (strcmp(p->key, "TimeOtp-Algorithm") == 0) en->timeotp_algorithm = v;
     }
 }
 

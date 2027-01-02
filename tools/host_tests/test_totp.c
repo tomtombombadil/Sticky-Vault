@@ -17,8 +17,42 @@ static int s_failures;
         }                                        \
     } while (0)
 
+// Names and keys of scanned QR codes.
+static int check_scanned(void)
+{
+    static const struct { const char *uri, *label; } k[] = {
+        {"otpauth://totp/GitHub:tom?secret=AAAA&issuer=GitHub", "GitHub:tom"},
+        {"otpauth://totp/tom%40example.com?secret=AAAA&issuer=Big%20Bank", "Big Bank: tom@example.com"},
+        {"otpauth://totp/a+b?secret=AAAA", "a+b"},
+        {"otpauth://totp/?secret=AAAA&issuer=Shop", "Shop"},
+        {"otpauth://totp/x%0Ay%", "x y%"},
+        {"otpauth://hotp/x?secret=AAAA", ""},
+    };
+    int bad = 0;
+    char out[80], tiny[6];
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        totp_label(k[i].uri, out, sizeof out);
+        if (strcmp(out, k[i].label) != 0) { printf("label %u: '%s'\n", (unsigned)i, out); bad++; }
+    }
+    totp_label(k[1].uri, tiny, sizeof tiny);
+    if (strcmp(tiny, "tom@e") != 0) { printf("short label: '%s'\n", tiny); bad++; }
+    for (size_t n = 1; n <= 64; n++) {  // there and back, every length
+        uint8_t key[64], back[64];
+        char text[64 * 8 / 5 + 2];
+        size_t len = 0;
+        for (size_t i = 0; i < n; i++) key[i] = (uint8_t)(i * 73 + n * 31);
+        totp_base32_encode(key, n, text, sizeof text);
+        if (totp_base32_decode(text, back, sizeof back, &len) != ESP_OK || len != n || memcmp(key, back, n) != 0) {
+            printf("base32 %u bytes: '%s'\n", (unsigned)n, text);
+            bad++;
+        }
+    }
+    return bad;
+}
+
 int main(void)
 {
+    if (check_scanned() != 0) return 1;
     // RFC 4226 appendix D: secret "12345678901234567890", 6 digits.
     static const uint32_t hotp[] = {755224, 287082, 359152, 969429, 338314,
                                     254676, 287922, 162583, 399871, 520489};
