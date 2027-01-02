@@ -1059,6 +1059,11 @@ static esp_err_t show_lock_screen(void)
     return ui_display_show_final(build_lock_screen);
 }
 
+void ui_after_sleep(void)
+{
+    ui_display_after_sleep(build_lock_screen);
+}
+
 static void build_restart_screen(void)
 {
     lv_obj_t *scr = lv_obj_create(NULL);

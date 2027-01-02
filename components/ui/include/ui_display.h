@@ -63,6 +63,13 @@ bool ui_display_held(void);  // For a key's handler: this tap was a hold.
 // it at once with a full refresh. Nothing is drawn over it afterwards.
 esp_err_t ui_display_show_final(void (*build)(void));
 
+// After deep sleep, before the first page: `build` draws the screen that was up during
+// the sleep. If it is exactly that (a checksum kept through the sleep), the first page
+// comes with the quick redraw, a second sooner. Otherwise nothing changes.
+void ui_display_after_sleep(void (*build)(void));
+// Wait until the first page is on the panel (true), at most `ms`.
+bool ui_display_wait_page(int ms);
+
 void ui_lock(void);
 void ui_unlock(void);
 

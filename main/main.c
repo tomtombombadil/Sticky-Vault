@@ -12,6 +12,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdatomic.h>
+#include <string.h>
 #include <time.h>
 
 #include "ble_keyboard.h"
@@ -26,6 +27,7 @@
 #include "owner.h"
 #include "console.h"
 #include "crash_note.h"
+#include "esp_heap_caps.h"
 #include "log_ring.h"
 #include "usb_lock.h"
 #include "freertos/FreeRTOS.h"
@@ -41,6 +43,18 @@ static const char *TAG = "main";
 #define HOLD_RESTART_MS   3000
 #define FACE_DOWN_MS      1500  // screen down this long while unlocked -> lock
 #define IDLE_SLEEP_MS     (5 * 60 * 1000)
+
+// The memory keeps its contents through a crash or the reset button, and then no wipe hook
+// ran: clear what an open vault may have left. Not after deep sleep (it had no power).
+static void wipe_old_memory(void)
+{
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP) return;
+    const size_t size = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    void *all = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    if (all == NULL) return;
+    memset(all, 0, size);
+    heap_caps_free(all);
+}
 
 static void report_board(void)
 {
@@ -113,6 +127,9 @@ void app_main(void)
 {
     // Must come first: without it the board turns off when the button is let go.
     ESP_ERROR_CHECK(bsp_power_latch());
+    // The build starts at Warning: the chip's own start-up lines cost 0.1 s of every wake-up.
+    esp_log_level_set("*", ESP_LOG_INFO);
+    wipe_old_memory();
     log_ring_start();  // keep the log on the Sticky (USB command logdump)
     ESP_ERROR_CHECK(bsp_init());
     report_board();
@@ -128,13 +145,13 @@ void app_main(void)
     ui_screens_init();
     if (bsp_display_init() == ESP_OK && ui_display_start(UI_LANDSCAPE) == ESP_OK) {
         owner_init();
+        ui_after_sleep();
         ui_lock();
-        app_start();
+        app_start_quick();
         ui_unlock();
     } else {
         ESP_LOGE(TAG, "screen did not start");
     }
-    log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
     battery_tick();
     ble_keyboard_on_done(app_type_done);
     ble_keyboard_on_lock(phone_lock);
@@ -142,6 +159,10 @@ void app_main(void)
         ESP_LOGE(TAG, "Bluetooth keyboard did not start");
     }
     bsp_buzzer_tone(2000, 40);
+    // The card shares its wires with the screen: only once the keypad is up.
+    ui_display_wait_page(5000);
+    app_check_card();
+    log_ring_load_saved();  // the card's copy, when the power was off or the Sticky slept
 
     // A tap = press then release. Acting on the release means the button is
     // up when the board sleeps (it wakes on the button being down), and the

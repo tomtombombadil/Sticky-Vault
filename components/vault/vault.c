@@ -930,6 +930,12 @@ vault_state_t vault_probe(void)
     return state;
 }
 
+bool vault_has_pin(void)
+{
+    pin_record_t rec;
+    return read_record(&rec);
+}
+
 kdbx_status_t vault_unlock_password(const char *password)
 {
     uint8_t composite[32], fingerprint[32] = {0}, transformed[32] = {0};

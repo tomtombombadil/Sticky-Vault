@@ -210,8 +210,8 @@ esp_err_t bsp_init(void)
     ESP_RETURN_ON_ERROR(output(GPIO(BSP_PIN_EPD_CS), 1), TAG, "EPD CS");
     ESP_RETURN_ON_ERROR(output(GPIO(BSP_PIN_EPD_DC), 1), TAG, "EPD DC");
     ESP_RETURN_ON_ERROR(output(GPIO(BSP_PIN_EPD_RST), 1), TAG, "EPD reset");
-    ESP_RETURN_ON_ERROR(output(GPIO(BSP_PIN_EPD_EN), 0), TAG, "EPD power");
-    vTaskDelay(pdMS_TO_TICKS(100));  // Power latch and rails settle.
+    ESP_RETURN_ON_ERROR(output(GPIO(BSP_PIN_EPD_EN), 1), TAG, "EPD power");
+    vTaskDelay(pdMS_TO_TICKS(100));  // Power latch and rails (the panel's too) settle.
 
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
@@ -458,9 +458,7 @@ i2c_master_bus_handle_t bsp_i2c_sensor_bus(void) { return s_sensor_bus; }
 
 static esp_err_t display_create(void)
 {
-    ESP_RETURN_ON_ERROR(gpio_set_level(GPIO(BSP_PIN_EPD_EN), 1), TAG, "panel power");
-    vTaskDelay(pdMS_TO_TICKS(100));
-
+    // The panel has had power since bsp_init().
     spi_device_interface_config_t dev = {
         .clock_speed_hz = EPD_SPI_HZ,
         .mode = 0,

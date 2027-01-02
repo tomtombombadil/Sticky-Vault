@@ -55,6 +55,7 @@ typedef enum {
 esp_err_t vault_init(void);
 
 vault_state_t vault_probe(void);
+bool vault_has_pin(void);  // a PIN is set up (doesn't look at the card)
 
 // Card in and mounted (mounts it if needed). For the USB file manager.
 bool vault_card_ready(void);

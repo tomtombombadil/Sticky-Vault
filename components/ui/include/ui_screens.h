@@ -238,6 +238,9 @@ void ui_set_owner(const char *name, const char *contact);
 
 // Says "Dev Mode is on" on the lock screen, from the next one shown.
 void ui_set_dev_mode(bool on);
+// Once at the start, when the owner's details and Dev Mode are known: after deep sleep the
+// first page then comes with the quick redraw (ui_display_after_sleep).
+void ui_after_sleep(void);
 
 // The side buttons: step < (-1) or > (+1) on a paged screen, as if that key
 // was tapped. Returns false if the screen has no page keys.

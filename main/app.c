@@ -91,6 +91,30 @@ void app_start(void)
     }
 }
 
+// At the start the keypad comes first; the card (0.3 s) is looked at once it is up.
+static bool s_card_unseen;
+
+void app_start_quick(void)
+{
+    if (!vault_has_pin()) {
+        app_start();
+        return;
+    }
+    s_card_unseen = true;
+    tell_keys();
+    show_pin_entry(NULL);
+}
+
+void app_check_card(void)
+{
+    if (!s_card_unseen) return;
+    s_card_unseen = false;
+    if (vault_probe() == VAULT_HAS_PIN) return;
+    ui_lock();
+    if (!app_busy() && !vault_is_unlocked()) app_start();  // says what is missing
+    ui_unlock();
+}
+
 // ------------------------------------------------------- unlocking task ---
 
 typedef enum { JOB_PASSWORD, JOB_PIN, JOB_PHONE_ADD, JOB_PHONE_OFF } job_kind_t;

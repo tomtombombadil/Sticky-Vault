@@ -1265,6 +1265,11 @@ esp_err_t seeed_epaper_panel_read_register8(seeed_epaper_panel_handle_t panel,
     return seeed_epaper_panel_read_data(panel, ret_value);
 }
 
+void seeed_epaper_panel_assume_baseline(seeed_epaper_panel_handle_t panel)
+{
+    if (panel != NULL) panel->partial_ready = true;
+}
+
 esp_err_t seeed_epaper_panel_prepare(seeed_epaper_panel_handle_t panel,
                                      seeed_epaper_refresh_mode_t mode)
 {
