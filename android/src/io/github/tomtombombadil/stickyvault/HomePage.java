@@ -32,6 +32,7 @@ final class HomePage extends LinearLayout {
     private final ImageView offline, troubleIcon, keyIcon;
     private final VaultView vault;
     private final Switch power, ask;
+    private static final int PILL_GAP = 8;
     private HomeState now = new HomeState();
     private boolean moves;   // the door was on the screen, so a change may be seen
     private int heroColor;   // what the big card has now
@@ -99,22 +100,23 @@ final class HomePage extends LinearLayout {
         // Locked or not.
         hero = Ui.column(c);
         hero.setGravity(Gravity.CENTER);
-        hero.setMinimumHeight(Ui.dp(c, 328));  // as tall with the button as without
-        hero.setPadding(Ui.dp(c, 24), Ui.dp(c, 24), Ui.dp(c, 24), Ui.dp(c, 24));
+        // As tall with the button as without, and low enough that the whole page fits (Tom, 2027-01-02).
+        hero.setMinimumHeight(Ui.dp(c, 284));
+        hero.setPadding(Ui.dp(c, 24), Ui.dp(c, 12), Ui.dp(c, 24), Ui.dp(c, 12));
         vault = new VaultView(c, this::paint);
         hero.addView(vault, new LayoutParams(Ui.dp(c, 150), Ui.dp(c, 132)));
         offline = Ui.icon(c, R.drawable.offline, Ui.WHITE);
         hero.addView(offline, new LayoutParams(Ui.dp(c, 104), Ui.dp(c, 104)));
         lockTitle = Ui.text(c, "", 38, Ui.WHITE, true);
         lockTitle.setGravity(Gravity.CENTER);
-        hero.addView(lockTitle, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 6));
+        hero.addView(lockTitle, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 2));
         lockText = Ui.text(c, "", 17, 0xE6FFFFFF, false);
         lockText.setGravity(Gravity.CENTER);
         hero.addView(lockText, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 2));
         lockPill = Ui.text(c, "Tap to lock", 18, c.getColor(R.color.bad), true);
         lockPill.setBackground(Ui.shape(c, Ui.WHITE, 27));
-        lockPill.setPadding(Ui.dp(c, 30), Ui.dp(c, 13), Ui.dp(c, 30), Ui.dp(c, 13));
-        hero.addView(lockPill, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, 14));
+        lockPill.setPadding(Ui.dp(c, 30), Ui.dp(c, 11), Ui.dp(c, 30), Ui.dp(c, 11));
+        hero.addView(lockPill, Ui.at(c, Ui.WRAP, Ui.WRAP, 0, PILL_GAP));
         hero.setOnClickListener(v -> actions.lock());
         hero.addOnLayoutChangeListener((v, l, t, r, b, l0, t0, r0, b0) -> glide());
         addView(hero);
@@ -195,8 +197,8 @@ final class HomePage extends LinearLayout {
 
     private static LinearLayout entry(Context c, String title, String text, View end, OnClickListener tap) {
         final LinearLayout row = Ui.row(c);
-        row.setMinimumHeight(Ui.dp(c, 64));
-        row.setPadding(Ui.dp(c, 20), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 12));
+        row.setMinimumHeight(Ui.dp(c, 58));
+        row.setPadding(Ui.dp(c, 20), Ui.dp(c, 9), Ui.dp(c, 16), Ui.dp(c, 9));
         Ui.back(row, 0, 0);
         final LinearLayout words = Ui.column(c);
         words.addView(Ui.text(c, title, 17, c.getColor(R.color.ink), false));
@@ -263,7 +265,7 @@ final class HomePage extends LinearLayout {
             say(keyText, s.key == HomeState.A_KEY ? "On when last connected" : "Off when last connected");
         } else if (s.key == HomeState.A_KEY) {
             say(keyTitle, "This phone is a key");
-            say(keyText, "Your PIN works only with it nearby");
+            say(keyText, "Your PIN needs it nearby");
         } else if (s.key == HomeState.KEY_LOST) {
             say(keyTitle, "Key deleted");
             say(keyText, "Tap to see what to do");
@@ -307,7 +309,7 @@ final class HomePage extends LinearLayout {
         final float gone = VaultView.part(vault.at(), 0, 0.2f);
         lockPill.setVisibility(!known ? GONE : gone < 1 ? VISIBLE : INVISIBLE);
         lockPill.setAlpha(1 - gone);
-        final float down = known ? (lockPill.getHeight() + Ui.dp(getContext(), 14)) / 2f * VaultView.part(vault.at(), 0.15f, VaultView.SHUT) : 0;
+        final float down = known ? (lockPill.getHeight() + Ui.dp(getContext(), PILL_GAP)) / 2f * VaultView.part(vault.at(), 0.15f, VaultView.SHUT) : 0;
         vault.setTranslationY(down);
         lockTitle.setTranslationY(down);
         lockText.setTranslationY(down);

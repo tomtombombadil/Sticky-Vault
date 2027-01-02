@@ -33,12 +33,13 @@ adb shell settings put system font_scale 1.0
 fit() {
   adb shell wm size "$2"; adb shell wm density "$3"; adb shell cmd overlay enable-exclusive --category "$4" > /dev/null; sleep 3
   adb shell am start -W -S -n $ID/.DemoActivity --es show asks > /dev/null; shot "fit-$1"
-  adb shell input swipe 500 1000 500 300 300; shot "fit-$1-scrolled"
+  adb shell input swipe 500 1500 500 300 300; sleep 1; adb shell input swipe 500 1500 500 300 300; shot "fit-$1-scrolled"
 }
 G=com.android.internal.systemui.navbar.gestural; B3=com.android.internal.systemui.navbar.threebutton
 fit gestures 1080x2424 420 $G
 fit buttons 1080x2424 420 $B3
 fit larger 1080x2424 480 $B3
+adb shell settings put system font_scale 1.15; fit text 1080x2424 420 $G; adb shell settings put system font_scale 1.0
 fit small 1080x1920 480 $B3
 adb shell wm size reset; adb shell wm density reset; adb shell cmd overlay enable-exclusive --category $G > /dev/null; sleep 3
 # The app itself: started, turned on (no Sticky here), and its Details page.
