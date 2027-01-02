@@ -687,7 +687,8 @@ void vault_on_phone_ask(vault_phone_ask_t ask) { s_ask = ask; }
 
 static vault_pin_result_t phone_result(vault_phone_result_t r)
 {
-    return r == VAULT_PHONE_NO_KEY ? VAULT_PIN_PHONE_NEW : r == VAULT_PHONE_OLD_APP ? VAULT_PIN_PHONE_APP : VAULT_PIN_NO_PHONE;
+    return r == VAULT_PHONE_NO_KEY ? VAULT_PIN_PHONE_NEW : r == VAULT_PHONE_OLD_APP ? VAULT_PIN_PHONE_APP
+         : r == VAULT_PHONE_SAID_NO ? VAULT_PIN_PHONE_NO : VAULT_PIN_NO_PHONE;
 }
 
 // The phones' half of the key, from whichever of them answers first.
@@ -784,8 +785,9 @@ static vault_pin_result_t get_half(const pin_record_t *rec, uint8_t half[PHONE_H
     xSemaphoreTake(s_prep.mux, portMAX_DELAY);
     const bool running = s_prep.running;
     xSemaphoreGive(s_prep.mux);
+    // So long because a phone may ask its owner first.
     // Also when it was dropped meanwhile: only one may ask the phone at a time.
-    if (running && xSemaphoreTake(s_prep.done, pdMS_TO_TICKS(15000)) == pdTRUE) xSemaphoreGive(s_prep.done);
+    if (running && xSemaphoreTake(s_prep.done, pdMS_TO_TICKS(60000)) == pdTRUE) xSemaphoreGive(s_prep.done);
     xSemaphoreTake(s_prep.mux, portMAX_DELAY);
     const bool ready = s_prep.asked && memcmp(s_prep.tag, rec->tag, sizeof s_prep.tag) == 0;
     const vault_pin_result_t r = s_prep.result;

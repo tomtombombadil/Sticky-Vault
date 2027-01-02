@@ -19,6 +19,7 @@ final class HomePage extends LinearLayout {
         void lock();
         void scan();
         void key();
+        void ask(boolean on);
         void power(boolean on);
         void fix(int problem);
         void help();
@@ -26,11 +27,11 @@ final class HomePage extends LinearLayout {
     }
 
     private final LinearLayout welcome, hero, trouble, scan, key, more;
-    private final View dot;
+    private final View dot, askRow, askLine;
     private final TextView link, lockTitle, lockText, lockPill, notice, troubleTitle, troubleText, troubleButton, keyTitle, keyText;
     private final ImageView offline, troubleIcon, keyIcon;
     private final VaultView vault;
-    private final Switch power;
+    private final Switch power, ask;
     private HomeState now = new HomeState();
     private boolean moves;   // the door was on the screen, so a change may be seen
     private int heroColor;   // what the big card has now
@@ -157,16 +158,26 @@ final class HomePage extends LinearLayout {
 
         // The rest.
         more = Ui.card(c);
-        power = new Switch(c);
-        power.setClickable(false);
-        power.setFocusable(false);
-        power.setBackground(null);
+        ask = light(c);
+        askRow = entry(c, "Ask before unlocking", "The PIN then also needs your tap here", ask, v -> actions.ask(!now.ask));
+        more.addView(askRow);
+        askLine = divider(c);
+        power = light(c);
         more.addView(entry(c, "Stay connected", "Also when the app is closed", power, v -> actions.power(!now.on)));
         divider(c);
         more.addView(entry(c, "How it works", null, Ui.icon(c, R.drawable.next, soft), v -> actions.help()));
         divider(c);
         more.addView(entry(c, "Details", "If something doesn't work", Ui.icon(c, R.drawable.next, soft), v -> actions.details()));
         addView(more, Ui.at(c, Ui.FILL, Ui.WRAP, 0, 14));
+    }
+
+    /** A switch that only shows: the whole row is tapped. */
+    private static Switch light(Context c) {
+        final Switch s = new Switch(c);
+        s.setClickable(false);
+        s.setFocusable(false);
+        s.setBackground(null);
+        return s;
     }
 
     private static void point(LinearLayout to, int icon, String title, String text) {
@@ -196,12 +207,13 @@ final class HomePage extends LinearLayout {
         return row;
     }
 
-    private void divider(Context c) {
+    private View divider(Context c) {
         final View line = new View(c);
         line.setBackgroundColor(c.getColor(R.color.line));
         final LayoutParams at = new LayoutParams(Ui.FILL, Math.max(1, Ui.dp(c, 1)));
         at.setMarginStart(Ui.dp(c, 20));
         more.addView(line, at);
+        return line;
     }
 
     private static void seen(View v, boolean yes) {
@@ -227,6 +239,9 @@ final class HomePage extends LinearLayout {
         seen(notice, s.on && !s.notice.isEmpty());
         say(notice, s.notice);
         power.setChecked(s.on);
+        ask.setChecked(s.ask);
+        seen(askRow, s.key == HomeState.A_KEY);
+        seen(askLine, s.key == HomeState.A_KEY);
 
         final boolean known = s.live && s.lock != HomeState.UNKNOWN, open = known && s.lock == HomeState.UNLOCKED;
         seen(vault, known);

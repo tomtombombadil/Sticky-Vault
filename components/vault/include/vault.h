@@ -47,6 +47,7 @@ typedef enum {
     VAULT_PIN_NO_PHONE,   // No answer from the phone.
     VAULT_PIN_PHONE_NEW,  // The phone lost its key (the app was installed again).
     VAULT_PIN_PHONE_APP,  // The app on the phone is too old.
+    VAULT_PIN_PHONE_NO,   // The phone asked its owner, who said no.
     VAULT_PIN_FAILED,     // vault_phone_*: not done, nothing changed.
 } vault_pin_result_t;
 
@@ -95,7 +96,7 @@ uint32_t vault_full_unlock_ms(void);
 
 #define VAULT_PHONES_MAX 4
 
-typedef enum { VAULT_PHONE_OK, VAULT_PHONE_ABSENT, VAULT_PHONE_NO_KEY, VAULT_PHONE_OLD_APP } vault_phone_result_t;
+typedef enum { VAULT_PHONE_OK, VAULT_PHONE_ABSENT, VAULT_PHONE_NO_KEY, VAULT_PHONE_OLD_APP, VAULT_PHONE_SAID_NO } vault_phone_result_t;
 typedef struct {
     uint8_t id[7];  // whom to ask: ble_keyboard_apps()
     uint8_t question[16];

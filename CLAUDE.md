@@ -206,6 +206,9 @@ TOTP authenticator + macro pad. The plan is `docs/SPEC.md`.
   install over the old app, never to uninstall. The app's key is green only if the Sticky lists the phone AND
   the key is still in it. Asking for the master password before adding a phone: Tom said no, it doesn't address
   the cause. No recovery code either: the master password is the spare way in (Tom, 2027-01-01).
+- **Ask before unlocking (v0.33, app 1.7; Tom 2027-01-02: only as an option)**: a switch in the app, off by default; the phone
+  then gives its half only after its owner's tap. `UnlockAsk.java` (the rules, tested in CI), `AskActivity.java`, messages 6 / 7 /
+  0x24. Off must stay exactly as fast as before: no extra message, no setting on the Sticky.
 - **Scanned 2FA codes (v0.29, app 0.8; Tom 2027-01-01: KeePass stays the real home)**: Add Code on the 2FA page, the
   app's camera (`ScanActivity.java`, ZXing), 0x12 / 0x30 / 0x13. They wait in `vault/codes.bin` (`code_box.h`: the key
   comes from the stretched vault key, never the plain password hash) until they turn up in the KeePass file, then the

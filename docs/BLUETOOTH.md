@@ -323,7 +323,12 @@ code-checked, encrypted links only):
 | `20` + 16 bytes: the Phone Key's question | `21` + 16 bytes, or `03` = I have no key |
 | `23` + 16 bytes: the same, and make the key if there is none | as above |
 | | `01`: the app listens now; `02`: lock the Sticky; `04`: the owner left the scan page, stop waiting for a code (refused unless one is wanted) |
+| `24` + `0`: nobody waits for the key any more (only to an app that said `06`) | nothing |
+| | `06`, instead of `21`: I'm asking my owner first, wait up to 45 s more. Then `21`, or `07` = the owner said no: that ends it, also if another phone could still answer. Both refused unless this phone was asked |
 
+- "Ask before unlocking" (app 1.7, `UnlockAsk.java`; 0.33.0) is the app's own switch; the Sticky doesn't know it. The question
+  comes with the first digit, so the owner can tap while typing. A yes counts 30 s for the same question on the same
+  connection (a wrong PIN, adding a phone); whoever connects anew needs a new one. An older Sticky refuses `06` and waits 10 s.
 - An app before 0.5 sends a 17-byte question back as it came: "the app is too old".
 - Android uses the Sticky as a keyboard too and may connect without telling the app (within 60 ms):
   the app looks for itself on `ACL_CONNECTED`.

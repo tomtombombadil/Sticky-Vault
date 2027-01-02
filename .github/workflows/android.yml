@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Test the rules for asking before an unlock
+        run: |
+          S=io/github/tomtombombadil/stickyvault; J="$JAVA_HOME_17_X64/bin"
+          "$J/javac" --release 11 -d "$RUNNER_TEMP/t" "android/src/$S/UnlockAsk.java" "android/test/$S/UnlockAskTest.java"
+          "$J/java" -cp "$RUNNER_TEMP/t" io.github.tomtombombadil.stickyvault.UnlockAskTest
       - name: Build
         env:
           TEST_KEY: ${{ secrets.TEST_KEY }}

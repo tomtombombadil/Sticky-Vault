@@ -178,6 +178,11 @@ phone's key for good; installing the app again doesn't bring it back. To update,
 over the old one: that keeps the key. To stop using a phone, first unlock the Sticky and turn the Phone Key
 off under **Lock Settings**, **Unlock with**. A second phone or tablet added as a key is a good spare.
 
+**Want to be asked first?** In the app, turn on **Ask before unlocking** (needs version 0.33.0 on the Sticky and app 1.7).
+When someone starts to type on the Sticky's keypad, your phone asks, and the PIN works only after you tap
+**Unlock** there. You can tap while you still type. **No** refuses at once. It's off at first, because it's one more step.
+If a second phone or tablet is a key, turn it on there too: any one that doesn't ask answers right away.
+
 **Know your master password first.** It's the way in when the phone is lost, its battery is empty, or the
 app was uninstalled (that deletes the phone's key). The Sticky offers it when the phone doesn't answer.
 
@@ -215,7 +220,8 @@ own computer, where the limit of 5 tries doesn't count. All PINs, even 8 digits,
 minutes. Together with the file on the card, that opens your vault. A longer PIN doesn't help.
 *What helps:* turn on the [Phone Key](#phone-key-your-phone-as-half-of-the-key). The copied memory is
 then useless without your phone: only half of the key is in it. What remains: a thief who has copied
-the Sticky's memory **and** gets near your phone could trick it into answering. So if the Sticky is stolen,
+the Sticky's memory **and** gets near your phone could trick it into answering. **Ask before unlocking** in the phone app
+stops that: your phone then answers only after your tap. Tap **No** when it isn't you. And if the Sticky is stolen,
 remove "Sticky Vault" from your phone's Bluetooth settings at once, and
 [do the rest](#if-something-gets-lost).
 

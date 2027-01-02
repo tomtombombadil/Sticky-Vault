@@ -73,6 +73,8 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             + "Lock when phone.\n\n"
             + "Phone key\nYour PIN then works only with this phone nearby. The key is made in this phone's secure hardware "
             + "and never leaves it.\n\n"
+            + "Ask before unlocking\nA switch here, once this phone is a key. Each unlock then also needs your tap on this phone, so "
+            + "nobody can use its key without you noticing.\n\n"
             + "2FA codes\nOn the Sticky, tap 2FA Codes, then Add Code. A blue button appears here. The code goes to the "
             + "Sticky and isn't kept on this phone.\n\n"
             + "Your passwords never come to this phone, and the app has no access to the internet.";
@@ -108,6 +110,28 @@ public final class MainActivity extends Activity implements HomePage.Actions {
         if (s.key == HomeState.A_KEY) explain("This phone is a key", KEEP);
         else if (s.key == HomeState.KEY_LOST) explain("This phone's key was deleted", LOST);
         else explain("Make this phone a key", MAKE);
+    }
+
+    private static final String ASK =
+            "When someone starts to type on the Sticky's keypad, this phone asks: Unlock or No. Without your tap, the right PIN "
+            + "doesn't open it.\n\n"
+            + "Your Sticky needs version 0.33.0 for this. An older one waits only 10 seconds for you.\n\n"
+            + "If another phone or tablet is a key too, turn this on there as well: one that doesn't ask answers right away.";
+
+    @Override
+    public void ask(boolean on) {
+        if (on && !LinkService.canPopUp(this)) {
+            new AlertDialog.Builder(this).setTitle("Notifications are off")
+                    .setMessage("The question has to pop up when the app is closed. Allow notifications for Sticky Vault, and in "
+                            + "there \"Ask before unlocking\" with pop-up. Then turn this on.")
+                    .setPositiveButton("Open settings", (d, w) -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())))
+                    .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        LinkService.setAsksFirst(this, on);
+        show();
+        if (on) explain("This phone asks you first", ASK);
     }
 
     @Override
