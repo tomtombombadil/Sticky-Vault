@@ -66,7 +66,8 @@ It types **wherever the cursor is**.
   one of them.
 - **Show Password** shows it on the screen. **QR Code** shows it for a phone's camera, for 15
   seconds.
-- **2FA Codes** lists your codes. Tap one to type it. To add one, copy the text key the
+- **2FA Codes** lists your codes. Tap one to type it. The easy way to add one is to
+  [scan it with your phone](#add-2fa-codes-with-your-phones-camera). Without the phone app, copy the text key the
   website shows beside its QR code. In KeePass: edit the entry, **Tools** (bottom left), **OTP Generator Settings**.
   In KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**. Then send the file to the Sticky again.
 - **New Password** makes a random one, 16 to 256 characters long. Save it in your KeePass file too: the
@@ -106,9 +107,9 @@ You can put your name and phone number on the lock screen, on the web page.
 
 *New and still being tested. Android only. Needs version 0.27.0 or later on the Sticky.*
 
-The small phone app does two things: it **locks** the Sticky when you forget, and, if you want, it
-becomes **half of the key**. It never unlocks the Sticky by itself, and your passwords never go to
-the phone.
+The small phone app does three things: it **locks** the Sticky when you forget, it **scans 2FA codes**,
+and, if you want, it becomes **half of the key**. It never unlocks the Sticky by itself, and your passwords never go to
+the phone. A 2FA code you scan passes through it, but isn't kept there.
 
 1. Pair the phone with the Sticky, like any other device (see above).
 2. On the phone, install the app from
@@ -127,6 +128,27 @@ the phone.
   always, but the Sticky won't lock when you leave.
 - For this it follows one device with the app. With the app on a second one too, it may watch the
   wrong one.
+
+### Add 2FA codes with your phone's camera
+
+*Needs version 0.29.1 on the Sticky and app 0.9.*
+
+1. On the Sticky, tap **2FA Codes**, then **Add Code**.
+2. In the app on your phone, tap **Scan the 2FA QR code** and point the camera at the code on the website.
+3. The Sticky shows the new code in its list, and the app turns green. If something went wrong, both say why.
+
+**A scanned code works at once, but it's only on the Sticky.** If the Sticky breaks or gets lost, so does the
+code. So move it to your KeePass file when you're at your computer:
+
+1. Tap **Options** beside the code, then **Move to KeePass**.
+2. In KeePass, open the entry, then **Tools**, **OTP Generator Settings**, and click in the shared secret box for
+   time-based codes. (KeePassXC: right-click the entry, **TOTP**, **Set up TOTP**.)
+3. Tap **Type It** on the Sticky. Save the file and send it to the Sticky.
+
+Once the Sticky finds the code in the file, it deletes its own copy and the **Options** button is gone. Do this
+before you change your master password: waiting codes may not open with the new one.
+
+Use the website's own QR code. Google Authenticator's export of several codes doesn't work.
 
 ### Phone Key: your phone as half of the key
 
@@ -161,6 +183,8 @@ with the [Phone Key](#phone-key-your-phone-as-half-of-the-key) turned on.
 
 - **Your passwords are encrypted on the card.** The KeePass file can't be read without your master
   password. Anyone can pull the card out and copy the file, so the master password must be long.
+- **Scanned 2FA codes are encrypted too**, in their own file on the card, as strongly as the KeePass file.
+  The Sticky accepts one only from your paired phone, and only while it shows Add Code.
 - **The PIN is a shortcut, not the real key.** It only works on your Sticky. With the Phone Key
   on, it only works with your phone nearby, too. After 5 wrong PINs the
   Sticky asks for the master password.
