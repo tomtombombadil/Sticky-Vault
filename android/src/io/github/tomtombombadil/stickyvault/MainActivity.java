@@ -4,10 +4,14 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 
 /** The home page's actions. What it looks like: HomePage. */
 public final class MainActivity extends Activity implements HomePage.Actions {
@@ -73,7 +77,18 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             + "Sticky and isn't kept on this phone.\n\n"
             + "Your passwords never come to this phone, and the app has no access to the internet.";
 
-    private void explain(String title, String text) {
+    /** The first line of each part in bold, if it has more lines. */
+    private static CharSequence headings(String text) {
+        final SpannableStringBuilder out = new SpannableStringBuilder(text);
+        for (int at = 0; at >= 0 && at < text.length(); ) {
+            final int line = text.indexOf('\n', at), part = text.indexOf("\n\n", at);
+            if (line > 0 && line != part) out.setSpan(new StyleSpan(Typeface.BOLD), at, line, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            at = part < 0 ? -1 : part + 2;
+        }
+        return out;
+    }
+
+    private void explain(String title, CharSequence text) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show();
     }
 
@@ -97,7 +112,7 @@ public final class MainActivity extends Activity implements HomePage.Actions {
 
     @Override
     public void help() {
-        explain("How it works", HELP);
+        explain("How it works", headings(HELP));
     }
 
     @Override
@@ -121,8 +136,8 @@ public final class MainActivity extends Activity implements HomePage.Actions {
             new AlertDialog.Builder(this)
                     .setTitle("Turn the app off?")
                     .setMessage((key ? "This phone is a key: while the app is off, your PIN doesn't open the Sticky. Only your "
-                            + "master password does.\n\n" : "")
-                            + "The Sticky also won't lock when you walk away.")
+                            + "master password does.\n\nThe Sticky also won't lock when you walk away."
+                            : "The Sticky then doesn't lock when you walk away, and you can't lock it from here.")
                     .setPositiveButton("Turn off", (d, w) -> {
                         LinkService.setOn(this, false);
                         stopService(new Intent(this, LinkService.class));
